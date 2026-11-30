@@ -641,21 +641,19 @@ function drawHud(
     movePad: MovePadViewState,
     combatHud: CombatHudViewState,
 ) {
-    const weapon = model.weapon;
     const inCombat = model.phase === 'playing' || model.phase === 'intro';
-    // Segmented top UI + leaderboard entry (SK plaques, not rounded pills).
-    pushPixelPlaque(cmds, 'hudUnits', 108, 48, 150, 52, '#2b3540', '#7a8894');
-    pushHudText(cmds, 'hudUnitsText', 108, 48, `人数 ${model.unitCount}`, 22, '#fff6e8');
-
-    pushPixelPlaque(cmds, 'hudWeapon', 320, 48, 200, 52, '#243038', weapon.color);
-    pushHudText(cmds, 'hudWeaponName', 320, 36, weapon.name, 20, weapon.color);
+    pushPixelPlaque(cmds, 'hudUnits', 96, 48, 164, 68, '#16324a', '#e2b657');
     cmds.push({
-        id: 'hudWeaponMeta', kind: 'text',
-        x: 320, y: 58, text: `伤${weapon.damage} 弹${weapon.pellets}`, size: 13, bold: true, fill: '#d8e4ec',
+        id: 'hudUnitsMark', kind: 'text',
+        x: 52, y: 48, text: '鱼', size: 22, bold: true, fill: '#7fd0ff',
     });
+    pushHudText(cmds, 'hudUnitsLabel', 118, 34, '鱼小队', 15, '#d6e8f4');
+    pushHudText(cmds, 'hudUnitsText', 118, 60, `${model.unitCount}`, 26, '#fff6e8');
 
-    pushPixelPlaque(cmds, 'hudTime', 520, 48, 120, 52, '#2b3540', '#7a8894');
-    pushHudText(cmds, 'hudTimeText', 520, 48, `${Math.ceil(model.timeLeft)}s`, 22, '#b4ebf4');
+    pushPixelPlaque(cmds, 'hudTitle', 372, 36, 430, 48, '#10283c', '#e2b657');
+    pushHudText(cmds, 'hudTitleText', 372, 36, '深海地铁 · 第1站 · 珊瑚隧道', 16, '#fff6e8');
+
+    drawStationRail(cmds, model);
 
     const boardBtn = leaderboardButtonHit();
     const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
@@ -667,38 +665,19 @@ function drawHud(
         boardBtn.cy,
         boardHot || boardOpen ? LB_UI.buttonW + 6 : LB_UI.buttonW,
         boardHot || boardOpen ? LB_UI.buttonH + 4 : LB_UI.buttonH,
-        boardOpen ? '#2a7f94' : '#2b3540',
-        boardHot ? '#7fd0e0' : '#7a8894',
+        boardOpen ? '#2a7f94' : '#16324a',
+        boardHot ? '#7fd0e0' : '#e2b657',
     );
-    pushHudText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '排行', 18, '#fff6e8');
-
-    // Chunky outlined progress rail.
-    const progress = Math.min(1, model.elapsed / ZG_RULES.duration);
-    cmds.push({
-        id: 'hudProgressOut', kind: 'rect',
-        x: W / 2, y: 92, w: 644, h: 14, fill: '#141414', radius: 0,
-    });
-    cmds.push({
-        id: 'hudProgressBg', kind: 'rect',
-        x: W / 2, y: 92, w: 636, h: 8, fill: '#1a242c', radius: 0,
-    });
-    if (progress > 0) {
-        cmds.push({
-            id: 'hudProgress', kind: 'rect',
-            x: 42 + 318 * progress, y: 92, w: Math.max(4, 636 * progress), h: 8,
-            fill: weapon.color, radius: 0,
-        });
-    }
+    pushHudText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '排行', 16, '#fff6e8');
 
     if (inCombat && !boardOpen) {
         drawCombatUtilityIcons(cmds, hover, combatHud);
+        if (raidIncoming(model)) {
+            pushPixelPlaque(cmds, 'hudAlert', 196, 196, 248, 58, '#8e2430', '#ffd0a8');
+            pushHudText(cmds, 'hudAlertText', 196, 196, '空鼠来袭！', 22, '#fff6e8');
+        }
+        drawSkillBar(cmds, model);
     }
-
-    // Narrower score so bottom-corner lane pads stay clear.
-    const scoreY = model.phase === 'playing' ? H - 44 : H - 40;
-    const scoreW = model.phase === 'playing' ? 300 : 360;
-    pushPixelPlaque(cmds, 'hudScore', W / 2, scoreY, scoreW, 40, '#2b3540', '#7a8894');
-    pushHudText(cmds, 'hudScoreText', W / 2, scoreY, `得分 ${model.score} · 击破 ${model.kills}`, 18, '#fff6e8');
 
     const showPads = model.phase === 'playing'
         && !boardOpen
@@ -706,6 +685,70 @@ function drawHud(
         && !combatHud.controlPopupOpen
         && combatHud.controlMode === 'buttons';
     if (showPads) drawMovePad(cmds, hover, movePad);
+}
+
+function raidIncoming(model: ZombieGateModel): boolean {
+    return model.enemies.some((e) => e.state !== 'dead' && e.hp > 0
+        && e.y > model.playerY && e.y - model.playerY < ZG_RULES.aggroRange + 1.5);
+}
+
+/** 起点 — 1 — 2 — 3 — 终点, filled by elapsed time. */
+function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel) {
+    const labels = ['起点', '1', '2', '3', '终点'];
+    const y = 108;
+    const x0 = 188;
+    const x1 = 548;
+    const progress = Math.min(1, model.elapsed / ZG_RULES.duration);
+    cmds.push({ id: 'hudRailBg', kind: 'rect', x: (x0 + x1) / 2, y, w: x1 - x0, h: 8, fill: '#1a3044', radius: 0 });
+    if (progress > 0) {
+        cmds.push({
+            id: 'hudRailFill', kind: 'rect',
+            x: x0 + (x1 - x0) * progress * 0.5, y, w: Math.max(6, (x1 - x0) * progress), h: 8,
+            fill: '#e2b657', radius: 0,
+        });
+    }
+    const cursor = progress * (labels.length - 1);
+    for (let i = 0; i < labels.length; i++) {
+        const x = x0 + (x1 - x0) * (i / (labels.length - 1));
+        const reached = cursor + 0.02 >= i;
+        const current = Math.abs(cursor - i) < 0.55;
+        pushPixelPlaque(
+            cmds, `hudStop${i}`, x, y, current ? 58 : 46, current ? 40 : 32,
+            reached ? '#c9842a' : '#16324a',
+            current ? '#ffe566' : '#e2b657',
+        );
+        pushHudText(cmds, `hudStopText${i}`, x, y, labels[i], i === 0 || i === 4 ? 13 : 16, '#fff6e8');
+    }
+}
+
+/** Bottom weapon card plus the three skill plaques from the coral-tunnel layout. */
+function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel) {
+    const y = H - 118;
+    const weapon = model.weapon;
+    const weaponTitle = model.weaponTier === 0 ? '水炮枪' : weapon.name;
+    pushPixelPlaque(cmds, 'hudWeapon', 112, y, 176, 136, '#10283c', '#e2b657');
+    cmds.push({
+        id: 'hudWeaponTag', kind: 'text',
+        x: 112, y: y - 42, text: '当前武器', size: 13, bold: true, fill: '#d6e8f4',
+    });
+    pushHudText(cmds, 'hudWeaponName', 112, y - 8, weaponTitle, 22, '#fff6e8');
+    pushHudText(cmds, 'hudWeaponLv', 112, y + 24, `LV.${model.weaponTier + 1}`, 16, '#e2b657');
+    cmds.push({
+        id: 'hudScoreText', kind: 'text',
+        x: 112, y: y + 48, text: `得分 ${model.score} · 击破 ${model.kills}`, size: 12, bold: true, fill: '#9ec0d4',
+    });
+
+    const skills: { name: string; fill: string; edge: string }[] = [
+        { name: '集火攻击', fill: '#14586a', edge: '#7fd0e0' },
+        { name: '护盾冲刺', fill: '#7a2430', edge: '#ffb0b0' },
+        { name: '水浪大招', fill: '#8a6230', edge: '#ffe566' },
+    ];
+    for (let i = 0; i < skills.length; i++) {
+        const skill = skills[i];
+        const x = 292 + i * 150;
+        pushPixelPlaque(cmds, `hudSkill${i}`, x, y, 138, 136, skill.fill, skill.edge);
+        pushHudText(cmds, `hudSkillText${i}`, x, y + 28, skill.name, 18, '#fff6e8');
+    }
 }
 
 /** Soul Knight utility glyph — chunky cells with black outline shell. */
@@ -851,7 +894,7 @@ function drawPauseOverlay(cmds: DrawCommand[]) {
     cmds.push({
         id: 'pauseHint', kind: 'text',
         x: cx, y: bannerY + bh * 0.5 + 100,
-        text: '点左侧 ▶ 继续', size: 16, bold: true, fill: '#8a9aa4',
+        text: '点右上角 ▶ 继续', size: 16, bold: true, fill: '#8a9aa4',
     });
 }
 
@@ -874,10 +917,10 @@ function drawControlPopup(
     cmds.push({
         id: 'ctrlSub', kind: 'text',
         x, y: y + COMBAT_HUD.subOffsetY,
-        text: '选择局内左右换道方式', size: 17, bold: true, fill: '#8a9aa4',
+        text: '选择局内换道方式', size: 17, bold: true, fill: '#8a9aa4',
     });
 
-    drawControlOption(cmds, 0, 'buttons', '按钮换道', '屏幕左右键 · 按住连跳一格', mode === 'buttons', hover);
+    drawControlOption(cmds, 0, 'buttons', '按钮换道', '右侧换道键 · 按住连跳一格', mode === 'buttons', hover);
     drawControlOption(cmds, 1, 'gesture', '手势拖动', '手指左右滑动 · 跟指换格', mode === 'gesture', hover);
 
     const close = controlCloseHit(H);
@@ -964,10 +1007,10 @@ function drawMoveButton(
     const w = lit ? MOVE_PAD.buttonW + 6 : MOVE_PAD.buttonW;
     const h = lit ? MOVE_PAD.buttonH + 4 : MOVE_PAD.buttonH;
     pushPixelPlaque(cmds, id, cx, cy, w, h, pressed ? '#2a7f94' : '#2b3540', lit ? '#7fd0e0' : '#7a8894');
-    pushHudText(cmds, `${id}Glyph`, cx, cy - 2, label, 40, '#fff6e8');
+    pushHudText(cmds, `${id}Glyph`, cx, cy - 16, label, 32, '#fff6e8');
     cmds.push({
         id: `${id}Hint`, kind: 'text',
-        x: cx, y: cy + 34, text: id === 'moveL' ? '左' : '右', size: 14, bold: true, fill: '#8a9aa4',
+        x: cx, y: cy + 28, text: id === 'moveL' ? '换左道' : '换右道', size: 16, bold: true, fill: '#fff6e8',
     });
 }
 
@@ -984,10 +1027,10 @@ function drawPanel(
         id: 'panelInner', kind: 'rect',
         x: W / 2, y: panelY, w: 470, h: 180, fill: '#241810', radius: 0,
     });
-    const title = model.phase === 'ready' ? '向僵尸开炮 · 前期'
+    const title = model.phase === 'ready' ? '深海地铁 · 珊瑚隧道'
         : model.phase === 'won' ? '前线守住！' : '鱼群覆灭';
     const sub = model.phase === 'ready'
-        ? '格子换道 · 过门成长 · 自动射击'
+        ? '三车道 · 过门成长 · 自动射击'
         : `得分 ${model.score}  人数峰值 ${model.peakUnits}`;
     pushHudText(cmds, 'title', W / 2, panelY - 50, title, 34, '#fff6e8');
     cmds.push({ id: 'sub', kind: 'text', x: W / 2, y: panelY - 2, text: sub, size: 18, bold: true, fill: '#c8b090' });

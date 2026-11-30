@@ -5,9 +5,9 @@
 export type LeaderboardRowView = { name: string; score: number; self?: boolean };
 
 export const LB_UI = Object.freeze({
-    /** Top-right entry plaque. */
-    buttonX: 660,
-    buttonY: 48,
+    /** Under the squad badge, clear of the top-right pause button. */
+    buttonX: 92,
+    buttonY: 128,
     buttonW: 72,
     buttonH: 52,
     /** Modal panel size (centered). */

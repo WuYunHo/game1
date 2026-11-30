@@ -2,19 +2,20 @@
  * In-combat left/right lane buttons (Soul Knight plaques, discrete shift).
  */
 export const MOVE_PAD = Object.freeze({
-    buttonW: 132,
+    buttonW: 120,
     buttonH: 108,
-    /** Distance from left/right screen edge to button center. */
-    sideInset: 88,
-    /** Distance from bottom of design space to button center. */
-    bottomInset: 128,
+    /** Both lane buttons stack on the right, above the skill bar. */
+    rightX: 632,
+    /** 换左道, distance from the bottom. */
+    topInset: 520,
+    /** 换右道, distance from the bottom. */
+    bottomInset: 390,
 });
 
 export function movePadCenters(playH: number) {
-    const cy = playH - MOVE_PAD.bottomInset;
     return {
-        left: { cx: MOVE_PAD.sideInset, cy },
-        right: { cx: 720 - MOVE_PAD.sideInset, cy },
+        left: { cx: MOVE_PAD.rightX, cy: playH - MOVE_PAD.topInset },
+        right: { cx: MOVE_PAD.rightX, cy: playH - MOVE_PAD.bottomInset },
     };
 }
 

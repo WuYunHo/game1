@@ -10,12 +10,13 @@ export const COMBAT_HUD = Object.freeze({
     /** Square Soul Knight utility plaques (icon, not text bar). */
     iconW: 56,
     iconH: 56,
-    /** Left-edge column center X (mirrors TOP inset from the right). */
-    leftSideX: 56,
-    /** First utility icon Y (below progress rail). */
-    controlY: 152,
-    /** Second utility icon Y — stacked under control. */
-    pauseY: 228,
+    /** Pause sits on the top-right, control mode just under it. */
+    pauseX: 656,
+    pauseY: 46,
+    controlX: 656,
+    controlY: 122,
+    /** @deprecated Left column. Hits use pauseX / controlX. */
+    leftSideX: 656,
     /** Control-mode modal — roomy so title / options / close never collide. */
     popupW: 620,
     popupH: 560,
@@ -41,11 +42,11 @@ export function combatIconHit(cx: number, cy: number, pad = 10) {
 }
 
 export function controlIconHit() {
-    return combatIconHit(COMBAT_HUD.leftSideX, COMBAT_HUD.controlY);
+    return combatIconHit(COMBAT_HUD.controlX, COMBAT_HUD.controlY);
 }
 
 export function pauseIconHit() {
-    return combatIconHit(COMBAT_HUD.leftSideX, COMBAT_HUD.pauseY);
+    return combatIconHit(COMBAT_HUD.pauseX, COMBAT_HUD.pauseY);
 }
 
 export function controlPopupCenter(playH: number) {
