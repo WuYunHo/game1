@@ -17,6 +17,7 @@ import { composeLoadingScreen, LOAD_UI } from './LoadingUi';
 import { MOVE_PAD } from './MovePadUi';
 import { COMBAT_HUD, CONTROL_MODE_KEY } from './CombatHudUi';
 import { createClickButton, createHoldButton, placeUiButton } from './UiButton';
+import { CombatTrack3D } from './CombatTrack3D';
 
 const { ccclass } = _decorator;
 type ArtKey = 'fish' | 'squirrel' | 'banner';
@@ -42,8 +43,8 @@ export class ZombieGateGame extends Component {
     /** Boot screen until assets + min time + bar reach 100%. */
     private bootDone = false;
     private loadStartedAt = 0;
-    private loadTarget = LOAD_UI.startProgress;
-    private loadDisplay = LOAD_UI.startProgress;
+    private loadTarget = LOAD_UI.startProgress as number;
+    private loadDisplay = LOAD_UI.startProgress as number;
     private assetsLoaded = 0;
     private assetsTotal = 3;
     private left = false;
@@ -75,6 +76,7 @@ export class ZombieGateGame extends Component {
     private controlPopupOpen = false;
     private paused = false;
     private playHeight = 1280;
+    private track: CombatTrack3D | null = null;
 
     onLoad() {
         // FIXED_WIDTH: fill left/right; grow height to match device (no letterbox bars).
@@ -82,6 +84,8 @@ export class ZombieGateGame extends Component {
         this.syncPlaySize();
         this.ensureCanvasWidget();
         this.controlMode = this.readControlMode();
+        this.track = new CombatTrack3D(this.node.scene, this.node);
+        this.track.setVisible(false);
         this.ensureLeaderboardHitNodes();
         this.ensureMovePadHitNodes();
         this.ensureCombatHudHitNodes();
@@ -439,6 +443,7 @@ export class ZombieGateGame extends Component {
             { open: this.leaderboardOpen, rows: this.leaderboardRows },
             { left: this.left, right: this.right },
             this.combatHudState(),
+            { hideWorld: true },
         );
         this.render(commands);
         this.renderDirty = false;
@@ -518,11 +523,13 @@ export class ZombieGateGame extends Component {
         if (!this.isFrozen() && !this.leaderboardOpen && this.model.phase === 'playing' && this.laneCool <= 0) {
             if (this.left !== this.right) {
                 this.model.shiftLane(this.right ? 1 : -1);
-                this.laneCool = 0.08;
+                this.laneCool = 0.18;
                 this.renderDirty = true;
             }
         }
         if (!this.isFrozen()) this.model.tick(dt);
+        this.track?.setVisible(true);
+        this.track?.sync(this.model, { fish: this.frames.fish, squirrel: this.frames.squirrel });
         if (this.model.phase !== this.lastPhase) {
             if (this.model.phase === 'won') void this.leaderboard.saveScore(this.model.score);
             if (this.model.phase !== 'playing' && this.model.phase !== 'intro') {
@@ -545,6 +552,7 @@ export class ZombieGateGame extends Component {
             { open: this.leaderboardOpen, rows: this.leaderboardRows },
             { left: this.left, right: this.right },
             this.combatHudState(),
+            { hideWorld: true },
         );
         if (this.loadError && this.model.phase === 'ready') {
             const sub = commands.find(c => c.id === 'sub');

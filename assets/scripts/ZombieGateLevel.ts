@@ -5,9 +5,11 @@ export type EnemyKind = 'normal' | 'tank';
 
 export type GateRowBlueprint = {
     row: number;
-    /** Left / right doors reference GATE_DEFS ids. */
+    /** The two door defs. Placement lanes are separate. */
     left: GateDefId;
     right: GateDefId;
+    /** Exactly two distinct lanes in 0..2. The missing lane is empty. */
+    lanes: [number, number];
 };
 
 export type WeaponCrateBlueprint = {
@@ -85,7 +87,7 @@ export function makeRng(seed: number): () => number {
  * Expected flies in one pack at progress t.
  * Warm-up is sparse; mid/late climb; slight taper near the end.
  */
-export function densityAt(t: number, difficulty = ENEMY_GEN.difficulty): number {
+export function densityAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
     const tt = clamp01(t);
     const warm = smoothstep((tt - 0.06) / 0.3); // ~0 until 0.06, ~1 by 0.36
     const rise = smoothstep(tt / 0.78);
@@ -95,7 +97,7 @@ export function densityAt(t: number, difficulty = ENEMY_GEN.difficulty): number 
     return Math.max(0, peak * earlyMul * taper * difficulty);
 }
 
-export function tankChanceAt(t: number, difficulty = ENEMY_GEN.difficulty): number {
+export function tankChanceAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
     if (t < 0.2) return 0;
     return Math.min(0.32, (0.03 + t * 0.2) * difficulty);
 }
@@ -113,9 +115,9 @@ function buildPack(count: number, t: number, difficulty: number, rand: () => num
     const n = Math.max(0, Math.min(10, count));
     if (n <= 0) return [];
 
-    const laneOrder = [0, 1, 2, 3, 4];
+    const laneOrder = [0, 1, 2];
     shuffleInPlace(laneOrder, rand);
-    const laneCounts = [0, 0, 0, 0, 0];
+    const laneCounts: number[] = [0, 0, 0];
     const spawns: EnemySpawn[] = [];
     let tanks = 0;
     const maxTanks = t < 0.45 ? 1 : 2;
@@ -123,14 +125,14 @@ function buildPack(count: number, t: number, difficulty: number, rand: () => num
     for (let i = 0; i < n; i++) {
         // Prefer emptiest lane so early packs spread; late packs may stack.
         let lane = 0;
-        if (i < 5 && rand() < 0.7) {
+        if (i < 3 && rand() < 0.7) {
             lane = laneOrder[i];
         } else {
             lane = 0;
-            for (let L = 1; L < 5; L++) {
+            for (let L = 1; L < 3; L++) {
                 if (laneCounts[L] < laneCounts[lane]) lane = L;
             }
-            if (rand() < 0.35) lane = laneOrder[i % 5];
+            if (rand() < 0.35) lane = laneOrder[i % 3];
         }
         const stack = laneCounts[lane];
         laneCounts[lane] += 1;
@@ -211,6 +213,12 @@ function bestUnitsAfter(units: number, left: GateDefId, right: GateDefId): numbe
     return Math.max(a, b);
 }
 
+function assignGateLanes(rand: () => number): [number, number] {
+    const empty = Math.floor(rand() * 3);
+    const open = [0, 1, 2].filter(lane => lane !== empty);
+    return rand() < 0.5 ? [open[0], open[1]] : [open[1], open[0]];
+}
+
 function swapSides(left: GateDefId, right: GateDefId, rand: () => number): { left: GateDefId; right: GateDefId } {
     return rand() < 0.5 ? { left, right } : { left: right, right: left };
 }
@@ -271,7 +279,7 @@ export function generateGateRows(opts: GateGenOpts = {}): GateRowBlueprint[] {
         const t = stamps[i];
         const row = Math.round(t * length * 10) / 10;
         const pair = pickGatePair(i, t, difficulty, units, rand);
-        rows.push({ row, left: pair.left, right: pair.right });
+        rows.push({ row, left: pair.left, right: pair.right, lanes: assignGateLanes(rand) });
         units = bestUnitsAfter(units, pair.left, pair.right);
     }
     return rows;
@@ -281,10 +289,10 @@ export function evaluateGatePlan(
     rows: GateRowBlueprint[],
     startUnits = ENEMY_GEN.startUnits,
 ) {
-    let units = startUnits;
+    let units: number = startUnits;
     let minUnits = units;
     let doubleBad = 0;
-    let growthDoors = 0;
+    let growthDoors: number = 0;
     for (const row of rows) {
         const L = resolveGateDef(row.left);
         const R = resolveGateDef(row.right);
@@ -305,8 +313,8 @@ export const LEVEL_1: {
 } = {
     weaponCrates: [
         { row: 8, lane: 1, crate: 'dual' },
-        { row: 18, lane: 3, crate: 'dual' },
-        { row: 28, lane: 2, crate: 'assault' },
-        { row: 40, lane: 4, crate: 'assault' },
+        { row: 18, lane: 2, crate: 'dual' },
+        { row: 28, lane: 0, crate: 'assault' },
+        { row: 40, lane: 1, crate: 'assault' },
     ],
 };

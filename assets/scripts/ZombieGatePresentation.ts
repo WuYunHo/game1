@@ -1,6 +1,6 @@
 /** Canvas/Cocos-agnostic draw commands for the grid early-combat mode. */
 import {
-    ZombieGateModel, ZG_RULES, WEAPONS, sideForCol,
+    ZombieGateModel, ZG_RULES, WEAPONS,
     type BurstPixel, type GateEntity, type EnemyEntity, type WeaponCrateEntity, type Feedback, type ShotEvent,
 } from './ZombieGateModel';
 import {
@@ -91,22 +91,21 @@ export function colToX(col: number): number {
     return (col + 0.5) * TILE_W;
 }
 
-/** Logical lane 0..4 → center X inside that lane's tile span. */
+/** Logical lane 0..2 → screen center of that lane. */
 export function laneToX(lane: number): number {
-    const firstCol = PLAYABLE_FIRST_COL + lane * TILES_PER_LANE;
-    return (firstCol + TILES_PER_LANE * 0.5) * TILE_W;
+    const clamped = Math.max(0, Math.min(ZG_RULES.laneCount - 1, lane));
+    return ((clamped + 0.5) / ZG_RULES.laneCount) * W;
 }
 
-/** Pointer X → playable floor column (1 tile per step). */
+/** Pointer X → lane 0..2. */
 export function colFromX(x: number): number {
-    const col = Math.floor(x / TILE_W);
-    return Math.max(PLAYABLE_FIRST_COL, Math.min(BORDER_RIGHT - 1, col));
+    const lane = Math.floor((Math.max(0, Math.min(W - 1, x)) / W) * ZG_RULES.laneCount);
+    return Math.max(0, Math.min(ZG_RULES.laneCount - 1, lane));
 }
 
 /** @deprecated Prefer colFromX — kept for older tests that speak in lanes. */
 export function laneFromX(x: number): number {
-    const col = colFromX(x);
-    return Math.max(0, Math.min(ZG_RULES.laneCount - 1, Math.floor((col - PLAYABLE_FIRST_COL) / TILES_PER_LANE)));
+    return colFromX(x);
 }
 
 export function worldToScreenY(worldY: number, cameraY: number): number {
@@ -189,43 +188,45 @@ export function composeZombieGate(
     combatHud: CombatHudViewState = {
         controlMode: 'buttons', controlPopupOpen: false, paused: false,
     },
+    options: { hideWorld?: boolean } = {},
 ): DrawCommand[] {
     const cmds: DrawCommand[] = [];
     const cameraY = cameraForPlayer(model.playerY);
-    const playerSide = sideForCol(model.playerCol);
+    const hideWorld = options.hideWorld === true;
 
-    // Floor = 1 Graphics node; rebuild only when floorSnap changes (cached).
-    const floorSnap = Math.floor(cameraY);
-    const scrollY = (cameraY - floorSnap) * ROW_PX;
-    cmds.push({
-        id: 'floor',
-        kind: 'graphicsBatch',
-        x: W / 2, y: H / 2, w: W, h: H,
-        floorSnap,
-        scrollY,
-        graphicsCommands: buildFloorTiles(floorSnap),
-    });
-
-    for (const gate of model.gates) drawGate(cmds, gate, cameraY, model, playerSide);
-    for (const crate of model.weaponCrates) drawWeaponCrate(cmds, crate, cameraY);
-    for (const enemy of model.enemies) drawEnemy(cmds, enemy, cameraY);
-
-    for (const shot of model.shots) drawShot(cmds, shot, cameraY, model);
-    for (const muzzle of model.muzzles) {
-        const t = muzzle.life / muzzle.maxLife;
-        const weapon = WEAPONS[muzzle.tier] ?? WEAPONS[0];
-        const size = 18 + muzzle.tier * 10;
+    if (!hideWorld) {
+        // Floor = 1 Graphics node; rebuild only when floorSnap changes (cached).
+        const floorSnap = Math.floor(cameraY);
+        const scrollY = (cameraY - floorSnap) * ROW_PX;
         cmds.push({
-            id: `muzzle-${muzzle.id}`, kind: 'ellipse',
-            x: colToX(muzzle.col), y: worldToScreenY(muzzle.y, cameraY),
-            w: size * (1.2 - t * 0.4), h: size * (0.9 - t * 0.3),
-            fill: weapon.color, alpha: 0.35 + t * 0.55,
+            id: 'floor',
+            kind: 'graphicsBatch',
+            x: W / 2, y: H / 2, w: W, h: H,
+            floorSnap,
+            scrollY,
+            graphicsCommands: buildFloorTiles(floorSnap),
         });
+
+        for (const gate of model.gates) drawGate(cmds, gate, cameraY, model);
+        for (const crate of model.weaponCrates) drawWeaponCrate(cmds, crate, cameraY);
+        for (const enemy of model.enemies) drawEnemy(cmds, enemy, cameraY);
+
+        for (const shot of model.shots) drawShot(cmds, shot, cameraY, model);
+        for (const muzzle of model.muzzles) {
+            const t = muzzle.life / muzzle.maxLife;
+            const weapon = WEAPONS[muzzle.tier] ?? WEAPONS[0];
+            const size = 18 + muzzle.tier * 10;
+            cmds.push({
+                id: `muzzle-${muzzle.id}`, kind: 'ellipse',
+                x: laneToX(muzzle.col), y: worldToScreenY(muzzle.y, cameraY),
+                w: size * (1.2 - t * 0.4), h: size * (0.9 - t * 0.3),
+                fill: weapon.color, alpha: 0.35 + t * 0.55,
+            });
+        }
+
+        drawSquad(cmds, model, cameraY);
+        for (const f of model.feedback) drawFeedback(cmds, f, cameraY);
     }
-
-    drawSquad(cmds, model, cameraY);
-
-    for (const f of model.feedback) drawFeedback(cmds, f, cameraY);
 
     drawHud(cmds, model, hover, leaderboard.open, movePad, combatHud);
 
@@ -322,14 +323,12 @@ function drawGate(
     gate: GateEntity,
     cameraY: number,
     model: ZombieGateModel,
-    playerSide: 'left' | 'right',
 ) {
     const y = worldToScreenY(gate.row, cameraY);
     if (y < -60 || y > H + 60) return;
-    // Both sides are the same type / footprint (GATE_TILES each).
-    const cols = gate.side === 'left' ? GATE_COLS_LEFT : GATE_COLS_RIGHT;
+    const x = laneToX(gate.lane);
     const approaching = !gate.resolved && gate.row - model.playerY < 5 && gate.row >= model.playerY - 0.2;
-    const chosenSide = approaching && gate.side === playerSide;
+    const chosen = approaching && gate.lane === model.playerCol;
     const flash = gate.resolveFlash;
     const dim = gate.resolved && flash <= 0;
     const body = dim
@@ -338,64 +337,26 @@ function drawGate(
             ? (gate.kind === 'mul' ? '#2a6a9c' : '#248a52')
             : (gate.kind === 'div' ? '#7a3560' : '#8e3a3a');
     const hi = dim ? '#4a5660' : (gate.good ? '#5ecf8a' : '#d07070');
-    const shade = dim ? '#2a3238' : (gate.good ? '#145a38' : '#5a2020');
     const outline = dim ? '#1a2228'
-        : chosenSide ? '#f2f2f2'
+        : chosen ? '#f2f2f2'
             : approaching ? '#c8d8e0' : '#0a1014';
-    const brickW = TILE_W - 4;
+    const gateW = W / ZG_RULES.laneCount - 28;
     const brickH = GATE_H;
-    const midX = (colToX(cols[0]) + colToX(cols[cols.length - 1])) / 2;
-
-    const gateW = TILE_W * GATE_TILES - 2;
-    // Pixel frame rails (hard edges, no radius).
     cmds.push({
-        id: `gate-rail-top-${gate.id}`, kind: 'rect',
-        x: midX, y: y - brickH * 0.5 - 3,
-        w: gateW, h: 3, fill: outline, radius: 0,
+        id: `gate-out-${gate.id}`, kind: 'rect',
+        x, y, w: gateW + 8, h: brickH + 10, fill: outline, radius: 0,
     });
     cmds.push({
-        id: `gate-rail-bot-${gate.id}`, kind: 'rect',
-        x: midX, y: y + brickH * 0.5 + 3,
-        w: gateW, h: 3, fill: outline, radius: 0,
+        id: `gate-body-${gate.id}`, kind: 'rect',
+        x, y, w: gateW, h: brickH, fill: body, radius: 0,
     });
-
-    for (let i = 0; i < cols.length; i++) {
-        const col = cols[i];
-        const x = colToX(col);
-        const pop = flash > 0 ? 1 + flash * 0.2 : 1;
-        const bw = brickW * pop;
-        const bh = brickH * pop;
-        // Outline block
-        cmds.push({
-            id: `gate-out-${gate.id}-${col}`, kind: 'rect',
-            x, y, w: bw + 4, h: bh + 4, fill: outline, radius: 0,
-        });
-        // Body
-        cmds.push({
-            id: `gate-body-${gate.id}-${col}`, kind: 'rect',
-            x, y, w: bw, h: bh, fill: body, radius: 0,
-        });
-        // Top highlight + bottom shade (chunky pixel bevel)
-        cmds.push({
-            id: `gate-hi-${gate.id}-${col}`, kind: 'rect',
-            x, y: y - bh * 0.5 + 2, w: bw - 4, h: 3, fill: hi, radius: 0,
-        });
-        cmds.push({
-            id: `gate-sh-${gate.id}-${col}`, kind: 'rect',
-            x, y: y + bh * 0.5 - 2, w: bw - 4, h: 3, fill: shade, radius: 0,
-        });
-        // Mortar notch between bricks
-        if (i < cols.length - 1) {
-            cmds.push({
-                id: `gate-mortar-${gate.id}-${col}`, kind: 'rect',
-                x: x + TILE_W * 0.5 - 1, y, w: 2, h: bh + 2, fill: outline, radius: 0,
-            });
-        }
-    }
-
+    cmds.push({
+        id: `gate-hi-${gate.id}`, kind: 'rect',
+        x, y: y - brickH * 0.5 + 3, w: gateW - 8, h: 4, fill: hi, radius: 0,
+    });
     cmds.push({
         id: `gate-label-${gate.id}`, kind: 'text',
-        x: midX, y,
+        x, y,
         text: gate.label,
         size: flash > 0 ? 24 : 20,
         bold: true,
@@ -462,7 +423,7 @@ function drawWeaponCrate(cmds: DrawCommand[], crate: WeaponCrateEntity, cameraY:
 }
 
 function drawEnemy(cmds: DrawCommand[], enemy: EnemyEntity, cameraY: number) {
-    const x = Math.round(laneToX(enemy.displayLane) + (enemy.ox + (enemy.bobX ?? 0)) * LANE_W);
+    const x = Math.round(laneToX(enemy.displayLane) + (enemy.ox + (enemy.bobX ?? 0)) * (W / ZG_RULES.laneCount) * 0.28);
     const y = Math.round(worldToScreenY(enemy.y + (enemy.bobY ?? 0), cameraY));
     if (y < -60 || y > H + 60) return;
     const size = enemy.kind === 'tank' ? TANK_DRAW_PX : ENEMY_DRAW_PX;
@@ -507,15 +468,15 @@ function drawShot(cmds: DrawCommand[], shot: ShotEvent, cameraY: number, model: 
     const t = shot.life / shot.maxLife;
     cmds.push({
         id: `shot-${shot.id}`, kind: 'line',
-        x: colToX(shot.fromCol), y: worldToScreenY(shot.fromY, cameraY),
-        x2: colToX(shot.toCol), y2: worldToScreenY(shot.toY, cameraY),
+        x: laneToX(shot.fromCol), y: worldToScreenY(shot.fromY, cameraY),
+        x2: laneToX(shot.toCol), y2: worldToScreenY(shot.toY, cameraY),
         stroke: weapon.color, line: weapon.beam,
         alpha: 0.35 + t * 0.65,
     });
     // Impact spark at target.
     cmds.push({
         id: `spark-${shot.id}`, kind: 'ellipse',
-        x: colToX(shot.toCol), y: worldToScreenY(shot.toY, cameraY),
+        x: laneToX(shot.toCol), y: worldToScreenY(shot.toY, cameraY),
         w: 10 + shot.tier * 6, h: 10 + shot.tier * 6,
         fill: weapon.color, alpha: t * 0.8,
     });
@@ -550,7 +511,7 @@ export function squadLayoutBottom(count: number, stackY: number): number {
 }
 
 function drawSquad(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number) {
-    const x = colToX(model.displayCol);
+    const x = laneToX(model.displayCol);
     const y = worldToScreenY(model.playerY, cameraY);
     const visual = Math.min(model.unitCount, 8);
     const weapon = model.weapon;
@@ -658,7 +619,7 @@ function drawFeedback(cmds: DrawCommand[], f: Feedback, cameraY: number) {
     const size = f.kind === 'damage' ? 22 : f.kind === 'gate' ? 28 : 24;
     const fill = f.kind === 'damage' ? '#ffe566'
         : f.good ? '#9dffb0' : '#ff8f8f';
-    const x = colToX(f.col);
+    const x = laneToX(f.col);
     const y = worldToScreenY(f.y, cameraY) - 28 - rise;
     const alpha = Math.min(1, t * 1.4);
     // Single shadow offset, not 8-way outline (Label storm).

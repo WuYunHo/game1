@@ -1,6 +1,6 @@
 /**
  * Engine-independent early-combat rules (向僵尸开炮 style).
- * Map-fixed gates/enemies/crates; player advances on a 5-lane grid.
+ * Map-fixed gates/enemies/crates; player advances on a 3-lane track.
  */
 import {
     resolveGateDef, resolveWeaponCrateDef, type GateKind,
@@ -36,6 +36,8 @@ export type WeaponDef = {
 export type GateEntity = {
     id: number;
     row: number;
+    /** Lane 0..2. Each row places gates on exactly two lanes. */
+    lane: number;
     side: 'left' | 'right';
     defId: string;
     kind: GateKind;
@@ -127,13 +129,13 @@ export type FireTarget =
     | { kind: 'crate'; ref: WeaponCrateEntity };
 
 export const ZG_RULES = Object.freeze({
-    laneCount: 5,
-    /** Playable floor columns (borders excluded). Player steps 1 col per move. */
-    playableFirstCol: 1,
-    playableLastCol: 20,
-    tilesPerLane: 4,
-    /** Center column of the middle lane (lane 2 → cols 9–12). */
-    centerCol: 11,
+    laneCount: 3,
+    /** Player lane index. One input moves a whole lane. */
+    playableFirstCol: 0,
+    playableLastCol: 2,
+    tilesPerLane: 1,
+    /** Middle lane. */
+    centerCol: 1,
     initialUnits: 1,
     maxUnits: 40,
     duration: 72,
@@ -144,8 +146,8 @@ export const ZG_RULES = Object.freeze({
     frontEpsilon: 0.2,
     maxWeaponTier: 2,
     chaseLaneInterval: 0.38,
-    /** Ease speed in columns/sec — one-tile steps should feel snappy. */
-    laneEase: 22,
+    /** Ease speed in lanes/sec. */
+    laneEase: 10,
     /** Fly-mouse idle: hop a little, bounce, then pause (not continuous buzz). */
     idleBobX: 0.1,
     idleBobY: 0.16,
@@ -155,10 +157,9 @@ export const ZG_RULES = Object.freeze({
     idleHopBounce: 0.12,
     idlePauseMin: 0.65,
     idlePauseMax: 1.55,
-    /** Logical lanes 0–1 → left gate; 2–4 → right (legacy enemy/crate addressing). */
-    leftLaneMax: 1,
-    /** Playable cols 1–10 → left door; 11–20 → right. */
-    leftColMax: 10,
+    /** Unused by 3-lane doors; kept so older callers compile. */
+    leftLaneMax: 0,
+    leftColMax: 0,
     defaultCrateHp: 20,
     /** Fly-mouse pressure multiplier (forwards to ENEMY_GEN curve). */
     enemyDifficulty: ENEMY_GEN.difficulty,
@@ -213,16 +214,16 @@ export function laneCenterCol(lane: number): number {
 export class ZombieGateModel {
     phase: Phase = 'ready';
     stage = 1;
-    unitCount = ZG_RULES.initialUnits;
-    peakUnits = ZG_RULES.initialUnits;
+    unitCount: number = ZG_RULES.initialUnits;
+    peakUnits: number = ZG_RULES.initialUnits;
     weaponTier = 0;
     score = 0;
     kills = 0;
     elapsed = 0;
     clock = 0;
-    /** Player stands on a floor column (1..20); each shift moves exactly 1 tile. */
-    playerCol = ZG_RULES.centerCol;
-    displayCol = ZG_RULES.centerCol;
+    /** Player lane 0..2. One shift moves exactly one lane. */
+    playerCol: number = ZG_RULES.centerCol;
+    displayCol: number = ZG_RULES.centerCol;
     playerY = 0;
     fireCooldown = 0;
     impact = 0;
@@ -284,14 +285,14 @@ export class ZombieGateModel {
         this.burstPixels = pixels.map((p) => ({ ...p, id: this.nextBurstId++ }));
     }
 
-    /** Move one floor tile left/right. */
+    /** Move one whole lane left/right. */
     shiftLane(delta: number) {
         if (this.phase !== 'playing') return;
         const next = this.playerCol + Math.sign(delta);
         this.playerCol = Math.max(ZG_RULES.playableFirstCol, Math.min(ZG_RULES.playableLastCol, next));
     }
 
-    /** Snap to a playable floor column (from pointer X). */
+    /** Snap to a lane (0..2) from a pointer. */
     setLane(col: number) {
         if (this.phase !== 'playing') return;
         this.playerCol = Math.max(
@@ -377,22 +378,24 @@ export class ZombieGateModel {
             const left = resolveGateDef(g.left);
             const right = resolveGateDef(g.right);
             const row = g.row + lead;
-            this.gates.push({
-                id: this.nextId++, row, side: 'left',
-                defId: left.id, kind: left.kind, value: left.value,
-                label: left.label, good: left.good, resolved: false, resolveFlash: 0,
-            });
-            this.gates.push({
-                id: this.nextId++, row, side: 'right',
-                defId: right.id, kind: right.kind, value: right.value,
-                label: right.label, good: right.good, resolved: false, resolveFlash: 0,
-            });
+            const lanes = g.lanes;
+            const placed = [
+                { def: left, lane: lanes[0], side: 'left' as const },
+                { def: right, lane: lanes[1], side: 'right' as const },
+            ];
+            for (const item of placed) {
+                this.gates.push({
+                    id: this.nextId++, row, lane: item.lane, side: item.side,
+                    defId: item.def.id, kind: item.def.kind, value: item.def.value,
+                    label: item.def.label, good: item.def.good, resolved: false, resolveFlash: 0,
+                });
+            }
         }
         for (const crate of LEVEL_1.weaponCrates) {
             const def = resolveWeaponCrateDef(crate.crate);
             this.weaponCrates.push({
                 id: this.nextId++,
-                lane: crate.lane,
+                lane: ((crate.lane % ZG_RULES.laneCount) + ZG_RULES.laneCount) % ZG_RULES.laneCount,
                 y: crate.row + lead,
                 hp: def.hp,
                 maxHp: def.hp,
@@ -408,8 +411,8 @@ export class ZombieGateModel {
                 const id = this.nextId++;
                 this.enemies.push({
                     id,
-                    lane: spawn.lane,
-                    displayLane: spawn.lane,
+                    lane: Math.max(0, Math.min(ZG_RULES.laneCount - 1, spawn.lane)),
+                    displayLane: Math.max(0, Math.min(ZG_RULES.laneCount - 1, spawn.lane)),
                     y: row.row + lead + (spawn.dy ?? 0),
                     ox: spawn.dx ?? 0,
                     bobX: 0,
@@ -434,11 +437,10 @@ export class ZombieGateModel {
     }
 
     private resolveGates() {
-        const side = sideForCol(this.playerCol);
         const rows = new Set(this.gates.filter(g => !g.resolved).map(g => g.row));
         for (const row of rows) {
             if (this.playerY + 0.001 < row) continue;
-            const chosen = this.gates.find(g => g.row === row && g.side === side && !g.resolved);
+            const chosen = this.gates.find(g => g.row === row && g.lane === this.playerCol && !g.resolved);
             for (const g of this.gates) {
                 if (g.row === row) {
                     g.resolved = true;
@@ -484,7 +486,7 @@ export class ZombieGateModel {
             if (e.state === 'dead') continue;
             this.updateEnemyBob(e, dt);
             const ahead = e.y - this.playerY;
-            const playerLane = laneFromCol(this.playerCol);
+            const playerLane = this.playerCol;
             if (e.state === 'idle') {
                 if (ahead > 0 && ahead <= ZG_RULES.aggroRange && Math.abs(e.lane - playerLane) <= 2) {
                     e.state = 'chase';
@@ -578,8 +580,8 @@ export class ZombieGateModel {
             targets.push({ kind: 'crate', ref: c });
         }
         targets.sort((a, b) => {
-            const la = Math.abs(laneCenterCol(a.ref.lane) - this.playerCol);
-            const lb = Math.abs(laneCenterCol(b.ref.lane) - this.playerCol);
+            const la = Math.abs(a.ref.lane - this.playerCol);
+            const lb = Math.abs(b.ref.lane - this.playerCol);
             if (la !== lb) return la - lb;
             return a.ref.y - b.ref.y;
         });
@@ -620,8 +622,8 @@ export class ZombieGateModel {
             bulletsLeft -= 1;
 
             const toCol = target.kind === 'enemy'
-                ? laneCenterCol(target.ref.displayLane)
-                : laneCenterCol(target.ref.lane);
+                ? target.ref.displayLane
+                : target.ref.lane;
             const toY = target.ref.y;
             // Enemies take flat bullet damage; weapon crates take squad volley damage (n × dmg).
             const hitDamage = target.kind === 'crate'
@@ -653,7 +655,7 @@ export class ZombieGateModel {
         target.hp -= damage;
         target.hitFlash = 0.12;
         if (target.state === 'idle') target.state = 'chase';
-        const col = laneCenterCol(target.lane);
+        const col = target.lane;
         this.notify(`-${damage}`, false, col, target.y + 0.15, 'damage');
         if (target.hp <= 0) {
             target.hp = 0;
@@ -667,7 +669,7 @@ export class ZombieGateModel {
     private damageCrate(crate: WeaponCrateEntity, damage: number) {
         crate.hp -= damage;
         crate.hitFlash = 0.12;
-        const col = laneCenterCol(crate.lane);
+        const col = crate.lane;
         this.notify(`-${damage}`, false, col, crate.y + 0.15, 'damage');
         if (crate.hp > 0) return;
         crate.hp = 0;
@@ -687,7 +689,7 @@ export class ZombieGateModel {
         for (const e of this.enemies) {
             if (e.state === 'dead') continue;
             const touching = e.y <= this.playerY + ZG_RULES.frontEpsilon
-                && colInLane(this.playerCol, e.lane);
+                && e.lane === this.playerCol;
             if (!touching) {
                 survivors.push(e);
                 continue;

@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../tools/typescript.cjs').register();
 const {
-    ZombieGateModel, ZG_RULES, WEAPONS, sideForLane, sideForCol, gateLabel, ENEMY_STATS,
+    ZombieGateModel, ZG_RULES, WEAPONS, gateLabel, ENEMY_STATS,
 } = require('../assets/scripts/ZombieGateModel.ts');
 const { GATE_DEFS, WEAPON_CRATE_DEFS, resolveGateDef } = require('../assets/scripts/ZombieGateConfig.ts');
 const {
@@ -17,7 +17,7 @@ const play = () => {
 };
 
 const enemy = (partial = {}) => ({
-    id: 1, lane: 2, displayLane: 2, y: 4, ox: 0,
+    id: 1, lane: 1, displayLane: 1, y: 4, ox: 0,
     bobX: 0, bobY: 0, hopT: 0, pauseTimer: 1,
     fromBobX: 0, fromBobY: 0, toBobX: 0, toBobY: 0,
     hp: 3, maxHp: 3, touchCost: 1, speed: 1.5,
@@ -27,10 +27,12 @@ const enemy = (partial = {}) => ({
 
 const gate = (partial) => {
     const def = resolveGateDef(partial.defId || 'add3');
+    const lane = partial.lane ?? (partial.side === 'right' ? 2 : 0);
     return {
-        id: 1, row: 1, side: 'left', resolved: false, resolveFlash: 0,
+        id: 1, row: 1, side: 'left', lane, resolved: false, resolveFlash: 0,
         defId: def.id, kind: def.kind, value: def.value, label: def.label, good: def.good,
         ...partial,
+        lane,
     };
 };
 
@@ -79,7 +81,7 @@ test('gate config table covers growth and penalty kinds', () => {
     assert.equal(WEAPON_CRATE_DEFS.assault.tier, 2);
 });
 
-test('lane shifts move exactly one floor tile and clamp', () => {
+test('lane shifts move exactly one lane and clamp', () => {
     const m = play();
     assert.equal(m.playerCol, ZG_RULES.centerCol);
     m.shiftLane(-1);
@@ -102,14 +104,35 @@ test('displayCol eases toward the column after a discrete shift', () => {
     assert.ok(Math.abs(m.displayCol - (from - 1)) < 1e-6);
 });
 
-test('sideForLane splits evenly for equal-width gates', () => {
-    assert.equal(sideForLane(0), 'left');
-    assert.equal(sideForLane(1), 'left');
-    assert.equal(sideForLane(2), 'right');
-    assert.equal(sideForLane(4), 'right');
-    assert.equal(ZG_RULES.leftLaneMax, 1);
-    assert.equal(sideForCol(10), 'left');
-    assert.equal(sideForCol(11), 'right');
+test('each gate row occupies exactly two of three lanes', () => {
+    const m = play();
+    const rows = new Map();
+    for (const g of m.gates) {
+        const list = rows.get(g.row) ?? [];
+        list.push(g.lane);
+        rows.set(g.row, list);
+    }
+    assert.ok(rows.size >= 4);
+    for (const lanes of rows.values()) {
+        assert.equal(lanes.length, 2);
+        assert.equal(new Set(lanes).size, 2);
+        for (const lane of lanes) assert.ok(lane >= 0 && lane <= 2);
+    }
+});
+
+test('empty lane does not apply a gate', () => {
+    const m = play();
+    m.enemies = [];
+    m.weaponCrates = [];
+    m.gates = [
+        gate({ id: 1, row: 1, lane: 0, side: 'left', defId: 'add3' }),
+        gate({ id: 2, row: 1, lane: 2, side: 'right', defId: 'sub2' }),
+    ];
+    m.playerCol = 1;
+    m.playerY = 0.99;
+    m.tick(0.02);
+    assert.equal(m.unitCount, ZG_RULES.initialUnits);
+    assert.equal(m.gates.every(g => g.resolved), true);
 });
 
 test('add and sub gates change the squad with caps', () => {
@@ -120,7 +143,7 @@ test('add and sub gates change the squad with caps', () => {
         gate({ id: 1, row: 1, side: 'left', defId: 'add3' }),
         gate({ id: 2, row: 1, side: 'right', defId: 'sub2' }),
     ];
-    m.playerCol = 2;
+    m.playerCol = 0;
     m.playerY = 0.99;
     m.tick(0.02);
     assert.equal(m.unitCount, 4); // 1 + 3
@@ -130,7 +153,7 @@ test('add and sub gates change the squad with caps', () => {
         gate({ id: 4, row: 2, side: 'right', defId: 'add2' }),
     ];
     m.unitCount = 8;
-    m.playerCol = 2;
+    m.playerCol = 0;
     m.playerY = 1.99;
     m.tick(0.02);
     assert.equal(m.unitCount, 3);
@@ -145,7 +168,7 @@ test('div and mul gates apply integer population changes', () => {
         gate({ id: 1, row: 1, side: 'right', defId: 'div2' }),
         gate({ id: 2, row: 1, side: 'left', defId: 'mul2' }),
     ];
-    m.playerCol = 14;
+    m.playerCol = 2;
     m.playerY = 0.99;
     m.tick(0.02);
     assert.equal(m.unitCount, 5);
@@ -154,7 +177,7 @@ test('div and mul gates apply integer population changes', () => {
         gate({ id: 3, row: 2, side: 'left', defId: 'mul2' }),
         gate({ id: 4, row: 2, side: 'right', defId: 'sub1' }),
     ];
-    m.playerCol = 2;
+    m.playerCol = 0;
     m.playerY = 1.99;
     m.tick(0.02);
     assert.equal(m.unitCount, 10);
@@ -165,7 +188,7 @@ test('level spawns map-fixed weapon crates with hp 20 and width-1 lane', () => {
     assert.ok(m.weaponCrates.length >= 1);
     const crate = m.weaponCrates[0];
     assert.equal(crate.maxHp, 20);
-    assert.ok(crate.lane >= 0 && crate.lane <= 4);
+    assert.ok(crate.lane >= 0 && crate.lane <= 2);
     assert.equal(crate.claimed, false);
 });
 
@@ -382,21 +405,23 @@ test('surviving until duration wins', () => {
     assert.equal(m.phase, 'won');
 });
 
-test('board is 22 cols with denser tiles and side borders', () => {
+test('board keeps side borders and maps the screen onto 3 lanes', () => {
     assert.equal(BOARD_COLS, 22);
     assert.equal(BORDER_LEFT, 0);
     assert.equal(BORDER_RIGHT, 21);
     assert.equal(laneFromX(0), 0);
-    assert.equal(laneFromX(719), 4);
-    assert.ok(laneToX(0) > TILE_W); // inside playable, not on left border
-    assert.ok(laneToX(4) < 700);
+    assert.equal(laneFromX(719), 2);
+    assert.equal(laneFromX(360), 1);
+    assert.ok(laneToX(0) > TILE_W);
+    assert.ok(laneToX(2) < 700);
 });
 
-test('left and right gates are the same 10-tile footprint', () => {
-    assert.equal(GATE_COLS_LEFT.length, 10);
-    assert.equal(GATE_COLS_RIGHT.length, 10);
-    assert.deepEqual([...GATE_COLS_LEFT], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    assert.deepEqual([...GATE_COLS_RIGHT], [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+test('gates are one lane wide and a row always leaves one lane empty', () => {
+    assert.equal(ZG_RULES.laneCount, 3);
+    const m = play();
+    const seen = new Set(m.gates.map(g => g.lane));
+    assert.ok(seen.size >= 2);
+    assert.ok([...seen].every(lane => lane >= 0 && lane <= 2));
 });
 
 test('units span about 1.5~2 floor tiles like Soul Knight', () => {
