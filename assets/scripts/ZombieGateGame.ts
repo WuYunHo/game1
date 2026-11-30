@@ -332,8 +332,8 @@ export class ZombieGateGame extends Component {
         if (!this.controlCloseHitNode?.isValid) {
             this.controlCloseHitNode = createClickButton(this.node, {
                 name: 'CtrlClose',
-                width: 300,
-                height: 84,
+                width: COMBAT_HUD.closeW + 16,
+                height: COMBAT_HUD.closeH + 16,
                 onClick: () => { this.closeControlPopup(); },
             }).node;
             this.controlCloseHitNode.active = false;
@@ -341,32 +341,42 @@ export class ZombieGateGame extends Component {
         this.layoutCombatHudHitNodes();
     }
 
+    private syncHitSize(node: Node | null, w: number, h: number) {
+        if (!node?.isValid) return;
+        node.getComponent(UITransform)?.setContentSize(w, h);
+    }
+
     private layoutCombatHudHitNodes() {
         const h = this.playHeight;
         const showUtils = this.bootDone && this.inCombat() && !this.leaderboardOpen;
         if (this.controlHitNode?.isValid) {
             const hit = controlIconHit();
+            this.syncHitSize(this.controlHitNode, COMBAT_HUD.iconW + 28, COMBAT_HUD.iconH + 28);
             placeUiButton(this.controlHitNode, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlHitNode, showUtils);
         }
         if (this.pauseHitNode?.isValid) {
             const hit = pauseIconHit();
+            this.syncHitSize(this.pauseHitNode, COMBAT_HUD.iconW + 28, COMBAT_HUD.iconH + 28);
             placeUiButton(this.pauseHitNode, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.pauseHitNode, showUtils);
         }
         const popup = this.bootDone && this.controlPopupOpen;
         if (this.controlOpt0Hit?.isValid) {
             const hit = controlOptionHit(h, 0);
+            this.syncHitSize(this.controlOpt0Hit, COMBAT_HUD.optionW + 16, COMBAT_HUD.optionH + 16);
             placeUiButton(this.controlOpt0Hit, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlOpt0Hit, popup);
         }
         if (this.controlOpt1Hit?.isValid) {
             const hit = controlOptionHit(h, 1);
+            this.syncHitSize(this.controlOpt1Hit, COMBAT_HUD.optionW + 16, COMBAT_HUD.optionH + 16);
             placeUiButton(this.controlOpt1Hit, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlOpt1Hit, popup);
         }
         if (this.controlCloseHitNode?.isValid) {
             const hit = controlCloseHit(h);
+            this.syncHitSize(this.controlCloseHitNode, COMBAT_HUD.closeW + 16, COMBAT_HUD.closeH + 16);
             placeUiButton(this.controlCloseHitNode, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlCloseHitNode, popup);
         }

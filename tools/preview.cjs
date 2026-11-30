@@ -18,7 +18,6 @@ function bundle(names, exportName) {
 }
 
 const routes = {
-    '/game.js': () => bundle(['FishRushModel', 'FishRushPresentation'], 'FishRush'),
     '/zombie-gate.js': () => bundle(
         ['ZombieGateConfig', 'ZombieGateLevel', 'ZombieGateModel', 'ZombieGatePresentation'],
         'ZombieGate',
@@ -43,9 +42,9 @@ http.createServer((req, res) => {
         }
         return;
     }
-    const relative = pathname === '/' ? 'preview/index.html'
-        : pathname === '/zombie-gate' || pathname === '/zombie-gate/' ? 'preview/zombie-gate.html'
-            : pathname.slice(1);
+    const relative = pathname === '/' || pathname === '/zombie-gate' || pathname === '/zombie-gate/'
+        ? 'preview/zombie-gate.html'
+        : pathname.slice(1);
     const file = path.resolve(root, relative);
     if (!file.startsWith(root + path.sep) || !(relative.startsWith('preview/') || relative.startsWith('assets/resources/art/'))) {
         res.writeHead(403); res.end(); return;

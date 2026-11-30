@@ -12,6 +12,10 @@ import {
     COMBAT_HUD, controlCloseHit, controlIconHit, controlOptionHit, controlPopupCenter,
     pauseIconHit, type ControlMode,
 } from './CombatHudUi';
+import {
+    COMBAT_HUD_ICON_CELL, COMBAT_HUD_ICON_GRID, combatHudIconPixels,
+    type CombatHudIconKind,
+} from './CombatHudIcons';
 
 export type { LeaderboardRowView, ControlMode };
 export {
@@ -743,6 +747,45 @@ function drawHud(
     if (showPads) drawMovePad(cmds, hover, movePad);
 }
 
+/** Soul Knight utility glyph — chunky cells with black outline shell. */
+function pushCombatHudIcon(
+    cmds: DrawCommand[],
+    id: string,
+    kind: CombatHudIconKind,
+    cx: number,
+    cy: number,
+    lit = false,
+    cell = COMBAT_HUD_ICON_CELL,
+) {
+    const grid = COMBAT_HUD_ICON_GRID;
+    const ox = cx - (grid * cell) * 0.5 + cell * 0.5;
+    const oy = cy - (grid * cell) * 0.5 + cell * 0.5;
+    const body = lit ? '#7fd0e0' : '#fff6e8';
+    const shell = '#141414';
+    const pixels = combatHudIconPixels(kind);
+    const graphicsCommands: DrawCommand[] = [];
+    for (let i = 0; i < pixels.length; i++) {
+        const p = pixels[i];
+        graphicsCommands.push({
+            id: `${id}-${i}`,
+            kind: 'rect',
+            x: ox + p.col * cell,
+            y: oy + p.row * cell,
+            w: cell,
+            h: cell,
+            fill: p.body ? body : shell,
+            radius: 0,
+        });
+    }
+    // Stable id — glyph/lit encoded in first/last fills + length for signature.
+    cmds.push({
+        id,
+        kind: 'graphicsBatch',
+        fill: `${kind}:${lit ? 'lit' : 'dim'}:${cell}`,
+        graphicsCommands,
+    });
+}
+
 function drawCombatUtilityIcons(
     cmds: DrawCommand[],
     hover: { x: number; y: number } | null,
@@ -754,41 +797,101 @@ function drawCombatUtilityIcons(
     const ctrlOpen = combatHud.controlPopupOpen;
     pushPixelPlaque(
         cmds, 'hudControl', ctrl.cx, ctrl.cy,
-        ctrlHot || ctrlOpen ? COMBAT_HUD.iconW + 6 : COMBAT_HUD.iconW,
+        ctrlHot || ctrlOpen ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW,
         ctrlHot || ctrlOpen ? COMBAT_HUD.iconH + 4 : COMBAT_HUD.iconH,
         ctrlOpen ? '#2a7f94' : '#2b3540',
         ctrlHot ? '#7fd0e0' : '#7a8894',
     );
-    pushHudText(
-        cmds, 'hudControlText', ctrl.cx, ctrl.cy,
-        combatHud.controlMode === 'buttons' ? '按钮' : '手势',
-        16, '#fff6e8',
-    );
+    pushCombatHudIcon(cmds, 'hudControlIcon', 'control', ctrl.cx, ctrl.cy, ctrlHot || ctrlOpen);
 
     const pause = pauseIconHit();
     const pauseHot = !!(hover && hover.x >= pause.x0 && hover.x <= pause.x1
         && hover.y >= pause.y0 && hover.y <= pause.y1);
+    const resume = combatHud.paused;
     pushPixelPlaque(
         cmds, 'hudPause', pause.cx, pause.cy,
-        pauseHot || combatHud.paused ? COMBAT_HUD.iconW + 6 : COMBAT_HUD.iconW,
-        pauseHot || combatHud.paused ? COMBAT_HUD.iconH + 4 : COMBAT_HUD.iconH,
-        combatHud.paused ? '#2a7f94' : '#2b3540',
+        pauseHot || resume ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW,
+        pauseHot || resume ? COMBAT_HUD.iconH + 4 : COMBAT_HUD.iconH,
+        resume ? '#2a7f94' : '#2b3540',
         pauseHot ? '#7fd0e0' : '#7a8894',
     );
-    pushHudText(
-        cmds, 'hudPauseText', pause.cx, pause.cy,
-        combatHud.paused ? '继续' : '暂停',
-        16, '#fff6e8',
+    pushCombatHudIcon(
+        cmds, 'hudPauseIcon', resume ? 'resume' : 'pause',
+        pause.cx, pause.cy, pauseHot || resume,
     );
 }
 
 function drawPauseOverlay(cmds: DrawCommand[]) {
+    const cx = W / 2;
+    const bannerY = Math.round(H * 0.42);
+    const bw = COMBAT_HUD.pauseBannerW;
+    const bh = COMBAT_HUD.pauseBannerH;
+
+    // Dim the battlefield.
     cmds.push({
         id: 'pauseScrim', kind: 'rect',
-        x: W / 2, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.45, radius: 0,
+        x: cx, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.62, radius: 0,
     });
-    pushPixelPlaque(cmds, 'pauseBadge', W / 2, Math.round(H * 0.42), 280, 72, '#1a242c', '#7a8894');
-    pushHudText(cmds, 'pauseBadgeText', W / 2, Math.round(H * 0.42), '已暂停', 30, '#fff6e8');
+    // Soft edge vignette for a frosted pause feel.
+    cmds.push({
+        id: 'pauseVignetteTop', kind: 'rect',
+        x: cx, y: Math.round(H * 0.12), w: W, h: Math.round(H * 0.28),
+        fill: '#071018', alpha: 0.35, radius: 0,
+    });
+    cmds.push({
+        id: 'pauseVignetteBot', kind: 'rect',
+        x: cx, y: Math.round(H * 0.88), w: W, h: Math.round(H * 0.28),
+        fill: '#071018', alpha: 0.4, radius: 0,
+    });
+
+    // Battle poster — loading-banner (大肥鱼 vs 飞飞鼠, same likeness as in-game).
+    pushPixelPlaque(cmds, 'pauseBannerFrame', cx, bannerY, bw, bh, '#1a242c', '#7a8894');
+    cmds.push({
+        id: 'pauseBanner', kind: 'image',
+        x: cx, y: bannerY, w: bw - 18, h: bh - 18, asset: 'banner',
+    });
+    // In-game sprites over the poster (exact fish / squirrel frames).
+    cmds.push({
+        id: 'pauseFish', kind: 'image',
+        x: cx - 168, y: bannerY + 28, w: 148, h: 148, asset: 'fish',
+    });
+    cmds.push({
+        id: 'pauseSquirrel', kind: 'image',
+        x: cx + 176, y: bannerY + 36, w: 132, h: 132, asset: 'squirrel',
+    });
+    // Impact spark between them — reads as 激战中.
+    cmds.push({
+        id: 'pauseClashOut', kind: 'ellipse',
+        x: cx + 8, y: bannerY + 8, w: 56, h: 56, fill: '#141414',
+    });
+    cmds.push({
+        id: 'pauseClash', kind: 'ellipse',
+        x: cx + 8, y: bannerY + 8, w: 44, h: 44, fill: '#ffe566',
+    });
+    // Frost / soft blur stand-in over the whole poster.
+    cmds.push({
+        id: 'pauseFrost', kind: 'rect',
+        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#b8d4e0', alpha: 0.28, radius: 0,
+    });
+    cmds.push({
+        id: 'pauseFrostDark', kind: 'rect',
+        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#0a1218', alpha: 0.16, radius: 0,
+    });
+    for (let i = 0; i < 6; i++) {
+        const bandY = bannerY - (bh - 18) * 0.5 + 24 + i * 52;
+        cmds.push({
+            id: `pauseScan${i}`, kind: 'rect',
+            x: cx, y: bandY, w: bw - 28, h: 10, fill: '#ffffff', alpha: 0.07, radius: 0,
+        });
+    }
+
+    pushPixelPlaque(cmds, 'pauseBadge', cx, bannerY + bh * 0.5 + 56, 320, 64, '#1a242c', '#7a8894');
+    pushHudText(cmds, 'pauseBadgeText', cx, bannerY + bh * 0.5 + 56, '激战暂停中', 28, '#fff6e8');
+    cmds.push({
+        id: 'pauseHint', kind: 'text',
+        x: cx, y: bannerY + bh * 0.5 + 100,
+        text: '点左侧 ▶ 继续', size: 16, bold: true, fill: '#8a9aa4',
+    });
 }
 
 function drawControlPopup(
@@ -799,32 +902,35 @@ function drawControlPopup(
     const { x, y } = controlPopupCenter(H);
     cmds.push({
         id: 'ctrlScrim', kind: 'rect',
-        x: W / 2, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.55, radius: 0,
+        x: W / 2, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.58, radius: 0,
     });
     pushPixelPlaque(cmds, 'ctrlPanel', x, y, COMBAT_HUD.popupW, COMBAT_HUD.popupH, '#1a242c', '#6a7a88');
     cmds.push({
         id: 'ctrlInner', kind: 'rect',
-        x, y, w: COMBAT_HUD.popupW - 28, h: COMBAT_HUD.popupH - 28, fill: '#121820', radius: 0,
+        x, y, w: COMBAT_HUD.popupW - 32, h: COMBAT_HUD.popupH - 32, fill: '#121820', radius: 0,
     });
-    pushHudText(cmds, 'ctrlTitle', x, y - 130, '操控方式', 28, '#fff6e8');
+    pushHudText(cmds, 'ctrlTitle', x, y + COMBAT_HUD.titleOffsetY, '操控方式', 30, '#fff6e8');
     cmds.push({
         id: 'ctrlSub', kind: 'text',
-        x, y: y - 96, text: '选择局内左右换道方式', size: 16, bold: true, fill: '#8a9aa4',
+        x, y: y + COMBAT_HUD.subOffsetY,
+        text: '选择局内左右换道方式', size: 17, bold: true, fill: '#8a9aa4',
     });
 
-    drawControlOption(cmds, 0, '按钮换道', '屏幕左右键 · 按住连跳', mode === 'buttons', hover);
-    drawControlOption(cmds, 1, '手势拖动', '手指左右滑动跟指换格', mode === 'gesture', hover);
+    drawControlOption(cmds, 0, 'buttons', '按钮换道', '屏幕左右键 · 按住连跳一格', mode === 'buttons', hover);
+    drawControlOption(cmds, 1, 'gesture', '手势拖动', '手指左右滑动 · 跟指换格', mode === 'gesture', hover);
 
     const close = controlCloseHit(H);
     const closeHot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1
         && hover.y >= close.y0 && hover.y <= close.y1);
     cmds.push({
         id: 'ctrlCloseOut', kind: 'rect',
-        x: close.cx, y: close.cy, w: 288, h: 80, fill: '#141414', radius: 0,
+        x: close.cx, y: close.cy, w: COMBAT_HUD.closeW + 8, h: COMBAT_HUD.closeH + 8, fill: '#141414', radius: 0,
     });
     cmds.push({
         id: 'ctrlClose', kind: 'rect',
-        x: close.cx, y: close.cy, w: closeHot ? 286 : 280, h: closeHot ? 76 : 72,
+        x: close.cx, y: close.cy,
+        w: closeHot ? COMBAT_HUD.closeW + 4 : COMBAT_HUD.closeW,
+        h: closeHot ? COMBAT_HUD.closeH + 4 : COMBAT_HUD.closeH,
         fill: closeHot ? '#3aa0b8' : '#2a7f94', radius: 0,
     });
     pushHudText(cmds, 'ctrlCloseText', close.cx, close.cy, '关闭', 24, '#ffffff');
@@ -833,6 +939,7 @@ function drawControlPopup(
 function drawControlOption(
     cmds: DrawCommand[],
     index: 0 | 1,
+    icon: 'buttons' | 'gesture',
     title: string,
     sub: string,
     selected: boolean,
@@ -847,13 +954,26 @@ function drawControlOption(
         selected ? '#243840' : '#1c2830',
         hot || selected ? '#3aa0b8' : '#4a5a64',
     );
-    pushHudText(cmds, `ctrlOptTitle${index}`, hit.cx - 40, hit.cy - 10, title, 20, selected ? '#fff6e8' : '#d8e4ec');
+    // Left glyph well — keeps title/sub clear of the icon.
+    cmds.push({
+        id: `ctrlOptWell${index}`, kind: 'rect',
+        x: hit.cx - COMBAT_HUD.optionW * 0.5 + 56, y: hit.cy,
+        w: 72, h: 72, fill: '#0e161c', radius: 0,
+    });
+    pushCombatHudIcon(
+        cmds, `ctrlOptIcon${index}`, icon,
+        hit.cx - COMBAT_HUD.optionW * 0.5 + 56, hit.cy,
+        selected || hot, 2.5,
+    );
+    // Labels are center-aligned — anchor in the free column right of the glyph well.
+    const textX = hit.cx + 28;
+    pushHudText(cmds, `ctrlOptTitle${index}`, textX, hit.cy - 20, title, 22, selected ? '#fff6e8' : '#d8e4ec');
     cmds.push({
         id: `ctrlOptSub${index}`, kind: 'text',
-        x: hit.cx - 40, y: hit.cy + 16, text: sub, size: 14, bold: true, fill: '#8a9aa4',
+        x: textX, y: hit.cy + 20, text: sub, size: 15, bold: true, fill: '#8a9aa4',
     });
     if (selected) {
-        pushHudText(cmds, `ctrlOptMark${index}`, hit.cx + 160, hit.cy, '✓', 24, '#7fd0e0');
+        pushHudText(cmds, `ctrlOptMark${index}`, hit.cx + COMBAT_HUD.optionW * 0.5 - 44, hit.cy, '✓', 28, '#7fd0e0');
     }
 }
 
