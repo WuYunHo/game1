@@ -22,5 +22,37 @@
     "file": "assets/resources/art/loading-splash.png",
     "wechatTemplate": "build-templates/wechatgame/splash.png",
     "note": "720x1280 engine splash: LoadingUi chrome around loading-banner.png (title + frame + bar at 35%)."
+  },
+  "weapons": {
+    "bushaoxin": {
+      "file": "assets/resources/art/weapon-bushaoxin.png",
+      "source": "tools/art-hd/weapon-bushaoxin-hd.png",
+      "native": "tools/art-gen/weapon-bushaoxin-shape-64.png",
+      "note": "不烧心: Cryo-cooled calm rifle with ice-cyan coolant tank and 4-blade frost crystal muzzle."
+    },
+    "shaoxin": {
+      "file": "assets/resources/art/weapon-shaoxin.png",
+      "source": "tools/art-hd/weapon-shaoxin-hd.png",
+      "native": "tools/art-gen/weapon-shaoxin-shape-64.png",
+      "note": "烧心: Twin-barrel magma shotgun with glowing molten heart core and flame vents."
+    },
+    "hangbao": {
+      "file": "assets/resources/art/weapon-hangbao.png",
+      "source": "tools/art-hd/weapon-hangbao-hd.png",
+      "native": "tools/art-gen/weapon-hangbao-shape-64.png",
+      "note": "夯爆: Heavy obsidian-and-gold siege mortar with octagonal golden battering-ram muzzle."
+    },
+    "hongwen": {
+      "file": "assets/resources/art/weapon-hongwen.png",
+      "source": "tools/art-hd/weapon-hongwen-hd.png",
+      "native": "tools/art-gen/weapon-hongwen-shape-64.png",
+      "note": "红温: Overheated crimson rotary gatling with copper coils, brass steam chimneys, and red-hot barrel tips."
+    },
+    "dajieguo": {
+      "file": "assets/resources/art/weapon-dajieguo.png",
+      "source": "tools/art-hd/weapon-dajieguo-hd.png",
+      "native": "tools/art-gen/weapon-dajieguo-shape-64.png",
+      "note": "大结果: Astral purple-and-gold split-fork railgun cradling a levitating violet-cyan plasma sphere."
+    }
   }
 }

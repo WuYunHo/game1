@@ -1,4 +1,4 @@
-const SCORE_KEY = 'deepsea_score';
+const CLEARED_KEY = 'deepsea_cleared_stages';
 
 // Soul Knight chrome — keep in sync with assets/scripts/LeaderboardUi.ts
 const COLORS = {
@@ -16,7 +16,7 @@ const COLORS = {
 
 wx.onMessage((message) => {
   if (!message || message.type !== 'leaderboard') return;
-  const key = message.key || SCORE_KEY;
+  const key = message.key || CLEARED_KEY;
   wx.getFriendCloudStorage({
     keyList: [key],
     success: (result) => draw(result.data || [], key),
@@ -42,16 +42,16 @@ function draw(users, key) {
   ctx.fillStyle = COLORS.text;
   ctx.font = 'bold 34px Arial';
   ctx.textAlign = 'center';
-  ctx.fillText('好友排行榜', width / 2, 64);
+  ctx.fillText('好友通关榜', width / 2, 64);
   ctx.fillStyle = COLORS.muted;
   ctx.font = 'bold 18px Arial';
-  ctx.fillText('微信好友 · 最高分', width / 2, 94);
+  ctx.fillText('微信好友 · 最高通关数', width / 2, 94);
 
-  const scoreKey = key || SCORE_KEY;
+  const clearedKey = key || CLEARED_KEY;
   const rows = users.map((user) => {
-    const item = (user.KVDataList || []).find((kv) => kv.key === scoreKey);
-    return { name: user.nickname || 'PLAYER', score: Number(item && item.value) || 0 };
-  }).sort((a, b) => b.score - a.score).slice(0, 5);
+    const item = (user.KVDataList || []).find((kv) => kv.key === clearedKey);
+    return { name: user.nickname || 'PLAYER', clearedStages: Math.max(0, Math.floor(Number(item && item.value) || 0)) };
+  }).sort((a, b) => b.clearedStages - a.clearedStages).slice(0, 5);
 
   if (!rows.length) {
     ctx.fillStyle = COLORS.muted;
@@ -78,7 +78,7 @@ function draw(users, key) {
     ctx.fillText(row.name, 92, y + 6);
     ctx.fillStyle = index === 0 ? COLORS.score : COLORS.text;
     ctx.textAlign = 'right';
-    ctx.fillText(String(row.score), width - 56, y + 6);
+    ctx.fillText(`${row.clearedStages} 关`, width - 56, y + 6);
   });
 }
 

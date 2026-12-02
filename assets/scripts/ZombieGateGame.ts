@@ -4,23 +4,35 @@ import {
     resources, ResolutionPolicy, Sprite, SpriteFrame, sys, Texture2D, UITransform,
     VerticalTextAlignment, view, Widget,
 } from 'cc';
-import { ZombieGateModel } from './ZombieGateModel';
+import { ZombieGateModel, type SkillId } from './ZombieGateModel';
 import {
-    composeZombieGate, controlCloseHit, controlIconHit, controlOptionHit,
-    DrawCommand, getPlayHeight, colFromX, hitMovePad, leaderboardCloseHit,
-    movePadHit, pauseIconHit, setPlayHeight, startButtonHit, W,
-    type ControlMode,
+    composeLeaderboardOverlay, composeZombieGate, controlCloseHit, controlIconHit, controlOptionHit,
+    DrawCommand, getPlayHeight, colFromX, hitMovePad, leaderboardButtonHit, leaderboardCloseHit,
+    movePadHit, pauseIconHit, setPlayHeight, SKILL_BAR, skillButtonHit, W, type ControlMode,
 } from './ZombieGatePresentation';
 import { LeaderboardRow, LeaderboardService } from './LeaderboardService';
-import { LB_UI } from './LeaderboardUi';
+import { buildFallbackClearedBoard, LB_UI } from './LeaderboardUi';
 import { composeLoadingScreen, LOAD_UI } from './LoadingUi';
 import { MOVE_PAD } from './MovePadUi';
 import { COMBAT_HUD, CONTROL_MODE_KEY } from './CombatHudUi';
-import { createClickButton, createHoldButton, placeUiButton } from './UiButton';
+import { createClickButton, createHoldButton, placeUiButton, type UiButtonHandle } from './UiButton';
 import { CombatTrack3D } from './CombatTrack3D';
+import {
+    composeOutOfMatchUi, heroShowcaseViewport, outOfMatchHitTargets, weaponShowcaseViewport,
+    type ArchiveTab, type HeroTab, type OutOfMatchPage, type OutOfMatchState,
+} from './OutOfMatchUi';
+import { MetaProgressService } from './MetaProgressService';
+import {
+    computeMetaOverview, computeNextGoalHint, getHeroDef, getMaxUnlockedStage, isWeaponUnlocked,
+    STAGES_PER_CHAPTER, type AffixId, type BlessingDef, type BlessingId, type HeroId,
+    type RunSettlement, type TalentId, type WeaponId,
+} from './RogueliteMeta';
 
 const { ccclass } = _decorator;
-type ArtKey = 'fish' | 'squirrel' | 'banner';
+type ArtKey = 'fish' | 'chatgpt-dragon' | 'claude-book' | 'gemini-cat' | 'grok-axe'
+    | 'weapon-bushaoxin' | 'weapon-shaoxin' | 'weapon-hangbao' | 'weapon-hongwen' | 'weapon-dajieguo'
+    | 'squirrel' | 'banner' | 'gate-add' | 'gate-sub' | 'gate-mul' | 'gate-div'
+    | 'tunnel-paving' | 'coral-jade' | 'coral-rose';
 type DrawNode = {
     node: Node;
     graphics?: Graphics;
@@ -70,6 +82,8 @@ export class ZombieGateGame extends Component {
     private controlOpt0Hit: Node | null = null;
     private controlOpt1Hit: Node | null = null;
     private controlCloseHitNode: Node | null = null;
+    private skillHitNodes: (Node | null)[] = [null, null, null];
+    private lastSkillAt = 0;
     /** True while a finger is down on a lane pad (blocks drag-to-lane). */
     private padPointer = false;
     private controlMode: ControlMode = 'buttons';
@@ -77,6 +91,31 @@ export class ZombieGateGame extends Component {
     private paused = false;
     private playHeight = 1280;
     private track: CombatTrack3D | null = null;
+    private showcaseClock = 0;
+    private meta = new MetaProgressService();
+    private outPage: OutOfMatchPage = 'lobby';
+    private lobbyInfoOpen = false;
+    private stagePage = 0;
+    private heroTab: HeroTab = 'roster';
+    private previewHeroId: HeroId = 'fish';
+    private previewWeaponId: WeaponId = 'bushaoxin';
+    private previewYaw = 18;
+    private previewPitch = 6;
+    private previewUserRotated = false;
+    private previewDragging = false;
+    private previewDragMoved = false;
+    private previewDragLast: { x: number; y: number } = { x: 0, y: 0 };
+    private archiveTab: ArchiveTab = 'ach';
+    private blessingOffer: BlessingDef[] = [];
+    private activeRunContext: { stage: number; heroId: HeroId; affixes: AffixId[]; blessingId: BlessingId | null } | null = null;
+    private lastSettlement: RunSettlement | null = null;
+    private toastText = '';
+    private toastTimer = 0;
+    private resetConfirmPending = false;
+    private outHitPool: UiButtonHandle[] = [];
+    private outHitActions: string[] = [];
+    private lastActionId = '';
+    private lastActionAt = 0;
 
     onLoad() {
         // FIXED_WIDTH: fill left/right; grow height to match device (no letterbox bars).
@@ -84,11 +123,15 @@ export class ZombieGateGame extends Component {
         this.syncPlaySize();
         this.ensureCanvasWidget();
         this.controlMode = this.readControlMode();
+        this.previewHeroId = this.meta.getState().selectedHero;
+        this.previewWeaponId = this.meta.getState().selectedWeapon;
+        this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
         this.track = new CombatTrack3D(this.node.scene, this.node);
         this.track.setVisible(false);
         this.ensureLeaderboardHitNodes();
         this.ensureMovePadHitNodes();
         this.ensureCombatHudHitNodes();
+        this.syncOutOfMatchHitNodes();
         view.on('canvas-resize', this.onCanvasResize, this);
         input.on(Input.EventType.TOUCH_START, this.onTouchStart, this);
         input.on(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
@@ -105,6 +148,10 @@ export class ZombieGateGame extends Component {
 
     private bootAssets() {
         const jobs: Array<{ key: ArtKey; path: string }> = [
+            ...(['gate-add', 'gate-sub', 'gate-mul', 'gate-div', 'tunnel-paving', 'coral-jade', 'coral-rose',
+                'chatgpt-dragon', 'claude-book', 'gemini-cat', 'grok-axe',
+                'weapon-bushaoxin', 'weapon-shaoxin', 'weapon-hangbao', 'weapon-hongwen', 'weapon-dajieguo'] as const)
+                .map(key => ({ key, path: 'art/' + key })),
             { key: 'banner', path: 'art/loading-banner' },
             { key: 'fish', path: 'art/deepseek-fish' },
             { key: 'squirrel', path: 'art/faker-squirrel' },
@@ -143,7 +190,9 @@ export class ZombieGateGame extends Component {
         this.layoutLeaderboardHitNodes();
         this.layoutMovePadHitNodes();
         this.layoutCombatHudHitNodes();
+        this.syncOutOfMatchHitNodes();
         this.renderDirty = true;
+        this.readyRendered = false;
     }
 
     private readControlMode(): ControlMode {
@@ -202,6 +251,7 @@ export class ZombieGateGame extends Component {
         this.layoutLeaderboardHitNodes();
         this.layoutMovePadHitNodes();
         this.layoutCombatHudHitNodes();
+        this.syncOutOfMatchHitNodes();
     }
 
     /** UILocation is bottom-left / Y-up → compose top-left / Y-down. */
@@ -243,13 +293,291 @@ export class ZombieGateGame extends Component {
         const h = this.playHeight;
         if (this.lbHitNode?.isValid) {
             placeUiButton(this.lbHitNode, LB_UI.buttonX, LB_UI.buttonY, W, h);
-            this.bringHitFront(this.lbHitNode, this.bootDone);
+            this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat());
         }
         if (this.lbCloseHitNode?.isValid) {
             const close = leaderboardCloseHit(h);
             placeUiButton(this.lbCloseHitNode, close.cx, close.cy, W, h);
             this.bringHitFront(this.lbCloseHitNode, this.bootDone && this.leaderboardOpen);
         }
+    }
+
+    private outOfMatchState(): OutOfMatchState {
+        const save = this.meta.getState();
+        return {
+            page: this.outPage,
+            lobbyInfoOpen: this.lobbyInfoOpen,
+            stagePage: this.stagePage,
+            heroTab: this.heroTab,
+            previewHeroId: this.previewHeroId,
+            previewWeaponId: this.previewWeaponId,
+            archiveTab: this.archiveTab,
+            meta: save,
+            blessingOffer: this.blessingOffer,
+            lastSettlement: this.lastSettlement,
+            result: this.model.phase === 'won' ? 'won' : this.model.phase === 'lost' ? 'lost' : null,
+            bestScore: save.stats.bestScore,
+            selectedWeaponTier: save.equippedWeapon,
+            score: this.model.score,
+            kills: this.model.kills,
+            peakUnits: this.model.peakUnits,
+            elapsed: this.model.elapsed,
+            controlMode: this.controlMode,
+            resetConfirmPending: this.resetConfirmPending,
+            toast: this.toastText || undefined,
+            hasLive3dBackdrop: Boolean(this.track?.isReady()),
+            clock: this.showcaseClock,
+        };
+    }
+
+    private syncOutOfMatchHitNodes() {
+        const activeOut = this.bootDone && !this.inCombat() && !this.leaderboardOpen;
+        if (!activeOut) {
+            for (const handle of this.outHitPool) {
+                if (handle.node?.isValid) handle.node.active = false;
+            }
+            this.bringHitFront(this.lbCloseHitNode, this.bootDone && this.leaderboardOpen);
+            return;
+        }
+        const hits = outOfMatchHitTargets(this.outOfMatchState(), this.playHeight);
+        while (this.outHitPool.length < hits.length) {
+            const idx = this.outHitPool.length;
+            const handle = createClickButton(this.node, {
+                name: `OutHit${idx}`,
+                width: 100,
+                height: 60,
+                onClick: () => {
+                    const actionId = this.outHitActions[idx];
+                    if (actionId) this.handleOutOfMatchAction(actionId);
+                },
+            });
+            this.outHitPool.push(handle);
+        }
+        for (let i = 0; i < this.outHitPool.length; i++) {
+            const handle = this.outHitPool[i];
+            if (!handle.node?.isValid) continue;
+            if (i >= hits.length) {
+                handle.node.active = false;
+                continue;
+            }
+            const hit = hits[i];
+            this.outHitActions[i] = hit.id;
+            const bw = Math.max(24, hit.x1 - hit.x0);
+            const bh = Math.max(24, hit.y1 - hit.y0);
+            handle.setSize(bw, bh);
+            placeUiButton(handle.node, (hit.x0 + hit.x1) * 0.5, (hit.y0 + hit.y1) * 0.5, W, this.playHeight);
+            this.bringHitFront(handle.node, true);
+        }
+    }
+
+    private showToast(msg: string) {
+        this.toastText = msg;
+        this.toastTimer = 2.4;
+        this.renderDirty = true;
+        this.readyRendered = false;
+    }
+
+    private startRogueliteRun(blessingId: BlessingId | null) {
+        const save = this.meta.getState();
+        const cfg = this.meta.buildRunConfig(blessingId);
+        this.activeRunContext = {
+            stage: cfg.stage,
+            heroId: cfg.heroId,
+            affixes: save.activeAffixes.slice(),
+            blessingId: cfg.blessingId,
+        };
+        this.paused = false;
+        this.controlPopupOpen = false;
+        this.leaderboardOpen = false;
+        this.lobbyInfoOpen = false;
+        this.resetConfirmPending = false;
+        this.toastText = '';
+        this.toastTimer = 0;
+        this.model.start(cfg.stage, { runMods: cfg.runMods });
+        this.lastPhase = this.model.phase;
+        this.readyRendered = false;
+        this.renderDirty = true;
+        this.layoutLeaderboardHitNodes();
+        this.layoutCombatHudHitNodes();
+        this.layoutMovePadHitNodes();
+        this.syncOutOfMatchHitNodes();
+    }
+
+    private handleOutOfMatchAction(id: string) {
+        if (!this.bootDone || this.inCombat()) return;
+        const now = Date.now();
+        if (id === this.lastActionId && now - this.lastActionAt < 120) return;
+        this.lastActionId = id;
+        this.lastActionAt = now;
+
+        if (id === 'leaderboard') {
+            void this.toggleLeaderboard();
+            return;
+        }
+        if (id === 'toggle-lobby-info') {
+            this.lobbyInfoOpen = !this.lobbyInfoOpen;
+            this.renderDirty = true;
+            this.readyRendered = false;
+            this.syncOutOfMatchHitNodes();
+            return;
+        }
+        if (this.outPage === 'lobby') this.lobbyInfoOpen = false;
+        if (id === 'lobby' || id === 'stages' || id === 'archive' || id === 'settings' || id === 'help') {
+            this.outPage = id;
+            if (id === 'stages') {
+                this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
+            }
+            if (id !== 'settings') this.resetConfirmPending = false;
+        } else if (id === 'heroes') {
+            if (this.outPage !== 'heroes') {
+                this.previewHeroId = this.meta.getState().selectedHero;
+                this.previewYaw = 18;
+                this.previewPitch = 6;
+                this.previewUserRotated = false;
+            }
+            this.outPage = 'heroes';
+            this.resetConfirmPending = false;
+        } else if (id === 'weapons' || id === 'armory' || id === 'hero-tab-armory') {
+            if (this.outPage !== 'weapons') {
+                this.previewWeaponId = this.meta.getState().selectedWeapon;
+                this.previewYaw = 18;
+                this.previewPitch = 6;
+                this.previewUserRotated = false;
+            }
+            this.outPage = 'weapons';
+            this.resetConfirmPending = false;
+        } else if (id === 'talents' || id === 'hero-tab-talents') {
+            this.outPage = 'heroes';
+            this.heroTab = 'talents';
+            this.resetConfirmPending = false;
+        } else if (id === 'hero-tab-roster') {
+            this.outPage = 'heroes';
+            this.heroTab = 'roster';
+        } else if (id.indexOf('preview-hero-') === 0) {
+            this.previewHeroId = id.slice('preview-hero-'.length) as HeroId;
+            this.previewYaw = 18;
+            this.previewPitch = 6;
+            this.previewUserRotated = false;
+        } else if (id === 'deploy-hero') {
+            const res = this.meta.selectHero(this.previewHeroId);
+            this.showToast(res.message);
+        } else if (id.indexOf('select-hero-') === 0) {
+            const heroId = id.slice('select-hero-'.length) as HeroId;
+            this.previewHeroId = heroId;
+            const res = this.meta.selectHero(heroId);
+            this.showToast(res.message);
+        } else if (id.indexOf('preview-weapon-') === 0) {
+            this.previewWeaponId = id.slice('preview-weapon-'.length) as WeaponId;
+            this.previewYaw = 18;
+            this.previewPitch = 6;
+            this.previewUserRotated = false;
+        } else if (id === 'weapon-primary') {
+            const save = this.meta.getState();
+            const res = isWeaponUnlocked(save, this.previewWeaponId)
+                ? this.meta.equipWeapon(this.previewWeaponId)
+                : this.meta.unlockWeapon(this.previewWeaponId);
+            this.showToast(res.message);
+        } else if (id === 'weapon-upgrade') {
+            const res = this.meta.upgradeWeapon(this.previewWeaponId);
+            this.showToast(res.message);
+        } else if (id === 'back-lobby' || id === 'settings-close' || id === 'help-close' || id === 'result-home') {
+            this.outPage = 'lobby';
+            this.resetConfirmPending = false;
+        } else if (id === 'start-flow' || id === 'result-retry') {
+            this.blessingOffer = this.meta.rollOffer();
+            this.outPage = 'blessing';
+        } else if (id === 'reroll-blessing') {
+            const res = this.meta.rerollBlessings();
+            if (res.ok && res.offer) this.blessingOffer = res.offer;
+            this.showToast(res.message);
+        } else if (id === 'skip-blessing') {
+            this.startRogueliteRun(null);
+            return;
+        } else if (id.indexOf('pick-blessing-') === 0) {
+            const idx = Number(id.slice('pick-blessing-'.length));
+            const chosen = this.blessingOffer[idx];
+            this.startRogueliteRun(chosen ? chosen.id : null);
+            return;
+        } else if (id.indexOf('upgrade-talent-') === 0) {
+            const res = this.meta.upgradeTalent(id.slice('upgrade-talent-'.length) as TalentId);
+            this.showToast(res.message);
+        } else if (id === 'respec-talents') {
+            const res = this.meta.respecTalents();
+            this.showToast(res.message);
+        } else if (id.indexOf('weapon-primary-') === 0) {
+            const key = id.slice('weapon-primary-'.length);
+            const save = this.meta.getState();
+            const res = isWeaponUnlocked(save, key)
+                ? this.meta.equipWeapon(key)
+                : this.meta.unlockWeapon(key);
+            this.showToast(res.message);
+        } else if (id.indexOf('weapon-upgrade-') === 0) {
+            const key = id.slice('weapon-upgrade-'.length);
+            const res = this.meta.upgradeWeapon(key);
+            this.showToast(res.message);
+        } else if (id === 'stage-page-prev') {
+            this.stagePage = Math.max(0, this.stagePage - 1);
+        } else if (id === 'stage-page-next') {
+            const maxPage = Math.floor((getMaxUnlockedStage(this.meta.getState()) - 1) / STAGES_PER_CHAPTER) + 1;
+            this.stagePage = Math.min(maxPage, this.stagePage + 1);
+        } else if (id === 'stage-go-latest') {
+            const latest = getMaxUnlockedStage(this.meta.getState());
+            const res = this.meta.selectStage(latest);
+            this.stagePage = Math.floor((latest - 1) / STAGES_PER_CHAPTER);
+            this.showToast(res.message);
+        } else if (id.indexOf('stage-action-') === 0) {
+            const stageId = Number(id.slice('stage-action-'.length));
+            const res = this.meta.selectStage(stageId);
+            if (res.ok) {
+                this.stagePage = Math.floor((stageId - 1) / STAGES_PER_CHAPTER);
+            }
+            this.showToast(res.message);
+        } else if (id.indexOf('toggle-affix-') === 0) {
+            const res = this.meta.toggleAffix(id.slice('toggle-affix-'.length) as AffixId);
+            this.showToast(res.message);
+        } else if (id === 'archive-tab-ach') {
+            this.archiveTab = 'ach';
+        } else if (id === 'archive-tab-bless') {
+            this.archiveTab = 'bless';
+        } else if (id.indexOf('unlock-blessing-') === 0) {
+            const res = this.meta.unlockBlessing(id.slice('unlock-blessing-'.length) as BlessingId);
+            this.showToast(res.message);
+        } else if (id === 'quick-upgrade' || id === 'result-upgrade') {
+            const target = computeNextGoalHint(this.meta.getState()).targetPage;
+            if (target === 'talents') {
+                this.outPage = 'heroes';
+                this.heroTab = 'talents';
+            } else if (target === 'weapons') {
+                this.outPage = 'weapons';
+                this.previewWeaponId = this.meta.getState().selectedWeapon;
+                this.previewYaw = 18;
+                this.previewPitch = 6;
+                this.previewUserRotated = false;
+            } else {
+                this.outPage = target;
+            }
+        } else if (id === 'setting-0') {
+            const next = this.controlMode === 'buttons' ? 'gesture' : 'buttons';
+            this.setControlMode(next);
+            this.showToast(next === 'gesture' ? '已切换：手势拖动' : '已切换：按钮换道');
+        } else if (id === 'setting-reset') {
+            if (!this.resetConfirmPending) {
+                this.resetConfirmPending = true;
+                this.showToast('再次点击以清空全部局外存档');
+            } else {
+                const res = this.meta.reset();
+                this.resetConfirmPending = false;
+                this.lastSettlement = null;
+                this.stagePage = 0;
+                this.previewHeroId = this.meta.getState().selectedHero;
+                this.previewWeaponId = this.meta.getState().selectedWeapon;
+                this.showToast(res.message);
+            }
+        }
+
+        this.renderDirty = true;
+        this.readyRendered = false;
+        this.syncOutOfMatchHitNodes();
     }
 
     private ensureMovePadHitNodes() {
@@ -342,6 +670,18 @@ export class ZombieGateGame extends Component {
             }).node;
             this.controlCloseHitNode.active = false;
         }
+        for (let i = 0; i < 3; i++) {
+            const idx = i as 0 | 1 | 2;
+            if (!this.skillHitNodes[idx]?.isValid) {
+                this.skillHitNodes[idx] = createClickButton(this.node, {
+                    name: `SkillHit${idx}`,
+                    width: SKILL_BAR.cardW + 8,
+                    height: SKILL_BAR.cardH + 8,
+                    onClick: () => { this.triggerSkill(idx); },
+                }).node;
+                this.skillHitNodes[idx]!.active = false;
+            }
+        }
         this.layoutCombatHudHitNodes();
     }
 
@@ -383,6 +723,26 @@ export class ZombieGateGame extends Component {
             this.syncHitSize(this.controlCloseHitNode, COMBAT_HUD.closeW + 16, COMBAT_HUD.closeH + 16);
             placeUiButton(this.controlCloseHitNode, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlCloseHitNode, popup);
+        }
+        const canSkill = this.bootDone && this.model.phase === 'playing' && !this.leaderboardOpen && !this.isFrozen();
+        for (let i = 0; i < 3; i++) {
+            const node = this.skillHitNodes[i];
+            if (!node?.isValid) continue;
+            const hit = skillButtonHit(i as 0 | 1 | 2, h);
+            this.syncHitSize(node, SKILL_BAR.cardW + 8, SKILL_BAR.cardH + 8);
+            placeUiButton(node, hit.cx, hit.cy, W, h);
+            this.bringHitFront(node, canSkill);
+        }
+    }
+
+    private triggerSkill(index: 0 | 1 | 2) {
+        if (!this.bootDone || this.model.phase !== 'playing' || this.isFrozen() || this.leaderboardOpen) return;
+        const now = Date.now();
+        if (now - this.lastSkillAt < 120) return;
+        this.lastSkillAt = now;
+        const map: readonly SkillId[] = ['focus', 'shield', 'wave'];
+        if (this.model.triggerSkill(map[index])) {
+            this.renderDirty = true;
         }
     }
 
@@ -437,19 +797,31 @@ export class ZombieGateGame extends Component {
 
     private flushLeaderboardFrame() {
         this.renderDirty = true;
-        const commands = composeZombieGate(
-            this.model,
-            this.hover,
-            { open: this.leaderboardOpen, rows: this.leaderboardRows },
-            { left: this.left, right: this.right },
-            this.combatHudState(),
-            { hideWorld: true },
-        );
+        const commands = this.inCombat()
+            ? composeZombieGate(
+                this.model,
+                this.hover,
+                { open: this.leaderboardOpen, rows: this.leaderboardRows },
+                { left: this.left, right: this.right },
+                this.combatHudState(),
+                { hideWorld: true },
+            )
+            : this.composeOutFrame();
         this.render(commands);
         this.renderDirty = false;
         this.layoutLeaderboardHitNodes();
         this.layoutMovePadHitNodes();
         this.layoutCombatHudHitNodes();
+        this.syncOutOfMatchHitNodes();
+    }
+
+    private composeOutFrame(): DrawCommand[] {
+        const cmds = composeOutOfMatchUi(this.outOfMatchState(), this.hover, this.playHeight);
+        if (this.leaderboardOpen) {
+            const overlay = composeLeaderboardOverlay(this.leaderboardRows, this.hover, this.playHeight);
+            for (const c of overlay) cmds.push(c);
+        }
+        return cmds;
     }
 
     /** Prefer spriteFrame sub-asset; fall back to ImageAsset → Texture2D → SpriteFrame. */
@@ -520,6 +892,14 @@ export class ZombieGateGame extends Component {
         }
 
         this.laneCool = Math.max(0, this.laneCool - step);
+        if (this.toastTimer > 0) {
+            this.toastTimer = Math.max(0, this.toastTimer - step);
+            if (this.toastTimer === 0 && this.toastText) {
+                this.toastText = '';
+                this.renderDirty = true;
+                this.readyRendered = false;
+            }
+        }
         if (!this.isFrozen() && !this.leaderboardOpen && this.model.phase === 'playing' && this.laneCool <= 0) {
             if (this.left !== this.right) {
                 this.model.shiftLane(this.right ? 1 : -1);
@@ -528,39 +908,94 @@ export class ZombieGateGame extends Component {
             }
         }
         if (!this.isFrozen()) this.model.tick(dt);
-        this.track?.setVisible(true);
-        this.track?.sync(this.model, { fish: this.frames.fish, squirrel: this.frames.squirrel });
         if (this.model.phase !== this.lastPhase) {
-            if (this.model.phase === 'won') void this.leaderboard.saveScore(this.model.score);
-            if (this.model.phase !== 'playing' && this.model.phase !== 'intro') {
+            if (this.model.phase === 'won' || this.model.phase === 'lost') {
+                const ctx = this.activeRunContext ?? {
+                    stage: this.model.stage,
+                    heroId: this.meta.getState().selectedHero,
+                    affixes: this.meta.getState().activeAffixes.slice(),
+                    blessingId: null,
+                };
+                this.lastSettlement = this.meta.recordRun({
+                    won: this.model.phase === 'won',
+                    stage: ctx.stage,
+                    heroId: ctx.heroId,
+                    score: this.model.score,
+                    kills: this.model.kills,
+                    peakUnits: this.model.peakUnits,
+                    elapsed: this.model.elapsed,
+                    affixes: ctx.affixes,
+                    blessingId: ctx.blessingId,
+                });
+                const updated = this.meta.getState();
+                this.stagePage = Math.floor((updated.selectedStage - 1) / STAGES_PER_CHAPTER);
+                if (this.model.phase === 'won') {
+                    void this.leaderboard.saveClearedStages(updated.highestClearedStage);
+                }
+                this.outPage = 'results';
+            }
+            if (!this.inCombat()) {
                 this.paused = false;
                 this.controlPopupOpen = false;
             }
             this.lastPhase = this.model.phase;
             this.renderDirty = true;
             this.readyRendered = false;
+            this.layoutLeaderboardHitNodes();
             this.layoutMovePadHitNodes();
             this.layoutCombatHudHitNodes();
+            this.syncOutOfMatchHitNodes();
+        }
+        const combat = this.inCombat();
+        if (combat) {
+            this.track?.setVisible(true);
+            this.track?.sync(this.model, this.frames);
+        } else if (this.track?.isReady()) {
+            this.showcaseClock += step;
+            const inTurntable = (this.outPage === 'heroes' && this.heroTab === 'roster')
+                || this.outPage === 'weapons' || this.outPage === 'armory';
+            if (inTurntable && !this.previewDragging && !this.previewUserRotated) {
+                this.previewYaw = (this.previewYaw + step * 22) % 360;
+            }
+            const save = this.meta.getState();
+            const ov = computeMetaOverview(save);
+            this.track.setVisible(true);
+            this.track.syncShowcase(this.showcaseClock, {
+                page: this.outPage,
+                heroTab: this.heroTab,
+                heroId: save.selectedHero,
+                heroAsset: getHeroDef(save.selectedHero).asset,
+                previewHeroId: this.previewHeroId,
+                weaponId: save.selectedWeapon,
+                previewWeaponId: this.previewWeaponId,
+                previewYaw: this.previewYaw,
+                previewPitch: this.previewPitch,
+                stage: save.selectedStage,
+                equippedWeaponTier: save.equippedWeapon,
+                initialUnits: ov.initialUnits,
+                result: this.model.phase === 'won' ? 'won' : this.model.phase === 'lost' ? 'lost' : null,
+                activeAffixesCount: save.activeAffixes.length,
+            }, this.frames);
+        } else {
+            this.track?.setVisible(false);
         }
         // Hold-to-lane needs continuous redraw while a pad is pressed.
         if (this.left || this.right) this.renderDirty = true;
-        if (this.model.phase === 'ready' && this.readyRendered && !this.renderDirty && !this.leaderboardOpen) return;
+        if (!combat && this.readyRendered && !this.renderDirty && !this.leaderboardOpen) return;
 
-        const commands = composeZombieGate(
-            this.model,
-            this.hover,
-            { open: this.leaderboardOpen, rows: this.leaderboardRows },
-            { left: this.left, right: this.right },
-            this.combatHudState(),
-            { hideWorld: true },
-        );
-        if (this.loadError && this.model.phase === 'ready') {
-            const sub = commands.find(c => c.id === 'sub');
-            if (sub) sub.text = '角色图未导入，可先试玩 · 请在编辑器刷新资源';
-        }
+        const commands = combat
+            ? composeZombieGate(
+                this.model,
+                this.hover,
+                { open: this.leaderboardOpen, rows: this.leaderboardRows },
+                { left: this.left, right: this.right },
+                this.combatHudState(),
+                { hideWorld: true },
+            )
+            : this.composeOutFrame();
         this.render(commands);
         this.renderDirty = false;
-        if (this.model.phase === 'ready' && !this.leaderboardOpen) this.readyRendered = true;
+        if (!combat && !this.leaderboardOpen) this.readyRendered = true;
     }
 
     /** Ease the chunky bar and release to ready panel after min time. */
@@ -580,6 +1015,7 @@ export class ZombieGateGame extends Component {
             this.layoutLeaderboardHitNodes();
             this.layoutMovePadHitNodes();
             this.layoutCombatHudHitNodes();
+            this.syncOutOfMatchHitNodes();
         }
     }
 
@@ -776,7 +1212,7 @@ export class ZombieGateGame extends Component {
                 const b = batched[batched.length - 1];
                 return ['burst', batched.length, a?.x, a?.y, b?.x, b?.y].join('|');
             }
-            return ['gb', c.id, batched.length, batched[0]?.fill, batched[batched.length - 1]?.fill].join('|');
+            return ['gb', c.id, c.fill ?? '', batched.length, batched[0]?.x, batched[0]?.y, batched[0]?.fill, batched[batched.length - 1]?.fill].join('|');
         }
         if (c.kind === 'line') {
             // Lines are absolute strokes; include endpoints so they redraw while flying.
@@ -806,11 +1242,6 @@ export class ZombieGateGame extends Component {
 
     private tap(x: number, y: number) {
         if (!this.bootDone) return;
-        // Fallback hit for top-right "排行" if node events are blocked by preview input.
-        if (x >= 560 && y <= 120) {
-            void this.toggleLeaderboard();
-            return;
-        }
         if (this.leaderboardOpen) {
             const close = leaderboardCloseHit(this.playHeight);
             if (x >= close.x0 && x <= close.x1 && y >= close.y0 && y <= close.y1) {
@@ -846,18 +1277,31 @@ export class ZombieGateGame extends Component {
                 this.togglePause();
                 return;
             }
-            if (this.model.phase === 'playing' || this.model.phase === 'intro' || this.paused) return;
+            const lb = leaderboardButtonHit();
+            if (x >= lb.x0 && x <= lb.x1 && y >= lb.y0 && y <= lb.y1) {
+                void this.toggleLeaderboard();
+                return;
+            }
+            if (this.model.phase === 'playing') {
+                for (let i = 0; i < 3; i++) {
+                    const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight);
+                    if (x >= sk.x0 && x <= sk.x1 && y >= sk.y0 && y <= sk.y1) {
+                        this.triggerSkill(i as 0 | 1 | 2);
+                        return;
+                    }
+                }
+            }
+            return;
         }
-        if (this.model.phase === 'playing' || this.model.phase === 'intro' || !this.artReady) return;
-        const btn = startButtonHit();
-        if (x < btn.x0 || x > btn.x1 || y < btn.y0 || y > btn.y1) return;
-        this.model.start(this.model.stage);
-        this.paused = false;
-        this.controlPopupOpen = false;
-        this.readyRendered = false;
-        this.renderDirty = true;
-        this.layoutCombatHudHitNodes();
-        this.layoutMovePadHitNodes();
+        if (!this.artReady) return;
+        const hits = outOfMatchHitTargets(this.outOfMatchState(), this.playHeight);
+        for (let i = hits.length - 1; i >= 0; i--) {
+            const h = hits[i];
+            if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) {
+                this.handleOutOfMatchAction(h.id);
+                return;
+            }
+        }
     }
 
     private async toggleLeaderboard() {
@@ -879,19 +1323,15 @@ export class ZombieGateGame extends Component {
             clearTimeout(this.subContextShowTimer);
             this.subContextShowTimer = null;
         }
-        const best = Math.max(this.model.score, 0);
-        this.leaderboardRows = [
-            { name: '我', score: best, self: true },
-            { name: '蓝鳍', score: Math.max(120, best - 18) },
-            { name: '鼠船长', score: Math.max(90, best - 41) },
-        ];
+        const cleared = this.meta.getState().highestClearedStage;
+        this.leaderboardRows = buildFallbackClearedBoard(cleared);
         this.flushLeaderboardFrame();
         this.subContextShowTimer = setTimeout(() => {
             if (this.leaderboardOpen && this.subContextNode?.isValid) this.subContextNode.active = true;
             this.subContextShowTimer = null;
         }, 250);
         try {
-            this.leaderboardRows = await this.leaderboard.requestFriendBoard();
+            this.leaderboardRows = await this.leaderboard.requestFriendBoard(cleared);
         } catch {
             /* preview keeps placeholder rows */
         }
@@ -923,10 +1363,53 @@ export class ZombieGateGame extends Component {
         this.subContextNode = node;
     }
 
+    private hitAnySkillBar(x: number, y: number): boolean {
+        if (this.model.phase !== 'playing' || this.leaderboardOpen || this.isFrozen()) return false;
+        for (let i = 0; i < 3; i++) {
+            const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight);
+            if (x >= sk.x0 && x <= sk.x1 && y >= sk.y0 && y <= sk.y1) return true;
+        }
+        return false;
+    }
+
+    private inHeroPreviewViewport(x: number, y: number): boolean {
+        if (!this.bootDone || this.inCombat() || this.leaderboardOpen) return false;
+        if (this.outPage === 'heroes' && this.heroTab === 'roster') {
+            const vp = heroShowcaseViewport(this.playHeight);
+            return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1;
+        }
+        if (this.outPage === 'weapons' || this.outPage === 'armory') {
+            const vp = weaponShowcaseViewport(this.playHeight);
+            return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1;
+        }
+        return false;
+    }
+
+    private beginHeroPreviewDrag(x: number, y: number): boolean {
+        if (!this.inHeroPreviewViewport(x, y)) return false;
+        this.previewDragging = true;
+        this.previewDragMoved = false;
+        this.previewDragLast = { x, y };
+        return true;
+    }
+
+    private dragHeroPreview(x: number, y: number): boolean {
+        if (!this.previewDragging) return false;
+        const dx = x - this.previewDragLast.x;
+        this.previewDragLast = { x, y };
+        if (Math.abs(dx) > 0.5) {
+            this.previewDragMoved = true;
+            this.previewUserRotated = true;
+            this.previewYaw = (this.previewYaw - dx * 0.65) % 360;
+        }
+        return true;
+    }
+
     private onTouchStart(e: EventTouch) {
         this.pointerDown = true;
         const p = this.pointerToCompose(e.getUILocation());
         this.setHover(p.x, p.y);
+        if (this.beginHeroPreviewDrag(p.x, p.y)) return;
         // Node hold-hit may already own this touch.
         if (this.padPointer) return;
         // Fallback if UI hit nodes miss (preview / odd cameras).
@@ -942,16 +1425,24 @@ export class ZombieGateGame extends Component {
             this.renderDirty = true;
             return;
         }
+        if (this.hitAnySkillBar(p.x, p.y)) return;
         this.move(p.x);
     }
     private onTouchMove(e: EventTouch) {
         const p = this.pointerToCompose(e.getUILocation());
         this.setHover(p.x, p.y);
+        if (this.dragHeroPreview(p.x, p.y)) return;
         if (!this.pointerDown || this.padPointer) return;
         this.move(p.x);
     }
     private onTouchEnd(e: EventTouch) {
         this.pointerDown = false;
+        if (this.previewDragging) {
+            const dragged = this.previewDragMoved;
+            this.previewDragging = false;
+            this.previewDragMoved = false;
+            if (dragged) return;
+        }
         if (this.padPointer) {
             this.left = false;
             this.right = false;
@@ -964,6 +1455,8 @@ export class ZombieGateGame extends Component {
     }
     private onTouchCancel() {
         this.pointerDown = false;
+        this.previewDragging = false;
+        this.previewDragMoved = false;
         if (this.padPointer) {
             this.left = false;
             this.right = false;
@@ -976,6 +1469,7 @@ export class ZombieGateGame extends Component {
         this.pointerDown = true;
         const p = this.pointerToCompose(e.getUILocation());
         this.setHover(p.x, p.y);
+        if (this.beginHeroPreviewDrag(p.x, p.y)) return;
         if (this.padPointer) return;
         const pad = this.model.phase === 'playing'
             && !this.leaderboardOpen
@@ -992,11 +1486,18 @@ export class ZombieGateGame extends Component {
     private onMouseMove(e: EventMouse) {
         const p = this.pointerToCompose(e.getUILocation());
         this.setHover(p.x, p.y);
+        if (this.dragHeroPreview(p.x, p.y)) return;
         if (this.pointerDown && !this.padPointer) this.move(p.x);
     }
     private onMouseUp(e: EventMouse) {
         if (e.getButton() !== 0) return;
         this.pointerDown = false;
+        if (this.previewDragging) {
+            const dragged = this.previewDragMoved;
+            this.previewDragging = false;
+            this.previewDragMoved = false;
+            if (dragged) return;
+        }
         if (this.padPointer) {
             this.left = false;
             this.right = false;
@@ -1009,21 +1510,41 @@ export class ZombieGateGame extends Component {
     }
     private onKeyDown(e: EventKeyboard) {
         if (e.keyCode === KeyCode.KEY_P || e.keyCode === KeyCode.ESCAPE) {
-            if (this.controlPopupOpen) { this.closeControlPopup(); return; }
-            this.togglePause();
+            if (this.inCombat()) {
+                if (this.controlPopupOpen) { this.closeControlPopup(); return; }
+                this.togglePause();
+                return;
+            }
+            if (this.leaderboardOpen) { this.closeLeaderboard(); return; }
+            if (this.outPage !== 'lobby' && this.outPage !== 'results') {
+                this.outPage = 'lobby';
+                this.resetConfirmPending = false;
+                this.renderDirty = true;
+                this.readyRendered = false;
+                this.syncOutOfMatchHitNodes();
+            } else if (this.outPage === 'lobby' && this.lobbyInfoOpen) {
+                this.lobbyInfoOpen = false;
+                this.renderDirty = true;
+                this.readyRendered = false;
+                this.syncOutOfMatchHitNodes();
+            }
             return;
         }
         if (this.isFrozen()) return;
         if (e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) this.left = true;
         if (e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) this.right = true;
+        if (this.model.phase === 'playing' && !this.leaderboardOpen) {
+            if (e.keyCode === KeyCode.DIGIT_1 || e.keyCode === KeyCode.KEY_J) { this.triggerSkill(0); return; }
+            if (e.keyCode === KeyCode.DIGIT_2 || e.keyCode === KeyCode.KEY_K) { this.triggerSkill(1); return; }
+            if (e.keyCode === KeyCode.DIGIT_3 || e.keyCode === KeyCode.KEY_L) { this.triggerSkill(2); return; }
+        }
         if (e.keyCode === KeyCode.KEY_T) {
             void this.toggleLeaderboard();
             return;
         }
-        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE)
-            && this.model.phase !== 'playing' && this.model.phase !== 'intro' && !this.leaderboardOpen) {
-            const btn = startButtonHit();
-            this.tap(btn.cx, btn.cy);
+        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen) {
+            if (this.outPage === 'lobby') this.handleOutOfMatchAction('start-flow');
+            else if (this.outPage === 'results') this.handleOutOfMatchAction('result-retry');
         }
     }
     private onKeyUp(e: EventKeyboard) {

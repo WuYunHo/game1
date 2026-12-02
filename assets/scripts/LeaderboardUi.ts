@@ -2,7 +2,29 @@
  * Shared WeChat friend-board layout (Soul Knight chrome).
  * Used by ZombieGate presentation and mirrored in openDataContext.
  */
-export type LeaderboardRowView = { name: string; score: number; self?: boolean };
+export type LeaderboardRowView = {
+    name: string;
+    /** Highest cleared stage count (also mirrored in clearedStages). */
+    score: number;
+    clearedStages?: number;
+    self?: boolean;
+};
+
+export function formatClearedStagesLabel(row: LeaderboardRowView): string {
+    const count = Math.max(0, Math.floor(row.clearedStages ?? row.score ?? 0));
+    return `${count} 关`;
+}
+
+export function buildFallbackClearedBoard(selfCleared: number): LeaderboardRowView[] {
+    const self = Math.max(0, Math.floor(selfCleared));
+    const rows: LeaderboardRowView[] = [
+        { name: '我', score: self, clearedStages: self, self: true },
+        { name: '蓝鳍', score: Math.max(3, self + 2), clearedStages: Math.max(3, self + 2) },
+        { name: '鼠船长', score: Math.max(1, self > 0 ? self - 1 : 1), clearedStages: Math.max(1, self > 0 ? self - 1 : 1) },
+    ];
+    rows.sort((a, b) => (b.clearedStages ?? b.score) - (a.clearedStages ?? a.score));
+    return rows;
+}
 
 export const LB_UI = Object.freeze({
     /** Under the squad badge, clear of the top-right pause button. */

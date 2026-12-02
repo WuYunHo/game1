@@ -1,7 +1,10 @@
-/** Static early-combat level: crates + generated gate/enemy curves. */
-import { resolveGateDef, type GateDef, type GateDefId, type WeaponCrateDefId } from './ZombieGateConfig';
+/** Static early-combat level: crates + generated gate/enemy curves driven by BATTLE_CONFIG. */
+import {
+    BATTLE_CONFIG, resolveGateDef,
+    type EnemyKind, type GateDef, type GateDefId, type GatePairRule, type WeaponCrateDefId,
+} from './ZombieGateConfig';
 
-export type EnemyKind = 'normal' | 'tank';
+export type { EnemyKind };
 
 export type GateRowBlueprint = {
     row: number;
@@ -17,6 +20,8 @@ export type WeaponCrateBlueprint = {
     /** Width is always 1 lane. */
     lane: number;
     crate: WeaponCrateDefId;
+    guardKind?: EnemyKind;
+    guardLeadRows?: number;
 };
 
 export type EnemySpawn = {
@@ -31,29 +36,32 @@ export type EnemySpawn = {
 export type EnemyRowBlueprint = { row: number; spawns: EnemySpawn[] };
 
 /**
- * Empty runway before the first door/pack so content scrolls in from the top
- * instead of packing the opening frame.
+ * Runway before the first door/pack (kept short so opening targets are immediately visible).
  */
-export const LEVEL_LEAD_IN = 36;
+export const LEVEL_LEAD_IN = BATTLE_CONFIG.pacing.leadIn;
 
-/** Shared stage pressure (enemies + gates). */
+/** Shared stage pressure (enemies + gates), sourced from BATTLE_CONFIG. */
 export const ENEMY_GEN = Object.freeze({
     /** 0.7 easy · 1.0 normal · 1.3 hard */
-    difficulty: 1.0,
+    difficulty: BATTLE_CONFIG.enemies.difficulty,
     /** Combat stretch after lead-in (world rows). */
-    combatLength: 56,
+    combatLength: BATTLE_CONFIG.enemies.combatLength,
     /** Base gap between packs (early game stretches this). */
-    rowStep: 3.15,
-    seed: 20260326,
-    gateSeed: 20260327,
+    rowStep: BATTLE_CONFIG.enemies.rowStep,
+    seed: BATTLE_CONFIG.enemies.seed,
+    gateSeed: BATTLE_CONFIG.enemies.gateSeed,
     /** Assumed opening squad size when validating gate survival. */
-    startUnits: 1,
+    startUnits: BATTLE_CONFIG.enemies.startUnits,
 });
 
 export type EnemyGenOpts = {
     difficulty?: number;
     seed?: number;
     combatLength?: number;
+    tankWeightMul?: number;
+    rusherWeightMul?: number;
+    spitterWeightMul?: number;
+    eliteStamps?: readonly number[];
 };
 
 export type GateGenOpts = {
@@ -84,22 +92,50 @@ export function makeRng(seed: number): () => number {
 }
 
 /**
- * Expected flies in one pack at progress t.
- * Warm-up is sparse; mid/late climb; slight taper near the end.
+ * Expected enemies in one pack at progress t.
+ * Warm-up is sparse; wave peaks + breathers create ebb and flow; final climax surges upward.
  */
 export function densityAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
+    const cfg = BATTLE_CONFIG.enemies;
     const tt = clamp01(t);
-    const warm = smoothstep((tt - 0.06) / 0.3); // ~0 until 0.06, ~1 by 0.36
-    const rise = smoothstep(tt / 0.78);
-    const peak = 0.9 + rise * 5.4; // ~0.9 → ~6.3 before warm/D
-    const taper = tt > 0.88 ? 1 - ((tt - 0.88) / 0.12) * 0.2 : 1;
-    const earlyMul = 0.22 + 0.78 * warm;
-    return Math.max(0, peak * earlyMul * taper * difficulty);
+    const warm = smoothstep((tt - cfg.densityWarmStart) / cfg.densityWarmSpan);
+    const rise = smoothstep(tt / cfg.densityRiseSpan);
+    const base = cfg.densityMinPeak + rise * cfg.densityPeakSpan;
+    const taper = tt > cfg.densityTaperStart && cfg.densityTaperDrop > 0
+        ? 1 - ((tt - cfg.densityTaperStart) / Math.max(0.01, 1 - cfg.densityTaperStart)) * cfg.densityTaperDrop
+        : 1;
+    const earlyMul = cfg.densityEarlyFloor + (1 - cfg.densityEarlyFloor) * warm;
+
+    let waveMul = 1;
+    for (const peak of cfg.peaks) {
+        const dist = (tt - peak.center) / Math.max(0.02, peak.width);
+        waveMul += peak.boost * Math.exp(-(dist * dist));
+    }
+    for (const breather of cfg.breathers) {
+        if (tt >= breather.start && tt <= breather.end) {
+            waveMul *= breather.mul;
+        }
+    }
+
+    return Math.max(0, base * earlyMul * taper * waveMul * difficulty);
 }
 
 export function tankChanceAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
-    if (t < 0.2) return 0;
-    return Math.min(0.32, (0.03 + t * 0.2) * difficulty);
+    const cfg = BATTLE_CONFIG.enemies;
+    if (t < cfg.tankUnlockProgress) return 0;
+    return Math.min(cfg.tankChanceCap, (cfg.tankChanceBase + t * cfg.tankChanceSlope) * difficulty);
+}
+
+export function rusherChanceAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
+    const cfg = BATTLE_CONFIG.enemies;
+    if (t < cfg.rusherUnlockProgress) return 0;
+    return Math.min(cfg.rusherChanceCap, (cfg.rusherChanceBase + t * cfg.rusherChanceSlope) * difficulty);
+}
+
+export function spitterChanceAt(t: number, difficulty: number = ENEMY_GEN.difficulty): number {
+    const cfg = BATTLE_CONFIG.enemies;
+    if (t < cfg.spitterUnlockProgress) return 0;
+    return Math.min(cfg.spitterChanceCap, (cfg.spitterChanceBase + t * cfg.spitterChanceSlope) * difficulty);
 }
 
 function shuffleInPlace<T>(arr: T[], rand: () => number): void {
@@ -111,8 +147,15 @@ function shuffleInPlace<T>(arr: T[], rand: () => number): void {
     }
 }
 
-function buildPack(count: number, t: number, difficulty: number, rand: () => number): EnemySpawn[] {
-    const n = Math.max(0, Math.min(10, count));
+function buildPack(
+    count: number,
+    t: number,
+    difficulty: number,
+    rand: () => number,
+    weights?: { tankWeightMul?: number; rusherWeightMul?: number; spitterWeightMul?: number },
+): EnemySpawn[] {
+    const cfg = BATTLE_CONFIG.enemies;
+    const n = Math.max(0, Math.min(cfg.maxPack, count));
     if (n <= 0) return [];
 
     const laneOrder = [0, 1, 2];
@@ -120,7 +163,12 @@ function buildPack(count: number, t: number, difficulty: number, rand: () => num
     const laneCounts: number[] = [0, 0, 0];
     const spawns: EnemySpawn[] = [];
     let tanks = 0;
-    const maxTanks = t < 0.45 ? 1 : 2;
+    let rushers = 0;
+    let spitters = 0;
+    const maxTanks = t < cfg.maxTanksEarlyProgress ? cfg.maxTanksEarly : cfg.maxTanksLate;
+    const tankChance = Math.min(0.55, tankChanceAt(t, difficulty) * (weights?.tankWeightMul ?? 1));
+    const spitterChance = Math.min(0.50, spitterChanceAt(t, difficulty) * (weights?.spitterWeightMul ?? 1));
+    const rusherChance = Math.min(0.52, rusherChanceAt(t, difficulty) * (weights?.rusherWeightMul ?? 1));
 
     for (let i = 0; i < n; i++) {
         // Prefer emptiest lane so early packs spread; late packs may stack.
@@ -138,9 +186,15 @@ function buildPack(count: number, t: number, difficulty: number, rand: () => num
         laneCounts[lane] += 1;
 
         let kind: EnemyKind = 'normal';
-        if (stack === 0 && tanks < maxTanks && rand() < tankChanceAt(t, difficulty)) {
+        if (stack === 0 && tanks < maxTanks && rand() < tankChance) {
             kind = 'tank';
             tanks += 1;
+        } else if (spitters < 2 && rand() < spitterChance) {
+            kind = 'spitter';
+            spitters += 1;
+        } else if (rushers < 3 && rand() < rusherChance) {
+            kind = 'rusher';
+            rushers += 1;
         }
 
         const spawn: EnemySpawn = { lane, kind };
@@ -155,34 +209,59 @@ function buildPack(count: number, t: number, difficulty: number, rand: () => num
     return spawns;
 }
 
-/** Build the fly-mouse timeline from a difficulty curve (deterministic with seed). */
+/** Build the fly-mouse timeline from a difficulty curve + wave peaks + elite vanguards. */
 export function generateEnemyRows(opts: EnemyGenOpts = {}): EnemyRowBlueprint[] {
-    const difficulty = opts.difficulty ?? ENEMY_GEN.difficulty;
-    const length = opts.combatLength ?? ENEMY_GEN.combatLength;
-    const rand = makeRng(opts.seed ?? ENEMY_GEN.seed);
+    const cfg = BATTLE_CONFIG.enemies;
+    const difficulty = opts.difficulty ?? cfg.difficulty;
+    const length = opts.combatLength ?? cfg.combatLength;
+    const rand = makeRng(opts.seed ?? cfg.seed);
     const rows: EnemyRowBlueprint[] = [];
 
-    let row = 5.5; // local offset; LEVEL_LEAD_IN still applied in buildLevel
+    let row = cfg.firstEnemyOffset; // local offset; LEVEL_LEAD_IN applied in buildLevel
     while (row <= length) {
         const t = row / length;
         const budget = densityAt(t, difficulty);
         let count = Math.floor(budget);
         if (rand() < budget - count) count += 1;
+        // Guarantee an opening vanguard pack so random/daily seeds never skip the first encounter.
+        if (rows.length === 0 && count === 0 && difficulty > 0) count = 1;
         // Opening packs: hard cap so the first screen stays readable.
-        if (t < 0.2) count = Math.min(count, Math.max(1, Math.round(1.8 * difficulty)));
-        else if (t < 0.38) count = Math.min(count, Math.max(2, Math.round(3.5 * difficulty)));
+        if (t < cfg.earlyCapProgress1) count = Math.min(count, Math.max(1, Math.round(cfg.earlyCapBase1 * difficulty)));
+        else if (t < cfg.earlyCapProgress2) count = Math.min(count, Math.max(2, Math.round(cfg.earlyCapBase2 * difficulty)));
 
         if (count > 0) {
             rows.push({
                 row: Math.round(row * 10) / 10,
-                spawns: buildPack(count, t, difficulty, rand),
+                spawns: buildPack(count, t, difficulty, rand, opts),
             });
         }
 
-        const earlyGap = t < 0.22 ? 1.55 : t < 0.4 ? 1.2 : 1;
-        const step = ENEMY_GEN.rowStep * (0.82 + rand() * 0.4) * earlyGap;
+        const earlyGap = t < cfg.earlyGapThreshold1
+            ? cfg.earlyGapMul1
+            : t < cfg.earlyGapThreshold2 ? cfg.earlyGapMul2 : 1;
+        const climaxMul = t >= cfg.climaxStart ? cfg.climaxGapMul : 1;
+        const step = cfg.rowStep * (cfg.stepJitterMin + rand() * cfg.stepJitterSpan) * earlyGap * climaxMul;
         row += step;
     }
+
+    // Centerpiece elite vanguards with full escort formations.
+    const eliteStamps = opts.eliteStamps && opts.eliteStamps.length > 0 ? opts.eliteStamps : cfg.eliteStamps;
+    for (let i = 0; i < eliteStamps.length; i++) {
+        const stamp = eliteStamps[i];
+        const eliteRow = Math.round(stamp * length * 10) / 10;
+        const lane = Math.floor(rand() * 3);
+        const spawns: EnemySpawn[] = [{ lane, kind: 'elite' }];
+        const flankLane = (lane + (rand() < 0.5 ? 1 : 2)) % 3;
+        const thirdLane = [0, 1, 2].find(L => L !== lane && L !== flankLane) ?? 0;
+        spawns.push({ lane: flankLane, kind: 'rusher', dy: 0.25 });
+        spawns.push({ lane: thirdLane, kind: 'spitter', dy: -0.25 });
+        if (stamp >= cfg.climaxStart || difficulty >= 1.2) {
+            spawns.push({ lane, kind: 'tank', dy: -0.45 });
+        }
+        rows.push({ row: eliteRow, spawns });
+    }
+
+    rows.sort((a, b) => a.row - b.row);
     return rows;
 }
 
@@ -223,9 +302,23 @@ function swapSides(left: GateDefId, right: GateDefId, rand: () => number): { lef
     return rand() < 0.5 ? { left, right } : { left: right, right: left };
 }
 
+function matchesGateRule(
+    rule: GatePairRule,
+    index: number,
+    t: number,
+    difficulty: number,
+    units: number,
+): boolean {
+    if (rule.firstRowOnly && index !== 0) return false;
+    if (rule.maxProgress !== undefined && t >= rule.maxProgress) return false;
+    if (rule.maxUnits !== undefined && units > rule.maxUnits) return false;
+    if (rule.minUnits !== undefined && units < rule.minUnits) return false;
+    if (rule.minDifficulty !== undefined && difficulty < rule.minDifficulty) return false;
+    return true;
+}
+
 /**
- * Pick a left/right pair that never soft-locks a careful player.
- * Early: always a +1 growth vs mild penalty. Harsh pairs only when units can absorb them.
+ * Pick a left/right pair that never soft-locks a careful player, driven by BATTLE_CONFIG.gates.pairRules.
  */
 function pickGatePair(
     index: number,
@@ -234,29 +327,10 @@ function pickGatePair(
     units: number,
     rand: () => number,
 ): { left: GateDefId; right: GateDefId } {
-    const D = difficulty;
-    let left: GateDefId;
-    let right: GateDefId;
-
-    if (units <= 1 || index === 0) {
-        // Opening: +1 vs −1 only (never −2 while alone).
-        ({ left, right } = swapSides('add1', 'sub1', rand));
-    } else if (units <= 2 || t < 0.28) {
-        ({ left, right } = swapSides('add1', 'sub1', rand));
-    } else if (t < 0.45) {
-        ({ left, right } = swapSides(D >= 1.15 ? 'add1' : 'add2', 'sub1', rand));
-    } else if (t < 0.62) {
-        if (D >= 1.2 && units >= 4) ({ left, right } = swapSides('add2', 'sub2', rand));
-        else ({ left, right } = swapSides('add2', 'sub1', rand));
-    } else if (t < 0.78) {
-        if (D >= 1.05 && units >= 4) ({ left, right } = swapSides('add1', 'div2', rand));
-        else ({ left, right } = swapSides('add2', 'sub2', rand));
-    } else {
-        // Late: allow a true risk row only if the better door still leaves ≥1.
-        if (D >= 1.1 && units >= 5) ({ left, right } = swapSides('sub1', 'sub2', rand));
-        else if (units >= 4) ({ left, right } = swapSides('add1', 'div2', rand));
-        else ({ left, right } = swapSides('add2', 'sub1', rand));
-    }
+    const gateCfg = BATTLE_CONFIG.gates;
+    const matched = gateCfg.pairRules.find(rule => matchesGateRule(rule, index, t, difficulty, units));
+    const chosenPair = matched ? matched.pair : gateCfg.fallbackPair;
+    let { left, right } = swapSides(chosenPair[0], chosenPair[1], rand);
 
     // Safety net: if even the better door would wipe the squad, force a growth door.
     if (bestUnitsAfter(units, left, right) < 1) {
@@ -272,8 +346,7 @@ export function generateGateRows(opts: GateGenOpts = {}): GateRowBlueprint[] {
     const rand = makeRng(opts.seed ?? ENEMY_GEN.gateSeed);
     let units = Math.max(1, opts.startUnits ?? ENEMY_GEN.startUnits);
 
-    // Five doors spaced through the run (local rows; lead-in applied in buildLevel).
-    const stamps = [0.1, 0.28, 0.46, 0.64, 0.82];
+    const stamps = BATTLE_CONFIG.gates.stamps;
     const rows: GateRowBlueprint[] = [];
     for (let i = 0; i < stamps.length; i++) {
         const t = stamps[i];
@@ -306,15 +379,50 @@ export function evaluateGatePlan(
 }
 
 /**
- * Crates stay authored; gates/enemies are generated from DIFFICULTY.
+ * Build weapon crate rows along the active combat length from BATTLE_CONFIG.weaponCrates.
+ * Mid/late crates prefer lanes opposing the nearest good gate to create risk/reward trade-offs.
+ */
+export function generateWeaponCrateRows(opts: { combatLength?: number; gateRows?: GateRowBlueprint[] } = {}): WeaponCrateBlueprint[] {
+    const length = opts.combatLength ?? ENEMY_GEN.combatLength;
+    const gateRows = opts.gateRows ?? [];
+    return BATTLE_CONFIG.weaponCrates.map(spec => {
+        const row = Math.round(spec.progress * length * 10) / 10;
+        let lane = ((spec.lane % 3) + 3) % 3;
+        if (spec.preferOppositeGoodGate && gateRows.length > 0) {
+            let nearest: GateRowBlueprint | null = null;
+            let bestDist = Infinity;
+            for (const g of gateRows) {
+                const d = Math.abs(g.row - row);
+                if (d < bestDist && d <= 14) {
+                    bestDist = d;
+                    nearest = g;
+                }
+            }
+            if (nearest) {
+                const leftGood = resolveGateDef(nearest.left).good;
+                const rightGood = resolveGateDef(nearest.right).good;
+                const goodLane = leftGood ? nearest.lanes[0] : (rightGood ? nearest.lanes[1] : -1);
+                if (goodLane === lane) {
+                    const alt = [0, 1, 2].find(L => L !== goodLane);
+                    if (alt !== undefined) lane = alt;
+                }
+            }
+        }
+        return {
+            row,
+            lane,
+            crate: spec.crate,
+            guardKind: spec.guardKind,
+            guardLeadRows: spec.guardLeadRows,
+        };
+    });
+}
+
+/**
+ * Default crate layout (generated from BATTLE_CONFIG for backward compatibility).
  */
 export const LEVEL_1: {
     weaponCrates: WeaponCrateBlueprint[];
 } = {
-    weaponCrates: [
-        { row: 8, lane: 1, crate: 'dual' },
-        { row: 18, lane: 2, crate: 'dual' },
-        { row: 28, lane: 0, crate: 'assault' },
-        { row: 40, lane: 1, crate: 'assault' },
-    ],
+    weaponCrates: generateWeaponCrateRows(),
 };

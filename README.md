@@ -12,6 +12,9 @@ Cocos Creator **3.8.7** / TypeScript / 720 × 1280 竖屏 2D 游戏。
 - 普通飞飞鼠会在接近后追击，坦克飞飞鼠拥有更高生命值。
 - 敌人接触前线会消耗小队人数；人数归零失败，坚持约 72 秒则胜利。
 - 支持键盘、鼠标、触屏、左右按钮和手势换道，局内可暂停并查看排行榜。
+- **轻度肉鸽局外外循环**（局内核心玩法不变）：
+  - **双货币系统**：基础货币 **米饭**（胜负均产出，失败有保底）与解锁货币 **VISA核心**（通关/首通/成就/词条/失败 3 次满充能产出）。
+  - **局外系统**：永久天赋树（6 项可免费洗点）、武器库解锁与强化、3 个深海站点与 4 个危险词条、战前出发祝福三选一（支持米饭刷新）、随机/每日种子切换、8 项里程碑成就。
 
 画面是身后透视的 3D 跑道。大肥鱼和飞飞鼠仍用现有像素图，作为面向相机的牌子立在路上。HUD 仍是 2D。
 
@@ -45,7 +48,9 @@ npm test
 
 - `assets/scripts/ZombieGateConfig.ts`：门与武器箱配置表。
 - `assets/scripts/ZombieGateLevel.ts`：关卡门行、武器箱和敌人生成曲线。
-- `assets/scripts/ZombieGateModel.ts`：与 Cocos 无关的核心规则层。
+- `assets/scripts/ZombieGateModel.ts`：与 Cocos 无关的核心规则层（支持通过 `RunModifiers` 注入局外加成与关卡种子）。
+- `assets/scripts/RogueliteMeta.ts`、`assets/scripts/MetaProgressService.ts`：轻度肉鸽局外双货币（米饭 / VISA核心）、天赋、武器库、站点词条、祝福池与持久化服务。
+- `assets/scripts/OutOfMatchUi.ts`：大厅、战前祝福、天赋、武器库、站点、成就图鉴与结算界面描述。
 - `assets/scripts/ZombieGatePresentation.ts`：地图、角色、门、敌人和 HUD 的绘制描述。
 - `assets/scripts/ZombieGateGame.ts`：Cocos 输入、资源加载和渲染适配，主场景入口。
 - `assets/scripts/LoadingUi.ts`、`MovePadUi.ts`、`CombatHudUi.ts`：加载、换道和战斗 HUD。

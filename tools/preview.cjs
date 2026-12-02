@@ -19,7 +19,21 @@ function bundle(names, exportName) {
 
 const routes = {
     '/zombie-gate.js': () => bundle(
-        ['ZombieGateConfig', 'ZombieGateLevel', 'ZombieGateModel', 'ZombieGatePresentation'],
+        [
+            'ZombieGateConfig',
+            'ZombieGateLevel',
+            'ZombieGateModel',
+            'RogueliteMeta',
+            'MetaProgressService',
+            'LeaderboardUi',
+            'MovePadUi',
+            'CombatHudUi',
+            'CombatHudIcons',
+            'CombatVoxelModels',
+            'OutOfMatchIcons',
+            'ZombieGatePresentation',
+            'OutOfMatchUi',
+        ],
         'ZombieGate',
     ),
 };
