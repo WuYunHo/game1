@@ -38,7 +38,7 @@ import {
     type SeedMode,
     type TalentId,
     type WeaponId,
-} from './RogueliteMeta';
+} from './index';
 
 export const META_SAVE_KEY = 'deepsea_roguelite_meta_v1';
 

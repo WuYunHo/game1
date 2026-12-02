@@ -5,14 +5,63 @@ const { transpile } = require('./typescript.cjs');
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.PORT || 4173);
 
-function bundle(names, exportName) {
-    let output = 'const modules = Object.create(null);\n';
-    for (const name of names) {
-        const file = path.join(root, 'assets/scripts', name + '.ts');
-        output += `modules['./${name}'] = function(module,exports,require){\n${transpile(fs.readFileSync(file, 'utf8'), file)}\n};\n`;
+const scriptsRoot = path.join(root, 'assets', 'scripts');
+
+function resolveTsFile(baseDir, spec) {
+    const raw = path.resolve(baseDir, spec);
+    const candidates = [raw + '.ts', path.join(raw, 'index.ts')];
+    for (const c of candidates) {
+        if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
     }
-    const requireList = names.map(name => `...require('./${name}')`).join(', ');
-    return output + `const cache = {}; function require(name) { if(cache[name]) return cache[name].exports; const m=cache[name]={exports:{}}; modules[name](m,m.exports,require); return m.exports; }
+    throw new Error(`Cannot resolve preview module "${spec}" from ${baseDir}`);
+}
+
+function toModuleId(absFile) {
+    return './' + path.relative(scriptsRoot, absFile).replace(/\\/g, '/').replace(/\.ts$/, '');
+}
+
+function collectGraph(entrySpecs) {
+    const visited = new Set();
+    const order = [];
+    const entryIds = [];
+
+    function visit(absFile) {
+        const id = toModuleId(absFile);
+        if (visited.has(id)) return id;
+        visited.add(id);
+        const source = fs.readFileSync(absFile, 'utf8');
+        const dir = path.dirname(absFile);
+        const compiled = transpile(source, absFile);
+        const deps = [];
+        const reqRe = /\brequire\((['"])(\.[^'"]*)\1\)/g;
+        let match;
+        while ((match = reqRe.exec(compiled)) !== null) {
+            deps.push({ raw: match[2], abs: resolveTsFile(dir, match[2]) });
+        }
+        for (const dep of deps) visit(dep.abs);
+        const rewritten = compiled.replace(reqRe, (_, q, spec) => {
+            const depId = toModuleId(resolveTsFile(dir, spec));
+            return `require(${q}${depId}${q})`;
+        });
+        order.push({ id, code: rewritten });
+        return id;
+    }
+
+    for (const spec of entrySpecs) {
+        const abs = resolveTsFile(scriptsRoot, spec);
+        entryIds.push(visit(abs));
+    }
+    return { order, entryIds };
+}
+
+function bundle(entrySpecs, exportName) {
+    const { order, entryIds } = collectGraph(entrySpecs);
+    let output = 'const modules = Object.create(null);\n';
+    for (const mod of order) {
+        output += `modules[${JSON.stringify(mod.id)}] = function(module,exports,require){\n${mod.code}\n};\n`;
+    }
+    const requireList = entryIds.map(id => `...require(${JSON.stringify(id)})`).join(', ');
+    return output + `const cache = {}; function require(name) { if(cache[name]) return cache[name].exports; const m=cache[name]={exports:{}}; if(!modules[name]) throw new Error('Missing preview module: ' + name); modules[name](m,m.exports,require); return m.exports; }
     window.${exportName} = { ${requireList} };
 `;
 }
@@ -20,19 +69,20 @@ function bundle(names, exportName) {
 const routes = {
     '/zombie-gate.js': () => bundle(
         [
-            'ZombieGateConfig',
-            'ZombieGateLevel',
-            'ZombieGateModel',
-            'RogueliteMeta',
-            'MetaProgressService',
-            'LeaderboardUi',
-            'MovePadUi',
-            'CombatHudUi',
-            'CombatHudIcons',
-            'CombatVoxelModels',
-            'OutOfMatchIcons',
-            'ZombieGatePresentation',
-            'OutOfMatchUi',
+            'core/ZombieGateConfig',
+            'core/ZombieGateLevel',
+            'core/ZombieGateModel',
+            'meta',
+            'meta/MetaProgressService',
+            'ui/combat/LeaderboardUi',
+            'ui/combat/MovePadUi',
+            'ui/combat/CombatHudUi',
+            'ui/combat/CombatHudIcons',
+            'render3d/voxel',
+            'ui/out/OutOfMatchIcons',
+            'ui/combat/ZombieGatePresentation',
+            'ui/out/OutOfMatchUi',
+            'ui/out/OutOfMatchController',
         ],
         'ZombieGate',
     ),

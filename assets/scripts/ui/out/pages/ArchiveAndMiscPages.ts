@@ -1,0 +1,353 @@
+import type { DrawCommand } from '../../combat/ZombieGatePresentation';
+import {
+    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
+    HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
+    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
+    getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
+    getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost,
+    isStageCleared, isStageUnlocked, isWeaponUnlocked,
+    type MetaSave,
+} from '../../../meta/index';
+import { OUT_UI, type ArchiveTab, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
+import {
+    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
+    hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
+    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
+    text, weaponShowcaseViewport,
+} from '../OutOfMatchWidgets';
+export function archivePage(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    tab: ArchiveTab,
+    h: number,
+) {
+    stationHeader(cmds, '深海里程碑与祝福池', '达成里程碑自动发奖 · 用 VISA核心解锁稀有祝福');
+    const t = layoutT(h);
+
+    const tabY = 204;
+    button(cmds, hits, hover, 'archive-tab-ach', 148, tabY, `里程碑 (${meta.achievements.length}/${ACHIEVEMENT_DEFS.length})`, 202, 48, tab === 'ach' ? COLORS.activeFill : COLORS.btnFill, tab === 'ach' ? COLORS.brightGold : COLORS.btnBorder, 17, { pad: 2, rivets: false });
+    button(cmds, hits, hover, 'archive-tab-bless', 360, tabY, `祝福池 (${meta.unlockedBlessings.length}/${BLESSING_DEFS.length})`, 202, 48, tab === 'bless' ? COLORS.activeFill : COLORS.btnFill, tab === 'bless' ? COLORS.brightGold : COLORS.btnBorder, 17, { pad: 2, rivets: false });
+    button(cmds, hits, hover, 'help', 572, tabY, '新手指南', 202, 48, COLORS.btnFill, COLORS.btnBorder, 17, { pad: 2, rivets: false });
+
+    const footY = h - Math.round(lerp(150, 160, t));
+    const gridTop = 242;
+    const gridBot = footY - 36;
+    const cardH = Math.round(lerp(112, 172, t));
+    const step = Math.round((gridBot - gridTop - cardH) / 3);
+    const row0Y = Math.round(gridTop + cardH * 0.5);
+
+    if (tab === 'ach') {
+        for (let i = 0; i < ACHIEVEMENT_DEFS.length; i++) {
+            const a = ACHIEVEMENT_DEFS[i];
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            const x = col === 0 ? 194 : 526;
+            const y = row0Y + row * step;
+            const done = meta.achievements.indexOf(a.id) >= 0;
+
+            framePlaque(
+                cmds,
+                `arc-ach-${a.id}`,
+                x,
+                y,
+                312,
+                cardH,
+                done ? '#183b2d' : COLORS.readoutFill,
+                done ? COLORS.goodBorder : COLORS.readoutBorder,
+                done ? COLORS.goodHi : COLORS.readoutHi,
+                { raised: false, rivets: true, rivetColor: done ? COLORS.goodBorder : COLORS.readoutBorder },
+            );
+            const topY = y - Math.round(cardH * 0.25);
+            cmds.push({ id: `arc-ach-well-${a.id}`, kind: 'rect', x: x - 116, y: topY, w: 38, h: 38, fill: COLORS.well, radius: 0 });
+            pushIcon(cmds, `arc-ach-ico-${a.id}`, done ? 'check' : 'medal', x - 116, topY, done ? COLORS.goodBright : COLORS.dim, 2.2);
+            shadowText(cmds, `arc-ach-name-${a.id}`, x - 16, topY, a.name, 18, done ? COLORS.goodBright : COLORS.ink);
+            text(cmds, `arc-ach-st-${a.id}`, x + 104, topY, done ? '已完成' : '未达成', 14, done ? COLORS.goodBright : COLORS.muted);
+            text(cmds, `arc-ach-desc-${a.id}`, x, y + 4, a.desc, 14, COLORS.muted);
+            const rewY = y + Math.round(cardH * 0.30);
+            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x, y: rewY, w: 280, h: 28, fill: COLORS.well, radius: 0 });
+            text(cmds, `arc-ach-rew-${a.id}`, x, rewY, `+${a.rewardRice}米饭  +${a.rewardVisa}核心`, 15, COLORS.brightGold);
+        }
+    } else {
+        for (let i = 0; i < BLESSING_DEFS.length; i++) {
+            const b = BLESSING_DEFS[i];
+            const col = i % 2;
+            const row = Math.floor(i / 2);
+            const x = col === 0 ? 194 : 526;
+            const y = row0Y + row * step;
+            const unlocked = meta.unlockedBlessings.indexOf(b.id) >= 0;
+            const canBuy = !unlocked && meta.visaCores >= b.unlockVisa;
+            const hot = !unlocked && isHot(hover, x, y, 312, cardH);
+
+            framePlaque(
+                cmds,
+                `arc-bls-${b.id}`,
+                x,
+                hot ? y - 1 : y,
+                312,
+                cardH,
+                unlocked ? COLORS.readoutFill : canBuy ? COLORS.btnFill : COLORS.disabledFill,
+                hot ? COLORS.brightGold : unlocked ? COLORS.cyan : canBuy ? COLORS.ctaBorder : COLORS.disabledBorder,
+                unlocked ? COLORS.cyanBright : COLORS.ctaHi,
+                { raised: !unlocked, lip: canBuy ? COLORS.btnLip : COLORS.disabledLip, lipHeight: 5, rivets: true },
+            );
+            const topY = y - Math.round(cardH * 0.25);
+            cmds.push({ id: `arc-bls-well-${b.id}`, kind: 'rect', x: x - 116, y: topY, w: 38, h: 38, fill: COLORS.well, radius: 0 });
+            pushIcon(cmds, `arc-bls-ico-${b.id}`, unlocked ? 'blessing' : 'lock', x - 116, topY, unlocked ? COLORS.cyanBright : COLORS.brightGold, 2.2);
+            shadowText(cmds, `arc-bls-name-${b.id}`, x - 16, topY, b.name, 18, unlocked ? COLORS.ink : COLORS.muted);
+            text(cmds, `arc-bls-st-${b.id}`, x + 104, topY, unlocked ? '已解锁' : `${b.unlockVisa}核心`, 14, unlocked ? COLORS.cyanBright : COLORS.brightGold);
+            text(cmds, `arc-bls-g-${b.id}`, x, y + 4, `▲ ${b.benefitText}`, 14, COLORS.goodBright);
+            const botY = y + Math.round(cardH * 0.30);
+            cmds.push({ id: `arc-bls-bbg-${b.id}`, kind: 'rect', x, y: botY, w: 280, h: 28, fill: COLORS.well, radius: 0 });
+            text(cmds, `arc-bls-b-${b.id}`, x, botY, unlocked ? `▼ ${b.costText}` : `点此解锁 (${b.unlockVisa}核心)`, 14, unlocked ? COLORS.badBright : COLORS.brightGold);
+            if (!unlocked) {
+                hits.push({ id: `unlock-blessing-${b.id}`, x0: x - 159, x1: x + 159, y0: y - cardH * 0.5 - 3, y1: y + cardH * 0.5 + 3 });
+            }
+        }
+    }
+
+    framePlaque(cmds, 'arc-stats', 360, footY, 648, 46, COLORS.readoutFill, COLORS.readoutBorder, COLORS.readoutHi, { raised: false });
+    text(
+        cmds,
+        'arc-stats-txt',
+        360,
+        footY,
+        `生涯：出战 ${meta.stats.runs} · 胜 ${meta.stats.wins} · 击破 ${meta.stats.totalKills} · 峰值 ${meta.stats.bestPeakUnits} 人`,
+        15,
+        COLORS.cyanBright,
+    );
+}
+
+export function resultsPage(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    state: OutOfMatchState,
+    h: number,
+) {
+    const settlement = state.lastSettlement;
+    const won = settlement ? settlement.won : state.result === 'won';
+    const hero = getHeroDef(meta.selectedHero);
+    const stageName = settlement?.stageName ?? getStageDef(meta.selectedStage).name;
+    const blessingName = settlement?.blessingName ?? '无祝福';
+    const score = state.score ?? 0;
+    const kills = state.kills ?? 0;
+    const peak = state.peakUnits ?? 0;
+    const elapsed = Math.floor(state.elapsed ?? 0);
+    const t = layoutT(h);
+
+    stationHeader(cmds, won ? '前线守住 · 胜利凯旋！' : '小队覆灭 · 撤离返航', `${hero.name} · ${stageName} · 祝福：${blessingName}`);
+
+    const subBtnY = h - Math.round(lerp(50, 74, t));
+    const retryY = subBtnY - Math.round(lerp(86, 100, t));
+    const goalY = retryY - Math.round(lerp(76, 88, t));
+    const ecoH = Math.round(lerp(196, 228, t));
+    const ecoY = goalY - Math.round(ecoH * 0.5 + lerp(36, 44, t));
+    const combatH = Math.round(lerp(134, 162, t));
+    const combatY = ecoY - Math.round(ecoH * 0.5 + combatH * 0.5 + lerp(16, 22, t));
+
+    framePlaque(
+        cmds,
+        'res-combat',
+        360,
+        combatY,
+        648,
+        combatH,
+        won ? '#163845' : '#381e26',
+        won ? COLORS.cyanBright : COLORS.badBright,
+        won ? COLORS.cyanBright : COLORS.badHi,
+        { raised: false, rivets: true, rivetColor: won ? COLORS.cyanBright : COLORS.badBright },
+    );
+    const metrics: Array<[string, string, string]> = [
+        ['得分', String(score), COLORS.brightGold],
+        ['击破', String(kills), COLORS.ink],
+        ['人数峰值', String(peak), COLORS.ink],
+        ['存活时长', `${elapsed}s`, COLORS.cyanBright],
+    ];
+    const metricY = combatY - Math.round(combatH * 0.14);
+    for (let i = 0; i < metrics.length; i++) {
+        const [lbl, val, col] = metrics[i];
+        const mx = 122 + i * 158;
+        cmds.push({ id: `res-mwell-${i}`, kind: 'rect', x: mx, y: metricY, w: 142, h: Math.round(combatH * 0.52), fill: COLORS.well, radius: 0 });
+        text(cmds, `res-mlbl-${i}`, mx, metricY - 20, lbl, 15, COLORS.muted);
+        shadowText(cmds, `res-mval-${i}`, mx, metricY + 12, val, 28, col);
+    }
+    text(
+        cmds,
+        'res-tip',
+        360,
+        combatY + Math.round(combatH * 0.34),
+        won
+            ? (settlement?.unlockedNextStage
+                ? `已自动解锁第 ${settlement.unlockedNextStage} 关！全部战利品已存入深海仓库`
+                : '关卡已清空！全部战利品已存入深海仓库')
+            : '遇到双减益门可走空道，或用米饭点天赋后再战',
+        16,
+        won ? COLORS.goodBright : COLORS.badBright,
+    );
+
+    const riceGain = (settlement?.riceEarned ?? 0) + (settlement?.riceFromAchievements ?? 0);
+    const visaGain = settlement?.visaEarned ?? 0;
+    framePlaque(cmds, 'res-economy', 360, ecoY, 648, ecoH, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false, rivets: true });
+    shadowText(cmds, 'res-eco-hdr', 360, ecoY - Math.round(ecoH * 0.38), '本局双货币结算', 19, COLORS.ink);
+
+    const vaultY = ecoY - Math.round(ecoH * 0.08);
+    cmds.push({ id: 'res-rice-well', kind: 'rect', x: 202, y: vaultY, w: 288, h: 78, fill: COLORS.well, radius: 0 });
+    pushIcon(cmds, 'res-rice-ico', 'rice', 98, vaultY, COLORS.brightGold, 3);
+    shadowText(cmds, 'res-rice-gain', 236, vaultY - 14, `米饭 +${riceGain}`, 26, COLORS.brightGold);
+    text(
+        cmds,
+        'res-rice-det',
+        236,
+        vaultY + 18,
+        settlement
+            ? `基础 ${settlement.riceBase} · 加成 +${settlement.riceBonus}${settlement.riceFromAchievements > 0 ? ` · 成就 +${settlement.riceFromAchievements}` : ''}`
+            : '基础结算 + 倍率加成',
+        14,
+        COLORS.muted,
+    );
+
+    cmds.push({ id: 'res-visa-well', kind: 'rect', x: 518, y: vaultY, w: 288, h: 78, fill: COLORS.well, radius: 0 });
+    pushIcon(cmds, 'res-visa-ico', 'visa', 414, vaultY, COLORS.cyanBright, 3);
+    shadowText(cmds, 'res-visa-gain', 552, vaultY - 14, `VISA核心 +${visaGain}`, 26, COLORS.cyanBright);
+    text(
+        cmds,
+        'res-visa-det',
+        552,
+        vaultY + 18,
+        settlement
+            ? `通关+${settlement.visaFromClear} · 词条+${settlement.visaFromAffixAndBlessing} · 充能+${settlement.visaFromCharge}`
+            : '通关与充能奖励',
+        14,
+        COLORS.muted,
+    );
+
+    const chgY = ecoY + Math.round(ecoH * 0.22);
+    segmentedBar(cmds, 'res-charge-bar', 132, chgY, 128, 16, meta.visaCharge, VISA_CHARGE_MAX, COLORS.cyanBright);
+    const chargeText = settlement?.chargeTriggered
+        ? `保底充能已满！+1 VISA核心 (${meta.visaCharge}/${VISA_CHARGE_MAX})`
+        : `保底充能 ${meta.visaCharge}/${VISA_CHARGE_MAX}（满3格 +1 VISA核心）`;
+    text(cmds, 'res-charge-txt', 442, chgY, chargeText, 15, settlement?.chargeTriggered ? COLORS.goodBright : COLORS.cyanBright);
+
+    const achText = settlement && settlement.newAchievements.length > 0
+        ? `达成新成就 ${settlement.newAchievements.length} 项！额外 +${settlement.riceFromAchievements} 米饭 / +${settlement.visaFromAchievements} 核心`
+        : `当前库存：${meta.rice} 米饭 · ${meta.visaCores} VISA核心`;
+    text(cmds, 'res-ach-txt', 360, ecoY + Math.round(ecoH * 0.39), achText, 15, settlement && settlement.newAchievements.length > 0 ? COLORS.brightGold : COLORS.muted);
+
+    const goal = computeNextGoalHint(meta);
+    framePlaque(cmds, 'res-goal', 360, goalY, 648, 48, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
+    pushIcon(cmds, 'res-goal-ico', 'talent', 66, goalY, COLORS.brightGold, 2.2);
+    text(cmds, 'res-goal-txt', 376, goalY, `下一步建议：${goal.text}`, 16, COLORS.brightGold);
+
+    button(
+        cmds,
+        hits,
+        hover,
+        'result-retry',
+        360,
+        retryY,
+        won ? `挑战第 ${meta.selectedStage} 关` : `重试第 ${meta.selectedStage} 关`,
+        440,
+        Math.round(lerp(66, 78, t)),
+        COLORS.ctaFill,
+        COLORS.ctaBorder,
+        26,
+        { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'play', iconColor: COLORS.ctaHi, pad: 3 },
+    );
+    button(cmds, hits, hover, 'result-upgrade', 196, subBtnY, '前往强化', 306, Math.round(lerp(56, 64, t)), COLORS.btnFill, COLORS.ctaBorder, 20, { icon: 'talent', iconColor: COLORS.brightGold, pad: 3 });
+    button(cmds, hits, hover, 'result-home', 524, subBtnY, '返回大厅', 306, Math.round(lerp(56, 64, t)), COLORS.btnFill, COLORS.btnBorder, 20, { icon: 'station', iconColor: COLORS.ink, pad: 3 });
+}
+
+export function settingsPage(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    state: OutOfMatchState,
+    h: number,
+) {
+    stationHeader(cmds, '系统设置', '操控方式与本地深海肉鸽存档管理');
+    const t = layoutT(h);
+
+    const rows: Array<{ label: string; value: string; hitId: string | null; icon: OutOfMatchIconKind }> = [
+        { label: '操控方式（点击切换）', value: state.controlMode === 'gesture' ? '手势拖动' : '按钮换道', hitId: 'setting-0', icon: 'gear' },
+        { label: '键盘换道', value: '← → / A D', hitId: null, icon: 'map' },
+        { label: '局内暂停 / 排行榜', value: 'P / Esc · T', hitId: null, icon: 'trophy' },
+        { label: '局外肉鸽存档', value: state.resetConfirmPending ? '再次点击确认清空！' : '清空米饭/核心/天赋', hitId: 'setting-reset', icon: 'skull' },
+    ];
+
+    const rowH = Math.round(lerp(78, 98, t));
+    const step = Math.round(lerp(96, 126, t));
+    const row0Y = Math.round(lerp(248, 286, t));
+
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const y = row0Y + i * step;
+        const clickable = Boolean(r.hitId);
+        const hot = clickable && isHot(hover, 360, y, 624, rowH);
+        const warn = r.hitId === 'setting-reset' && state.resetConfirmPending;
+
+        framePlaque(
+            cmds,
+            `set-row-${i}`,
+            360,
+            hot ? y - 1 : y,
+            624,
+            rowH,
+            warn ? COLORS.badFill : clickable ? (hot ? COLORS.btnHover : COLORS.btnFill) : COLORS.readoutFill,
+            warn ? COLORS.badBorder : hot ? COLORS.brightGold : clickable ? COLORS.btnBorder : COLORS.readoutBorder,
+            warn ? COLORS.badHi : clickable ? COLORS.btnHi : COLORS.readoutHi,
+            { raised: clickable, lip: warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
+        );
+        cmds.push({ id: `set-well-${i}`, kind: 'rect', x: 96, y, w: 48, h: 48, fill: COLORS.well, radius: 0 });
+        pushIcon(cmds, `set-ico-${i}`, r.icon, 96, y, warn ? COLORS.badBright : COLORS.cyanBright, 2.5);
+        shadowText(cmds, `set-lbl-${i}`, 254, y, r.label, 20, COLORS.ink);
+        cmds.push({ id: `set-valbg-${i}`, kind: 'rect', x: 544, y, w: 204, h: 44, fill: COLORS.well, radius: 0 });
+        text(cmds, `set-val-${i}`, 544, y, clickable ? `${r.value} ▸` : r.value, 17, clickable ? (warn ? COLORS.badBright : COLORS.brightGold) : COLORS.muted);
+
+        if (r.hitId) {
+            hits.push({ id: r.hitId, x0: 46, x1: 674, y0: y - rowH * 0.5 - 3, y1: y + rowH * 0.5 + 3 });
+        }
+    }
+
+    const closeY = h - Math.round(lerp(166, 190, t));
+    button(cmds, hits, hover, 'settings-close', 360, closeY, '返回大厅', 320, 66, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
+}
+
+export function helpPage(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    h: number,
+) {
+    stationHeader(cmds, '深海远征指南', '四步掌握三车道战斗与肉鸽外循环');
+    const t = layoutT(h);
+
+    const cards: Array<[string, string, string, OutOfMatchIconKind, string]> = [
+        ['01', '三道自动射', '左右换道选门增减人数，打碎武器箱升级枪械', 'gun1', COLORS.cyanBright],
+        ['02', '每局赚米饭', '无论胜负都能获得米饭，用来点天赋和强化武器', 'rice', COLORS.brightGold],
+        ['03', '攒VISA核心', '通关、成就、失败 3 次充能都能拿核心解锁新内容', 'visa', COLORS.cyanBright],
+        ['04', '祝福与词条', '开局三选一祝福 + 站点危险词条，每局体验不同', 'blessing', COLORS.goodBright],
+    ];
+
+    const cardH = Math.round(lerp(92, 126, t));
+    const step = Math.round(lerp(108, 148, t));
+    const card0Y = Math.round(lerp(246, 286, t));
+
+    for (let i = 0; i < cards.length; i++) {
+        const [num, heading, copy, icon, accent] = cards[i];
+        const y = card0Y + i * step;
+        framePlaque(cmds, `hlp-card-${i}`, 360, y, 636, cardH, COLORS.readoutFill, accent, accent, { raised: false, rivets: true, rivetColor: accent });
+        cmds.push({ id: `hlp-well-${i}`, kind: 'rect', x: 94, y, w: 62, h: cardH - 26, fill: COLORS.well, radius: 0 });
+        pushIcon(cmds, `hlp-ico-${i}`, icon, 94, y - 10, accent, 2.7);
+        text(cmds, `hlp-num-${i}`, 94, y + Math.round((cardH - 26) * 0.5 - 12), num, 15, COLORS.brightGold);
+        shadowText(cmds, `hlp-title-${i}`, 254, y - 18, heading, 22, COLORS.ink);
+        text(cmds, `hlp-copy-${i}`, 402, y + 18, copy, 15, COLORS.muted);
+    }
+
+    const closeY = h - Math.round(lerp(166, 190, t));
+    button(cmds, hits, hover, 'help-close', 360, closeY, '返回大厅', 320, 64, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
+}
+

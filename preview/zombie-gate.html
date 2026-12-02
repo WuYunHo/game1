@@ -16,6 +16,7 @@ canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;
 const {
   ZombieGateModel,
   MetaProgressService,
+  OutOfMatchController,
   composeZombieGate,
   composeOutOfMatchUi,
   composeLeaderboardOverlay,
@@ -45,6 +46,7 @@ const PLAY_H = 1280;
 const CONTROL_KEY = 'deepsea_control_mode';
 const model = new ZombieGateModel();
 const meta = new MetaProgressService();
+const outCtrl = new OutOfMatchController(meta, 8);
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const images = {};
@@ -57,30 +59,13 @@ let down = false;
 let padPointer = false;
 let hover = null;
 let laneCool = 0;
-let outPage = 'lobby';
-let lobbyInfoOpen = false;
-let stagePage = Math.floor((meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
-let heroTab = 'roster';
-let previewHeroId = meta.getState().selectedHero;
-let previewWeaponId = meta.getState().selectedWeapon;
-let previewYaw = 18;
-let previewPitch = 8;
-let previewUserRotated = false;
 let previewDragging = false;
 let previewDragMoved = false;
 let previewDragLast = { x: 0, y: 0 };
-let archiveTab = 'ach';
-let blessingOffer = [];
-let activeRunContext = null;
-let lastSettlement = null;
 let lastPhase = model.phase;
 let leaderboardOpen = false;
 let controlPopupOpen = false;
 let paused = false;
-let resetConfirmPending = false;
-let toastText = '';
-let toastTimer = 0;
-let showcaseClock = 0;
 let controlMode = localStorage.getItem(CONTROL_KEY) === 'gesture' ? 'gesture' : 'buttons';
 
 Promise.all([
@@ -102,36 +87,8 @@ function inCombat() {
   return model.phase === 'playing' || model.phase === 'intro';
 }
 
-function showToast(msg) {
-  toastText = msg || '';
-  toastTimer = 2.4;
-}
-
 function outOfMatchState() {
-  const save = meta.getState();
-  return {
-    page: outPage,
-    lobbyInfoOpen,
-    stagePage,
-    heroTab,
-    previewHeroId,
-    previewWeaponId,
-    archiveTab,
-    meta: save,
-    blessingOffer,
-    lastSettlement,
-    result: model.phase === 'won' ? 'won' : model.phase === 'lost' ? 'lost' : null,
-    bestScore: save.stats.bestScore,
-    selectedWeaponTier: save.equippedWeapon,
-    score: model.score,
-    kills: model.kills,
-    peakUnits: model.peakUnits,
-    elapsed: model.elapsed,
-    controlMode,
-    resetConfirmPending,
-    toast: toastText || undefined,
-    clock: showcaseClock,
-  };
+  return outCtrl.toViewState(model, { controlMode });
 }
 
 function leaderboardRows() {
@@ -140,222 +97,24 @@ function leaderboardRows() {
 
 function startRogueliteRun(blessingId) {
   if (!ready) return;
-  const save = meta.getState();
-  const cfg = meta.buildRunConfig(blessingId);
-  activeRunContext = {
-    stage: cfg.stage,
-    heroId: cfg.heroId,
-    affixes: save.activeAffixes.slice(),
-    blessingId: cfg.blessingId,
-  };
   paused = false;
   controlPopupOpen = false;
   leaderboardOpen = false;
-  lobbyInfoOpen = false;
-  resetConfirmPending = false;
-  toastText = '';
-  toastTimer = 0;
-  model.start(cfg.stage, { runMods: cfg.runMods });
+  outCtrl.startRun(model, blessingId);
   lastPhase = model.phase;
 }
 
 function handleOutOfMatchAction(id) {
   if (!ready || inCombat()) return;
-  if (id === 'leaderboard') {
-    leaderboardOpen = !leaderboardOpen;
-    return;
-  }
-  if (id === 'toggle-lobby-info') {
-    lobbyInfoOpen = !lobbyInfoOpen;
-    return;
-  }
-  if (outPage === 'lobby') lobbyInfoOpen = false;
-  if (['lobby', 'stages', 'archive', 'settings', 'help'].includes(id)) {
-    outPage = id;
-    if (id === 'stages') {
-      stagePage = Math.floor((meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
-    }
-    if (id !== 'settings') resetConfirmPending = false;
-    return;
-  }
-  if (id === 'heroes') {
-    if (outPage !== 'heroes') {
-      previewHeroId = meta.getState().selectedHero;
-      previewYaw = 18;
-      previewPitch = 8;
-      previewUserRotated = false;
-    }
-    outPage = 'heroes';
-    resetConfirmPending = false;
-    return;
-  }
-  if (id === 'weapons' || id === 'armory' || id === 'hero-tab-armory') {
-    if (outPage !== 'weapons') {
-      previewWeaponId = meta.getState().selectedWeapon;
-      previewYaw = 18;
-      previewPitch = 8;
-      previewUserRotated = false;
-    }
-    outPage = 'weapons';
-    resetConfirmPending = false;
-    return;
-  }
-  if (id === 'talents' || id === 'hero-tab-talents') {
-    outPage = 'heroes';
-    heroTab = 'talents';
-    resetConfirmPending = false;
-    return;
-  }
-  if (id === 'hero-tab-roster') { outPage = 'heroes'; heroTab = 'roster'; return; }
-  if (id.startsWith('preview-hero-')) {
-    previewHeroId = id.slice('preview-hero-'.length);
-    previewYaw = 18;
-    previewPitch = 8;
-    previewUserRotated = false;
-    return;
-  }
-  if (id === 'deploy-hero') {
-    showToast(meta.selectHero(previewHeroId).message);
-    return;
-  }
-  if (id.startsWith('select-hero-')) {
-    const heroId = id.slice('select-hero-'.length);
-    previewHeroId = heroId;
-    showToast(meta.selectHero(heroId).message);
-    return;
-  }
-  if (id.startsWith('preview-weapon-')) {
-    previewWeaponId = id.slice('preview-weapon-'.length);
-    previewYaw = 18;
-    previewPitch = 8;
-    previewUserRotated = false;
-    return;
-  }
-  if (id === 'weapon-primary') {
-    const save = meta.getState();
-    const res = isWeaponUnlocked(save, previewWeaponId) ? meta.equipWeapon(previewWeaponId) : meta.unlockWeapon(previewWeaponId);
-    showToast(res.message);
-    return;
-  }
-  if (id === 'weapon-upgrade') {
-    showToast(meta.upgradeWeapon(previewWeaponId).message);
-    return;
-  }
-  if (['back-lobby', 'settings-close', 'help-close', 'result-home'].includes(id)) {
-    outPage = 'lobby';
-    resetConfirmPending = false;
-    return;
-  }
-  if (id === 'start-flow' || id === 'result-retry') {
-    blessingOffer = meta.rollOffer();
-    outPage = 'blessing';
-    return;
-  }
-  if (id === 'reroll-blessing') {
-    const res = meta.rerollBlessings();
-    if (res.ok && res.offer) blessingOffer = res.offer;
-    showToast(res.message);
-    return;
-  }
-  if (id === 'skip-blessing') {
-    startRogueliteRun(null);
-    return;
-  }
-  if (id.startsWith('pick-blessing-')) {
-    const idx = Number(id.slice('pick-blessing-'.length));
-    const b = blessingOffer[idx];
-    startRogueliteRun(b ? b.id : null);
-    return;
-  }
-  if (id.startsWith('upgrade-talent-')) {
-    showToast(meta.upgradeTalent(id.slice('upgrade-talent-'.length)).message);
-    return;
-  }
-  if (id === 'respec-talents') {
-    showToast(meta.respecTalents().message);
-    return;
-  }
-  if (id.startsWith('weapon-primary-')) {
-    const key = id.slice('weapon-primary-'.length);
-    const save = meta.getState();
-    const res = isWeaponUnlocked(save, key) ? meta.equipWeapon(key) : meta.unlockWeapon(key);
-    showToast(res.message);
-    return;
-  }
-  if (id.startsWith('weapon-upgrade-')) {
-    const key = id.slice('weapon-upgrade-'.length);
-    showToast(meta.upgradeWeapon(key).message);
-    return;
-  }
-  if (id === 'stage-page-prev') {
-    stagePage = Math.max(0, stagePage - 1);
-    return;
-  }
-  if (id === 'stage-page-next') {
-    const maxPage = Math.floor((getMaxUnlockedStage(meta.getState()) - 1) / STAGES_PER_CHAPTER) + 1;
-    stagePage = Math.min(maxPage, stagePage + 1);
-    return;
-  }
-  if (id === 'stage-go-latest') {
-    const latest = getMaxUnlockedStage(meta.getState());
-    const res = meta.selectStage(latest);
-    stagePage = Math.floor((latest - 1) / STAGES_PER_CHAPTER);
-    showToast(res.message);
-    return;
-  }
-  if (id.startsWith('stage-action-')) {
-    const stg = Number(id.slice('stage-action-'.length));
-    const res = meta.selectStage(stg);
-    if (res.ok) stagePage = Math.floor((stg - 1) / STAGES_PER_CHAPTER);
-    showToast(res.message);
-    return;
-  }
-  if (id.startsWith('toggle-affix-')) {
-    showToast(meta.toggleAffix(id.slice('toggle-affix-'.length)).message);
-    return;
-  }
-  if (id === 'archive-tab-ach') { archiveTab = 'ach'; return; }
-  if (id === 'archive-tab-bless') { archiveTab = 'bless'; return; }
-  if (id.startsWith('unlock-blessing-')) {
-    showToast(meta.unlockBlessing(id.slice('unlock-blessing-'.length)).message);
-    return;
-  }
-  if (id === 'quick-upgrade' || id === 'result-upgrade') {
-    const target = computeNextGoalHint(meta.getState()).targetPage;
-    if (target === 'talents') {
-      outPage = 'heroes';
-      heroTab = 'talents';
-    } else if (target === 'weapons' || target === 'armory') {
-      outPage = 'weapons';
-      previewWeaponId = meta.getState().selectedWeapon;
-      previewYaw = 18;
-      previewPitch = 8;
-      previewUserRotated = false;
-    } else {
-      outPage = target;
-    }
-    return;
-  }
-  if (id === 'setting-0') {
-    controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
-    localStorage.setItem(CONTROL_KEY, controlMode);
-    showToast(controlMode === 'gesture' ? '已切换：手势拖动' : '已切换：按钮换道');
-    return;
-  }
-  if (id === 'setting-reset') {
-    if (!resetConfirmPending) {
-      resetConfirmPending = true;
-      showToast('再次点击以清空全部局外存档');
-    } else {
-      resetConfirmPending = false;
-      lastSettlement = null;
-      stagePage = 0;
-      const msg = meta.reset().message;
-      previewHeroId = meta.getState().selectedHero;
-      previewWeaponId = meta.getState().selectedWeapon;
-      showToast(msg);
-    }
-  }
+  outCtrl.handleAction(id, {
+    onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
+    onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
+    onToggleControlMode: () => {
+      controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
+      localStorage.setItem(CONTROL_KEY, controlMode);
+      return controlMode;
+    },
+  });
 }
 
 function draw(c) {
@@ -573,11 +332,11 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
 
 function inShowcasePreviewViewport(p) {
   if (inCombat() || leaderboardOpen) return false;
-  if (outPage === 'heroes' && heroTab === 'roster') {
+  if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
     const vp = heroShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
   }
-  if (outPage === 'weapons' || outPage === 'armory') {
+  if (outCtrl.page === 'weapons' || outCtrl.page === 'armory') {
     const vp = weaponShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
   }
@@ -614,10 +373,8 @@ canvas.addEventListener('pointermove', e => {
   if (previewDragging) {
     const dx = p.x - previewDragLast.x;
     previewDragLast = p;
-    if (Math.abs(dx) > 0.5) {
+    if (outCtrl.dragPreviewYaw(dx, 0.65)) {
       previewDragMoved = true;
-      previewUserRotated = true;
-      previewYaw = (previewYaw - dx * 0.65) % 360;
     }
     return;
   }
@@ -654,11 +411,11 @@ window.addEventListener('keydown', e => {
       else paused = !paused;
     } else if (leaderboardOpen) {
       leaderboardOpen = false;
-    } else if (outPage !== 'lobby' && outPage !== 'results') {
-      outPage = 'lobby';
-      resetConfirmPending = false;
-    } else if (outPage === 'lobby' && lobbyInfoOpen) {
-      lobbyInfoOpen = false;
+    } else if (outCtrl.page !== 'lobby' && outCtrl.page !== 'results') {
+      outCtrl.page = 'lobby';
+      outCtrl.resetConfirmPending = false;
+    } else if (outCtrl.page === 'lobby' && outCtrl.lobbyInfoOpen) {
+      outCtrl.lobbyInfoOpen = false;
     }
     return;
   }
@@ -667,8 +424,8 @@ window.addEventListener('keydown', e => {
     return;
   }
   if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen) {
-    if (outPage === 'lobby') handleOutOfMatchAction('start-flow');
-    else if (outPage === 'results') handleOutOfMatchAction('result-retry');
+    if (outCtrl.page === 'lobby') handleOutOfMatchAction('start-flow');
+    else if (outCtrl.page === 'results') handleOutOfMatchAction('result-retry');
     return;
   }
   keys.add(e.key);
@@ -680,15 +437,7 @@ document.addEventListener('visibilitychange', () => { last = 0; keys.clear(); pa
 function frame(t) {
   const dt = last ? Math.min((t - last) / 1000, 0.05) : 0;
   last = t;
-  showcaseClock += dt;
-  const inTurntable = (outPage === 'heroes' && heroTab === 'roster') || outPage === 'weapons' || outPage === 'armory';
-  if (!inCombat() && inTurntable && !previewDragging && !previewUserRotated) {
-    previewYaw = (previewYaw + dt * 22) % 360;
-  }
-  if (toastTimer > 0) {
-    toastTimer = Math.max(0, toastTimer - dt);
-    if (toastTimer === 0) toastText = '';
-  }
+  outCtrl.tick(dt, inCombat(), previewDragging);
   laneCool = Math.max(0, laneCool - dt);
   const frozen = paused || controlPopupOpen || leaderboardOpen;
   const right = keys.has('ArrowRight') || keys.has('d') || keys.has('D') || padPointer === 'right';
@@ -701,20 +450,7 @@ function frame(t) {
 
   if (model.phase !== lastPhase) {
     if (model.phase === 'won' || model.phase === 'lost') {
-      const ctxInfo = activeRunContext || { stage: model.stage, heroId: meta.getState().selectedHero, affixes: meta.getState().activeAffixes.slice(), blessingId: null };
-      lastSettlement = meta.recordRun({
-        won: model.phase === 'won',
-        stage: ctxInfo.stage,
-        heroId: ctxInfo.heroId,
-        score: model.score,
-        kills: model.kills,
-        peakUnits: model.peakUnits,
-        elapsed: model.elapsed,
-        affixes: ctxInfo.affixes,
-        blessingId: ctxInfo.blessingId,
-      });
-      stagePage = Math.floor((meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
-      outPage = 'results';
+      outCtrl.recordRunResult(model);
       paused = false;
       controlPopupOpen = false;
       padPointer = false;
@@ -740,12 +476,12 @@ function frame(t) {
   }
   commands.forEach(draw);
   if (!inCombat() && !leaderboardOpen) {
-    if (outPage === 'heroes' && heroTab === 'roster') {
-      const heroDef = getHeroDef(previewHeroId);
-      drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), heroShowcaseViewport(PLAY_H), previewYaw, heroDef.accent, showcaseClock, false);
-    } else if (outPage === 'weapons' || outPage === 'armory') {
-      const wDef = getArmoryDef(previewWeaponId);
-      drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), weaponShowcaseViewport(PLAY_H), previewYaw, wDef.color, showcaseClock, true);
+    if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
+      const heroDef = getHeroDef(outCtrl.previewHeroId);
+      drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), heroShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false);
+    } else if (outCtrl.page === 'weapons' || outCtrl.page === 'armory') {
+      const wDef = getArmoryDef(outCtrl.previewWeaponId);
+      drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), weaponShowcaseViewport(PLAY_H), outCtrl.previewYaw, wDef.color, outCtrl.showcaseClock, true);
     }
   }
   requestAnimationFrame(frame);

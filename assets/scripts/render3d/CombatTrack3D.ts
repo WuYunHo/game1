@@ -8,8 +8,8 @@ import {
     MeshRenderer, Node, primitives, Scene, SpriteFrame, Texture2D, UITransform, utils, Vec3,
     Vec4, VerticalTextAlignment,
 } from 'cc';
-import { BATTLE_CONFIG, resolveEnemyDef } from './ZombieGateConfig';
-import { ZombieGateModel, ZG_RULES, WEAPONS } from './ZombieGateModel';
+import { BATTLE_CONFIG, resolveEnemyDef } from '../core/ZombieGateConfig';
+import { ZombieGateModel, ZG_RULES, WEAPONS } from '../core/ZombieGateModel';
 import { getCombatPixelBitmaps, type CombatPixelKey, type PixelBitmap } from './CombatPixelArt';
 import {
     buildArchBayGeometry, buildCoralGeometry, buildCrateGeometry, buildCrateGlowGeometry,
@@ -17,8 +17,8 @@ import {
     buildGatePedestalGeometry, buildHeroVoxelGeometry, buildPlatformSegGeometry, buildRoadSegGeometry,
     buildShotGeometry, buildSquirrelGeometry, buildWallBayGeometry, buildWeaponVoxelGeometry,
     type VoxelGateKind, type VoxelGeometryData,
-} from './CombatVoxelModels';
-import { getArmoryDef } from './RogueliteMeta';
+} from './voxel/index';
+import { getArmoryDef } from '../meta/index';
 
 /** Lane 0 is screen-left. This camera shows world +X on the left, so left lane uses +X. */
 const LANE_X = [2.15, 0, -2.15];

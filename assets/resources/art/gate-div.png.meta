@@ -37,6 +37,9 @@
     "type": "texture",
     "hasAlpha": true,
     "fixAlphaTransparencyArtifacts": false,
-    "redirect": "ec6ee4be-20ae-4b65-a5dc-fbd9041e19a9@6c48a"
+    "redirect": "ec6ee4be-20ae-4b65-a5dc-fbd9041e19a9@6c48a",
+    "compressSettings": {
+      "useCompressTexture": true
+    }
   }
 }

@@ -1,0 +1,114 @@
+import type { DrawCommand } from '../../combat/ZombieGatePresentation';
+import {
+    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
+    HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
+    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
+    getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
+    getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost,
+    isStageCleared, isStageUnlocked, isWeaponUnlocked,
+    type BlessingDef, type MetaSave,
+} from '../../../meta/index';
+import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import {
+    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
+    hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
+    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
+    text, weaponShowcaseViewport,
+} from '../OutOfMatchWidgets';
+export function blessingPage(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    offer: BlessingDef[],
+    h: number,
+) {
+    stationHeader(cmds, '出发祝福 · 三选一', '肉鸽构筑先导：选一项祝福带入本局（收益与代价并存）');
+
+    const t = layoutT(h);
+    const backY = h - Math.round(lerp(44, 62, t));
+    const actionY = backY - Math.round(lerp(68, 86, t));
+    const cardH = Math.round(lerp(166, 216, t));
+    const step = Math.round(lerp(186, 246, t));
+    const firstY = Math.round((184 + (actionY - 46) - step * 2) * 0.5);
+
+    for (let i = 0; i < 3; i++) {
+        const b = offer[i];
+        if (!b) continue;
+        const y = firstY + i * step;
+        const hot = isHot(hover, 360, y, 648, cardH);
+        const rare = b.unlockVisa > 0;
+        const accent = rare ? COLORS.brightGold : COLORS.cyanBright;
+
+        framePlaque(
+            cmds,
+            `bless-card-${i}`,
+            360,
+            hot ? y - 1 : y,
+            hot ? 652 : 648,
+            cardH,
+            hot ? COLORS.btnHover : COLORS.btnFill,
+            hot ? COLORS.brightGold : accent,
+            hot ? COLORS.ctaHi : COLORS.btnHi,
+            { raised: true, lip: COLORS.btnLip, lipHeight: 6, rivets: true, rivetColor: accent },
+        );
+
+        const wellX = 104;
+        const wellH = cardH - 36;
+        cmds.push({ id: `bless-well-${i}`, kind: 'rect', x: wellX, y, w: 98, h: wellH, fill: COLORS.well, radius: 0 });
+        pushIcon(cmds, `bless-ico-${i}`, 'blessing', wellX, y - 16, accent, 3.6);
+        text(cmds, `bless-tag-${i}`, wellX, y + wellH * 0.5 - 20, rare ? '稀有协议' : '常规协议', 15, accent);
+
+        const cx = 390;
+        shadowText(cmds, `bless-name-${i}`, cx, y - Math.round(cardH * 0.28), b.name, 26, COLORS.ink);
+        const stripH = Math.round(lerp(38, 46, t));
+        cmds.push({ id: `bless-good-bg-${i}`, kind: 'rect', x: cx, y: y + 2, w: 384, h: stripH, fill: '#123828', radius: 0 });
+        text(cmds, `bless-good-${i}`, cx, y + 2, `▲ ${b.benefitText}`, 19, COLORS.goodBright);
+        cmds.push({ id: `bless-bad-bg-${i}`, kind: 'rect', x: cx, y: y + stripH + 10, w: 384, h: stripH - 2, fill: '#3a1620', radius: 0 });
+        text(cmds, `bless-bad-${i}`, cx, y + stripH + 10, `▼ ${b.costText}`, 17, COLORS.badBright);
+
+        framePlaque(cmds, `bless-go-${i}`, 632, y + 18, 86, 42, COLORS.activeFill, accent, COLORS.ink, { raised: false });
+        text(cmds, `bless-go-txt-${i}`, 632, y + 18, '选定 ▸', 16, COLORS.ink);
+
+        hits.push({ id: `pick-blessing-${i}`, x0: 34, x1: 686, y0: y - cardH * 0.5 - 3, y1: y + cardH * 0.5 + 3 });
+    }
+
+    const canReroll = meta.rice >= BLESSING_REROLL_RICE;
+    button(
+        cmds,
+        hits,
+        hover,
+        'reroll-blessing',
+        196,
+        actionY,
+        `刷新 (${BLESSING_REROLL_RICE} 米饭)`,
+        310,
+        Math.round(lerp(56, 68, t)),
+        canReroll ? COLORS.ctaFill : COLORS.disabledFill,
+        canReroll ? COLORS.ctaBorder : COLORS.disabledBorder,
+        20,
+        {
+            lip: canReroll ? COLORS.ctaLip : COLORS.disabledLip,
+            icon: 'dice',
+            iconColor: canReroll ? COLORS.ctaHi : COLORS.dim,
+            pad: 3,
+        },
+    );
+    button(
+        cmds,
+        hits,
+        hover,
+        'skip-blessing',
+        524,
+        actionY,
+        '不带祝福出发',
+        310,
+        Math.round(lerp(56, 68, t)),
+        COLORS.btnFill,
+        COLORS.cyanBright,
+        20,
+        { icon: 'play', iconColor: COLORS.ink, pad: 3 },
+    );
+    button(cmds, hits, hover, 'back-lobby', 360, backY, '返回大厅', 300, Math.round(lerp(48, 58, t)), COLORS.btnFill, COLORS.btnBorder, 19);
+}
+

@@ -1,0 +1,290 @@
+import type { RunModifiers } from '../core/ZombieGateModel';
+
+export type HeroId =
+    | 'fish'
+    | 'dragon'
+    | 'book'
+    | 'cat'
+    | 'axe';
+
+export type HeroAssetKey =
+    | 'fish'
+    | 'chatgpt-dragon'
+    | 'claude-book'
+    | 'gemini-cat'
+    | 'grok-axe';
+
+export type WeaponId =
+    | 'bushaoxin'
+    | 'shaoxin'
+    | 'hangbao'
+    | 'hongwen'
+    | 'dajieguo';
+
+export type WeaponAssetKey =
+    | 'weapon-bushaoxin'
+    | 'weapon-shaoxin'
+    | 'weapon-hangbao'
+    | 'weapon-hongwen'
+    | 'weapon-dajieguo';
+
+export type TalentId =
+    | 'squad_start'
+    | 'squad_cap'
+    | 'firepower'
+    | 'fire_rate'
+    | 'fire_range'
+    | 'rice_yield';
+
+export type AffixId =
+    | 'dense_swarm'
+    | 'armored_tank'
+    | 'harsh_gates'
+    | 'visa_bounty';
+
+export type BlessingId =
+    | 'extra_squad_risk'
+    | 'overclock_gun'
+    | 'heavy_caliber'
+    | 'rice_greed'
+    | 'safe_navigator'
+    | 'visa_overdrive'
+    | 'giant_school'
+    | 'core_hunter';
+
+export type AchievementId =
+    | 'first_run'
+    | 'first_win'
+    | 'kills_50'
+    | 'kills_250'
+    | 'peak_20'
+    | 'heat_win'
+    | 'clear_stage2'
+    | 'clear_stage3';
+
+export type SeedMode = 'fixed' | 'random' | 'daily';
+
+export type MetaStats = {
+    runs: number;
+    wins: number;
+    totalKills: number;
+    bestScore: number;
+    bestPeakUnits: number;
+    totalRiceEarned: number;
+    totalVisaEarned: number;
+};
+
+export type MetaSave = {
+    version: 1;
+    rice: number;
+    visaCores: number;
+    visaCharge: number;
+    selectedHero: HeroId;
+    selectedWeapon: WeaponId;
+    talents: Record<TalentId, number>;
+    unlockedWeapons: WeaponId[];
+    weaponLevels: Record<WeaponId, number>;
+    /** Synchronized alias of `selectedWeapon` kept for UI & save compatibility. */
+    equippedWeapon: WeaponId;
+    /** Highest stage cleared (0 = none yet). Clearing N automatically unlocks N + 1. */
+    highestClearedStage: number;
+    unlockedStages: number[];
+    clearedStages: number[];
+    selectedStage: number;
+    activeAffixes: AffixId[];
+    seedMode: SeedMode;
+    unlockedBlessings: BlessingId[];
+    achievements: AchievementId[];
+    stats: MetaStats;
+};
+
+export type HeroDef = {
+    id: HeroId;
+    name: string;
+    codename: string;
+    role: string;
+    asset: HeroAssetKey;
+    accent: string;
+    passiveTitle: string;
+    passiveDesc: string;
+    shortTrait: string;
+    initialUnitsDelta?: number;
+    maxUnitsDelta?: number;
+    damageMul?: number;
+    intervalMul?: number;
+    fireRangeDelta?: number;
+    goodGateBonus?: number;
+    riceBonusPct?: number;
+};
+
+export type TalentDef = {
+    id: TalentId;
+    name: string;
+    shortDesc: string;
+    maxLevel: number;
+    costs: readonly number[];
+    accent: string;
+};
+
+export type ArmoryWeaponDef = {
+    id: WeaponId;
+    tier: number;
+    name: string;
+    codename: string;
+    role: string;
+    asset: WeaponAssetKey;
+    subtitle: string;
+    passiveTitle: string;
+    passiveDesc: string;
+    shortTrait: string;
+    color: string;
+    unlockVisa: number;
+    maxLevel: number;
+    upgradeRiceCosts: readonly number[];
+    damageMul?: number;
+    intervalMul?: number;
+    fireRangeDelta?: number;
+    pelletsBonus?: number;
+};
+
+export type StageThemeDef = {
+    index: number;
+    name: string;
+    tag: string;
+    atmosphereHex: string;
+    accent: string;
+    tankWeightMul: number;
+    rusherWeightMul: number;
+    spitterWeightMul: number;
+};
+
+export type StageDef = {
+    id: number;
+    chapter: number;
+    stageInChapter: number;
+    themeIndex: number;
+    themeName: string;
+    themeTag: string;
+    isMilestone: boolean;
+    name: string;
+    fullTitle: string;
+    duration: number;
+    baseDifficulty: number;
+    unlockVisa: number;
+    requiresStage?: number;
+    riceMul: number;
+    firstClearVisa: number;
+    repeatClearVisa: number;
+    tankWeightMul: number;
+    rusherWeightMul: number;
+    spitterWeightMul: number;
+    eliteStamps: readonly number[];
+    desc: string;
+};
+
+export type HeatAffixDef = {
+    id: AffixId;
+    name: string;
+    desc: string;
+    difficultyDelta: number;
+    riceBonusPct: number;
+    tankBonusHp?: number;
+    badGatePenalty?: number;
+    winBonusVisa?: number;
+};
+
+export type BlessingDef = {
+    id: BlessingId;
+    name: string;
+    benefitText: string;
+    costText: string;
+    unlockVisa: number;
+    initialUnitsDelta?: number;
+    maxUnitsDelta?: number;
+    damageMul?: number;
+    intervalMul?: number;
+    goodGateBonus?: number;
+    badGatePenalty?: number;
+    difficultyDelta?: number;
+    riceBonusPct?: number;
+    winBonusVisa?: number;
+};
+
+export type AchievementDef = {
+    id: AchievementId;
+    name: string;
+    desc: string;
+    rewardRice: number;
+    rewardVisa: number;
+};
+
+export type MetaActionResult = {
+    ok: boolean;
+    reason?: string;
+    save: MetaSave;
+};
+
+export type RunConfig = {
+    stage: number;
+    stageName: string;
+    heroId: HeroId;
+    heroName: string;
+    heroAsset: HeroAssetKey;
+    weaponId: WeaponId;
+    weaponName: string;
+    weaponAsset: WeaponAssetKey;
+    weaponColor: string;
+    blessingId: BlessingId | null;
+    blessingName: string;
+    seedLabel: string;
+    riceMultiplier: number;
+    runMods: RunModifiers;
+};
+
+export type RunSummaryInput = {
+    won: boolean;
+    stage: number;
+    score: number;
+    kills: number;
+    peakUnits: number;
+    elapsed: number;
+    affixes: readonly AffixId[];
+    blessingId: BlessingId | null;
+    heroId?: HeroId;
+};
+
+export type RunSettlement = {
+    won: boolean;
+    stage: number;
+    stageName: string;
+    blessingName: string;
+    riceBase: number;
+    riceBonus: number;
+    riceEarned: number;
+    visaFromClear: number;
+    visaFromAffixAndBlessing: number;
+    visaFromCharge: number;
+    visaFromAchievements: number;
+    visaEarned: number;
+    riceFromAchievements: number;
+    chargeBefore: number;
+    chargeAfter: number;
+    chargeTriggered: boolean;
+    newAchievements: AchievementId[];
+    /** Newly auto-unlocked next stage id when clearing frontier stage, otherwise null. */
+    unlockedNextStage: number | null;
+};
+
+export type MetaOverview = {
+    initialUnits: number;
+    maxUnits: number;
+    damageMul: number;
+    intervalMul: number;
+    fireRange: number;
+    difficulty: number;
+    riceMultiplier: number;
+    equippedWeaponId: WeaponId;
+    equippedWeaponTier: number;
+    equippedWeaponLevel: number;
+};
+

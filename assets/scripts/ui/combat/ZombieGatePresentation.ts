@@ -1,10 +1,10 @@
 /** Canvas/Cocos-agnostic draw commands for the grid early-combat mode. */
-import { BATTLE_CONFIG, resolveEnemyDef } from './ZombieGateConfig';
+import { BATTLE_CONFIG, resolveEnemyDef } from '../../core/ZombieGateConfig';
 import {
     ZombieGateModel, ZG_RULES, WEAPONS,
     type BurstPixel, type GateEntity, type EnemyEntity, type EnemyProjectile,
     type WeaponCrateEntity, type Feedback, type ShotEvent,
-} from './ZombieGateModel';
+} from '../../core/ZombieGateModel';
 import {
     formatClearedStagesLabel, LB_UI, leaderboardButtonHit, leaderboardCloseHit, leaderboardPanelCenter,
     type LeaderboardRowView,

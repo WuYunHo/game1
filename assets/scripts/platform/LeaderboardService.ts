@@ -1,5 +1,5 @@
 import { sys } from 'cc';
-import { buildFallbackClearedBoard, type LeaderboardRowView } from './LeaderboardUi';
+import { buildFallbackClearedBoard, type LeaderboardRowView } from '../ui/combat/LeaderboardUi';
 
 export const WECHAT_GAME_APP_ID = 'wx6f85dd560abdb2c6';
 export type LeaderboardRow = LeaderboardRowView;

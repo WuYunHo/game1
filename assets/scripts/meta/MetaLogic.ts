@@ -1,0 +1,507 @@
+import type { RunModifiers } from '../core/ZombieGateModel';
+import {
+    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
+    TALENT_DEFS, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
+} from './MetaDefs';
+import {
+    cloneMetaSave, getArmoryDef, getBlessingDef, getHeroDef, getMaxUnlockedStage, getStageDef,
+    getTalentDef, getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls,
+    getWeaponUpgradeCost, isStageCleared, isStageUnlocked, isWeaponUnlocked,
+    resolveWeaponDef, sanitizeMetaSave,
+} from './MetaSave';
+import type {
+    AchievementId, AffixId, BlessingDef, BlessingId, HeroId, MetaActionResult, MetaOverview,
+    MetaSave, RunConfig, RunSettlement, RunSummaryInput, SeedMode, TalentId, WeaponId,
+} from './MetaTypes';
+
+export function upgradeMetaTalent(save: MetaSave, id: TalentId): MetaActionResult {
+    const cost = getTalentUpgradeCost(save, id);
+    if (cost === null) return { ok: false, reason: '该天赋已满级', save };
+    if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
+    const next = cloneMetaSave(save);
+    next.rice -= cost;
+    next.talents[id] += 1;
+    return { ok: true, save: next };
+}
+
+export function respecMetaTalents(save: MetaSave): MetaActionResult & { refunded: number } {
+    let refunded = 0;
+    for (const def of TALENT_DEFS) {
+        const lv = save.talents[def.id] ?? 0;
+        for (let i = 0; i < lv; i++) {
+            refunded += def.costs[i] ?? 0;
+        }
+    }
+    if (refunded <= 0) return { ok: false, reason: '当前没有可返还的天赋', save, refunded: 0 };
+    const next = cloneMetaSave(save);
+    next.rice += refunded;
+    for (const def of TALENT_DEFS) next.talents[def.id] = 0;
+    return { ok: true, save: next, refunded };
+}
+
+export function unlockMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | number): MetaActionResult {
+    const def = resolveWeaponDef(idOrTier);
+    if (!def) return { ok: false, reason: '未知武器', save };
+    if (save.unlockedWeapons.indexOf(def.id) >= 0) return { ok: false, reason: '武器已解锁', save };
+    if (save.visaCores < def.unlockVisa) {
+        return { ok: false, reason: `VISA核心不足（需要 ${def.unlockVisa}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= def.unlockVisa;
+    next.unlockedWeapons.push(def.id);
+    next.unlockedWeapons = ARMORY_DEFS.map(w => w.id).filter(id => next.unlockedWeapons.indexOf(id) >= 0);
+    next.selectedWeapon = def.id;
+    next.equippedWeapon = def.id;
+    return { ok: true, save: next };
+}
+
+export function equipMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | number): MetaActionResult {
+    const def = resolveWeaponDef(idOrTier);
+    if (!def) return { ok: false, reason: '未知武器', save };
+    if (save.unlockedWeapons.indexOf(def.id) < 0) return { ok: false, reason: '请先用 VISA核心解锁该武器', save };
+    if (save.selectedWeapon === def.id) return { ok: true, save };
+    const next = cloneMetaSave(save);
+    next.selectedWeapon = def.id;
+    next.equippedWeapon = def.id;
+    return { ok: true, save: next };
+}
+
+export const selectMetaWeapon = equipMetaWeapon;
+
+export function upgradeMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | number): MetaActionResult {
+    const def = resolveWeaponDef(idOrTier);
+    if (!def) return { ok: false, reason: '未知武器', save };
+    if (save.unlockedWeapons.indexOf(def.id) < 0) return { ok: false, reason: '请先解锁武器再强化', save };
+    const cost = getWeaponUpgradeCost(save, def.id);
+    if (cost === null) return { ok: false, reason: '武器已满级', save };
+    if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
+    const next = cloneMetaSave(save);
+    next.rice -= cost;
+    next.weaponLevels[def.id] = (next.weaponLevels[def.id] ?? 1) + 1;
+    return { ok: true, save: next };
+}
+
+export function unlockMetaStage(save: MetaSave, stageId: number): MetaActionResult {
+    if (!Number.isInteger(stageId) || stageId < 1) return { ok: false, reason: '未知关卡', save };
+    const maxUnlocked = getMaxUnlockedStage(save);
+    if (stageId > maxUnlocked) {
+        return { ok: false, reason: `需先通关第 ${stageId - 1} 关`, save };
+    }
+    const next = cloneMetaSave(save);
+    if (next.unlockedStages.indexOf(stageId) < 0) {
+        next.unlockedStages.push(stageId);
+        next.unlockedStages.sort((a, b) => a - b);
+    }
+    next.selectedStage = stageId;
+    return { ok: true, save: next };
+}
+
+export function selectMetaStage(save: MetaSave, stageId: number): MetaActionResult {
+    if (!Number.isInteger(stageId) || stageId < 1) return { ok: false, reason: '未知关卡', save };
+    if (!isStageUnlocked(save, stageId)) {
+        return { ok: false, reason: `需先通关第 ${stageId - 1} 关才可解锁`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.selectedStage = stageId;
+    return { ok: true, save: next };
+}
+
+export function toggleMetaAffix(save: MetaSave, id: AffixId): MetaActionResult {
+    const next = cloneMetaSave(save);
+    const idx = next.activeAffixes.indexOf(id);
+    if (idx >= 0) next.activeAffixes.splice(idx, 1);
+    else next.activeAffixes.push(id);
+    return { ok: true, save: next };
+}
+
+export function setMetaSeedMode(save: MetaSave, mode: SeedMode): MetaActionResult {
+    const next = cloneMetaSave(save);
+    next.seedMode = mode;
+    return { ok: true, save: next };
+}
+
+export function unlockMetaBlessing(save: MetaSave, id: BlessingId): MetaActionResult {
+    const def = getBlessingDef(id);
+    if (!def) return { ok: false, reason: '未知祝福', save };
+    if (save.unlockedBlessings.indexOf(id) >= 0) return { ok: false, reason: '祝福已解锁', save };
+    if (save.visaCores < def.unlockVisa) {
+        return { ok: false, reason: `VISA核心不足（需要 ${def.unlockVisa}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= def.unlockVisa;
+    next.unlockedBlessings.push(id);
+    return { ok: true, save: next };
+}
+
+export function spendRerollBlessing(save: MetaSave): MetaActionResult {
+    if (save.rice < BLESSING_REROLL_RICE) {
+        return { ok: false, reason: `米饭不足（刷新需 ${BLESSING_REROLL_RICE}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.rice -= BLESSING_REROLL_RICE;
+    return { ok: true, save: next };
+}
+
+/** Deterministic full-server seed bound strictly to stageId so Stage N is identical for all players. */
+export function getStageSeed(stageId: number): { label: string; enemySeed: number; gateSeed: number } {
+    const n = Math.max(1, Math.floor(Number.isFinite(stageId) ? stageId : 1));
+    const enemySeed = (Math.imul(n ^ 0x51f15e1d, 2654435761) ^ 0x13579bdf) >>> 0;
+    const gateSeed = (Math.imul(n ^ 0x9e3779b9, 2246822519) ^ 0x2468ace1) >>> 0;
+    return {
+        label: `第${n}关 · 全服同图`,
+        enemySeed,
+        gateSeed,
+    };
+}
+
+export function getDailySeed(date = new Date()): { label: string; enemySeed: number; gateSeed: number } {
+    const y = date.getUTCFullYear();
+    const m = date.getUTCMonth() + 1;
+    const d = date.getUTCDate();
+    const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    const label = `${y}${pad(m)}${pad(d)}`;
+    const base = y * 10000 + m * 100 + d;
+    return {
+        label,
+        enemySeed: (base * 2654435761) >>> 0,
+        gateSeed: ((base ^ 0x9e3779b9) * 2246822519) >>> 0,
+    };
+}
+
+export function rollBlessingOffer(save: MetaSave, rng: () => number = Math.random): BlessingDef[] {
+    const pool = BLESSING_DEFS.filter(b => save.unlockedBlessings.indexOf(b.id) >= 0);
+    const list = pool.length > 0 ? pool.slice() : BLESSING_DEFS.filter(b => b.unlockVisa <= 0);
+    for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+    }
+    return list.slice(0, Math.min(3, list.length));
+}
+
+export function computeMetaOverview(
+    save: MetaSave,
+    heroOverride?: HeroId,
+    weaponOverride?: WeaponId | string | number,
+): MetaOverview {
+    const stageDef = getStageDef(save.selectedStage);
+    const heroDef = getHeroDef(heroOverride ?? save.selectedHero);
+    const weaponDef = getArmoryDef(weaponOverride ?? save.selectedWeapon ?? save.equippedWeapon);
+    let difficulty = stageDef.baseDifficulty;
+    let ricePct = (save.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    for (const affixId of save.activeAffixes) {
+        const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
+        if (!affix) continue;
+        difficulty += affix.difficultyDelta;
+        ricePct += affix.riceBonusPct;
+    }
+    const wLv = getWeaponLevel(save, weaponDef.id);
+    const wLvMuls = getWeaponLevelMuls(wLv);
+    const baseDmg = (1 + (save.talents.firepower ?? 0) * 0.18)
+        * (heroDef.damageMul ?? 1)
+        * (weaponDef.damageMul ?? 1)
+        * wLvMuls.dmgMul;
+    const baseInt = (1 - (save.talents.fire_rate ?? 0) * 0.07)
+        * (heroDef.intervalMul ?? 1)
+        * (weaponDef.intervalMul ?? 1)
+        * wLvMuls.intMul;
+    const rawRange = 5.5
+        + (save.talents.fire_range ?? 0) * 0.45
+        + (heroDef.fireRangeDelta ?? 0)
+        + (weaponDef.fireRangeDelta ?? 0);
+    return {
+        initialUnits: Math.max(1, 1 + (save.talents.squad_start ?? 0) + (heroDef.initialUnitsDelta ?? 0)),
+        maxUnits: Math.max(12, 40 + (save.talents.squad_cap ?? 0) * 8 + (heroDef.maxUnitsDelta ?? 0)),
+        damageMul: Math.round(baseDmg * 100) / 100,
+        intervalMul: Math.max(0.45, Math.round(baseInt * 100) / 100),
+        fireRange: Math.max(3.5, Math.round(rawRange * 100) / 100),
+        difficulty: Math.round(difficulty * 100) / 100,
+        riceMultiplier: Math.round(stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100) * 100) / 100,
+        equippedWeaponId: weaponDef.id,
+        equippedWeaponTier: weaponDef.tier,
+        equippedWeaponLevel: wLv,
+    };
+}
+
+export function buildRunConfigFromMeta(
+    save: MetaSave,
+    blessingId: BlessingId | null,
+    nowMs = Date.now(),
+): RunConfig {
+    void nowMs;
+    const stageDef = getStageDef(save.selectedStage);
+    const heroDef = getHeroDef(save.selectedHero);
+    const weaponDef = getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
+    const blessing = blessingId ? getBlessingDef(blessingId) : null;
+    const overview = computeMetaOverview(save);
+
+    let initialUnits = overview.initialUnits;
+    let maxUnits = overview.maxUnits;
+    let damageMul = overview.damageMul;
+    let intervalMul = overview.intervalMul;
+    let difficulty = overview.difficulty;
+    let goodGateBonus = heroDef.goodGateBonus ?? 0;
+    let badGatePenalty = 0;
+    let tankBonusHp = 0;
+
+    for (const affixId of save.activeAffixes) {
+        const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
+        if (!affix) continue;
+        tankBonusHp += affix.tankBonusHp ?? 0;
+        badGatePenalty += affix.badGatePenalty ?? 0;
+    }
+
+    let ricePct = (save.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    for (const affixId of save.activeAffixes) {
+        const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
+        if (affix) ricePct += affix.riceBonusPct;
+    }
+
+    if (blessing) {
+        initialUnits = Math.max(1, initialUnits + (blessing.initialUnitsDelta ?? 0));
+        maxUnits = Math.max(12, maxUnits + (blessing.maxUnitsDelta ?? 0));
+        if (blessing.damageMul) damageMul *= blessing.damageMul;
+        if (blessing.intervalMul) intervalMul *= blessing.intervalMul;
+        goodGateBonus += blessing.goodGateBonus ?? 0;
+        badGatePenalty += blessing.badGatePenalty ?? 0;
+        difficulty += blessing.difficultyDelta ?? 0;
+        ricePct += blessing.riceBonusPct ?? 0;
+    }
+
+    const stageSeed = getStageSeed(stageDef.id);
+    const enemySeed = stageSeed.enemySeed;
+    const gateSeed = stageSeed.gateSeed;
+    const seedLabel = stageSeed.label;
+
+    const riceMultiplier = Math.round(stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100) * 100) / 100;
+    const blessingName = blessing ? blessing.name : '无祝福';
+    const fireRangeBonus = Math.round((
+        (save.talents.fire_range ?? 0) * 0.45
+        + (heroDef.fireRangeDelta ?? 0)
+        + (weaponDef.fireRangeDelta ?? 0)
+    ) * 100) / 100;
+
+    return {
+        stage: stageDef.id,
+        stageName: stageDef.fullTitle,
+        heroId: heroDef.id,
+        heroName: heroDef.name,
+        heroAsset: heroDef.asset,
+        weaponId: weaponDef.id,
+        weaponName: weaponDef.name,
+        weaponAsset: weaponDef.asset,
+        weaponColor: weaponDef.color,
+        blessingId: blessing ? blessing.id : null,
+        blessingName,
+        seedLabel,
+        riceMultiplier,
+        runMods: {
+            initialUnits,
+            maxUnits,
+            startingWeaponTier: 0,
+            damageMul: Math.round(damageMul * 1000) / 1000,
+            intervalMul: Math.max(0.40, Math.round(intervalMul * 1000) / 1000),
+            fireRangeBonus,
+            difficulty: Math.round(difficulty * 1000) / 1000,
+            stageDifficulty: stageDef.baseDifficulty,
+            duration: stageDef.duration,
+            enemySeed,
+            gateSeed,
+            tankWeightMul: stageDef.tankWeightMul,
+            rusherWeightMul: stageDef.rusherWeightMul,
+            spitterWeightMul: stageDef.spitterWeightMul,
+            eliteStamps: stageDef.eliteStamps,
+            goodGateBonus,
+            badGatePenalty,
+            tankBonusHp,
+            stageName: stageDef.fullTitle,
+            blessingName,
+            heroId: heroDef.id,
+            heroName: heroDef.name,
+            heroAsset: heroDef.asset,
+            weaponId: weaponDef.id,
+            weaponName: weaponDef.name,
+            weaponAsset: weaponDef.asset,
+            weaponColor: weaponDef.color,
+            weaponPelletsBonus: weaponDef.pelletsBonus ?? 0,
+        },
+    };
+}
+
+export function settleMetaRun(
+    save: MetaSave,
+    summary: RunSummaryInput,
+): { nextSave: MetaSave; settlement: RunSettlement } {
+    const next = cloneMetaSave(save);
+    const stageDef = getStageDef(summary.stage);
+    const heroDef = getHeroDef(summary.heroId ?? next.selectedHero);
+    const blessing = summary.blessingId ? getBlessingDef(summary.blessingId) : null;
+
+    next.stats.runs += 1;
+    if (summary.won) next.stats.wins += 1;
+    next.stats.totalKills += Math.max(0, Math.floor(summary.kills));
+    next.stats.bestScore = Math.max(next.stats.bestScore, Math.floor(summary.score));
+    next.stats.bestPeakUnits = Math.max(next.stats.bestPeakUnits, Math.floor(summary.peakUnits));
+
+    let ricePct = (next.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    for (const affixId of summary.affixes) {
+        const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
+        if (affix) ricePct += affix.riceBonusPct;
+    }
+    if (blessing?.riceBonusPct) ricePct += blessing.riceBonusPct;
+
+    const riceMul = stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100);
+    const elapsedPart = Math.max(0, summary.elapsed) * 0.6;
+    const killPart = Math.max(0, summary.kills) * 1.4;
+    const clearPart = summary.won ? (28 + stageDef.id * 12) : 6;
+    const riceBase = Math.max(8, Math.round(elapsedPart + killPart + clearPart));
+    const riceEarned = Math.max(8, Math.round(riceBase * riceMul));
+    const riceBonus = Math.max(0, riceEarned - riceBase);
+
+    let visaFromClear = 0;
+    let visaFromAffixAndBlessing = 0;
+    let unlockedNextStage: number | null = null;
+    if (summary.won) {
+        const firstClear = !isStageCleared(next, stageDef.id);
+        if (firstClear) {
+            if (next.clearedStages.indexOf(stageDef.id) < 0) {
+                next.clearedStages.push(stageDef.id);
+                next.clearedStages.sort((a, b) => a - b);
+            }
+            visaFromClear = stageDef.firstClearVisa;
+        } else {
+            visaFromClear = stageDef.repeatClearVisa;
+        }
+        if (stageDef.id > next.highestClearedStage) {
+            next.highestClearedStage = stageDef.id;
+            const nextStageId = stageDef.id + 1;
+            unlockedNextStage = nextStageId;
+            if (next.unlockedStages.indexOf(nextStageId) < 0) {
+                next.unlockedStages.push(nextStageId);
+                next.unlockedStages.sort((a, b) => a - b);
+            }
+            if (next.selectedStage === stageDef.id) {
+                next.selectedStage = nextStageId;
+            }
+        }
+        for (const affixId of summary.affixes) {
+            const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
+            if (affix?.winBonusVisa) visaFromAffixAndBlessing += affix.winBonusVisa;
+        }
+        if (blessing?.winBonusVisa) visaFromAffixAndBlessing += blessing.winBonusVisa;
+    }
+
+    const chargeBefore = next.visaCharge;
+    let visaFromCharge = 0;
+    let chargeTriggered = false;
+    if (!summary.won && (summary.elapsed >= VISA_CHARGE_MIN_ELAPSED || summary.kills >= VISA_CHARGE_MIN_KILLS)) {
+        next.visaCharge += 1;
+        if (next.visaCharge >= VISA_CHARGE_MAX) {
+            next.visaCharge -= VISA_CHARGE_MAX;
+            visaFromCharge = 1;
+            chargeTriggered = true;
+        }
+    }
+    const chargeAfter = next.visaCharge;
+
+    // Check achievement unlocks against updated stats & current run summary.
+    const newAchievements: AchievementId[] = [];
+    let riceFromAchievements = 0;
+    let visaFromAchievements = 0;
+    const checkAch = (id: AchievementId, condition: boolean) => {
+        if (!condition || next.achievements.indexOf(id) >= 0) return;
+        const def = ACHIEVEMENT_DEFS.find(a => a.id === id);
+        if (!def) return;
+        next.achievements.push(id);
+        newAchievements.push(id);
+        riceFromAchievements += def.rewardRice;
+        visaFromAchievements += def.rewardVisa;
+    };
+
+    checkAch('first_run', next.stats.runs >= 1);
+    checkAch('first_win', summary.won);
+    checkAch('kills_50', next.stats.totalKills >= 50);
+    checkAch('kills_250', next.stats.totalKills >= 250);
+    checkAch('peak_20', summary.peakUnits >= 20);
+    checkAch('heat_win', summary.won && summary.affixes.length >= 2);
+    checkAch('clear_stage2', next.highestClearedStage >= 2);
+    checkAch('clear_stage3', next.highestClearedStage >= 5);
+
+    const totalRiceAdded = riceEarned + riceFromAchievements;
+    const visaEarned = visaFromClear + visaFromAffixAndBlessing + visaFromCharge + visaFromAchievements;
+    next.rice += totalRiceAdded;
+    next.visaCores += visaEarned;
+    next.stats.totalRiceEarned += totalRiceAdded;
+    next.stats.totalVisaEarned += visaEarned;
+
+    return {
+        nextSave: next,
+        settlement: {
+            won: summary.won,
+            stage: stageDef.id,
+            stageName: stageDef.name,
+            blessingName: blessing ? blessing.name : '无祝福',
+            riceBase,
+            riceBonus,
+            riceEarned,
+            visaFromClear,
+            visaFromAffixAndBlessing,
+            visaFromCharge,
+            visaFromAchievements,
+            visaEarned,
+            riceFromAchievements,
+            chargeBefore,
+            chargeAfter,
+            chargeTriggered,
+            newAchievements,
+            unlockedNextStage,
+        },
+    };
+}
+
+export function computeNextGoalHint(save: MetaSave): { text: string; targetPage: 'talents' | 'weapons' | 'stages' | 'archive' } {
+    // Prefer affordable weapon or rare blessing unlock with VISA cores first, then cheapest talent/weapon upgrade.
+    for (const w of ARMORY_DEFS) {
+        if (save.unlockedWeapons.indexOf(w.id) < 0 && save.visaCores >= w.unlockVisa) {
+            return { text: `可花费 ${w.unlockVisa} VISA核心解锁「${w.name}」！`, targetPage: 'weapons' };
+        }
+    }
+    for (const b of BLESSING_DEFS) {
+        if (b.unlockVisa > 0 && save.unlockedBlessings.indexOf(b.id) < 0 && save.visaCores >= b.unlockVisa) {
+            return { text: `可花费 ${b.unlockVisa} VISA核心解锁祝福「${b.name}」！`, targetPage: 'archive' };
+        }
+    }
+
+    let bestTalent: { name: string; cost: number } | null = null;
+    for (const t of TALENT_DEFS) {
+        const cost = getTalentUpgradeCost(save, t.id);
+        if (cost !== null && (!bestTalent || cost < bestTalent.cost)) {
+            bestTalent = { name: t.name, cost };
+        }
+    }
+    if (bestTalent) {
+        if (save.rice >= bestTalent.cost) {
+            return { text: `米饭充足：可升级天赋「${bestTalent.name}」(${bestTalent.cost})`, targetPage: 'talents' };
+        }
+        return {
+            text: `距离升级「${bestTalent.name}」还差 ${bestTalent.cost - save.rice} 米饭`,
+            targetPage: 'talents',
+        };
+    }
+
+    const eqCost = getWeaponUpgradeCost(save, save.selectedWeapon);
+    if (eqCost !== null) {
+        const wName = getArmoryDef(save.selectedWeapon).name;
+        return {
+            text: save.rice >= eqCost
+                ? `可强化「${wName}」(${eqCost} 米饭)`
+                : `距离强化「${wName}」还差 ${eqCost - save.rice} 米饭`,
+            targetPage: 'weapons',
+        };
+    }
+
+    const nextStage = getMaxUnlockedStage(save);
+    return { text: `前往挑战第 ${nextStage} 关，冲刺更高通关榜！`, targetPage: 'stages' };
+}
+

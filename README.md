@@ -46,17 +46,15 @@ npm test
 
 ## 结构
 
-- `assets/scripts/ZombieGateConfig.ts`：门与武器箱配置表。
-- `assets/scripts/ZombieGateLevel.ts`：关卡门行、武器箱和敌人生成曲线。
-- `assets/scripts/ZombieGateModel.ts`：与 Cocos 无关的核心规则层（支持通过 `RunModifiers` 注入局外加成与关卡种子）。
-- `assets/scripts/RogueliteMeta.ts`、`assets/scripts/MetaProgressService.ts`：轻度肉鸽局外双货币（米饭 / VISA核心）、天赋、武器库、站点词条、祝福池与持久化服务。
-- `assets/scripts/OutOfMatchUi.ts`：大厅、战前祝福、天赋、武器库、站点、成就图鉴与结算界面描述。
-- `assets/scripts/ZombieGatePresentation.ts`：地图、角色、门、敌人和 HUD 的绘制描述。
-- `assets/scripts/ZombieGateGame.ts`：Cocos 输入、资源加载和渲染适配，主场景入口。
-- `assets/scripts/LoadingUi.ts`、`MovePadUi.ts`、`CombatHudUi.ts`：加载、换道和战斗 HUD。
-- `assets/scripts/LeaderboardService.ts`：本地及微信小游戏排行榜桥接。
-- `preview/zombie-gate.html`、`tools/preview.cjs`：本地 Canvas 试玩工具。
-- `tests/zombie-gate.cjs`：规则与表现层测试。
+- `assets/scripts/ZombieGateGame.ts`：Cocos 主场景入口（保留原路径与 `.meta` UUID 绑定）。
+- `assets/scripts/core/`：与 Cocos 无关的局内核心规则层（`ZombieGateConfig.ts`、`ZombieGateLevel.ts`、`ZombieGateModel.ts`）。
+- `assets/scripts/meta/`：轻度肉鸽局外系统（`MetaTypes.ts`、`MetaDefs.ts`、`MetaSave.ts`、`MetaLogic.ts`、`MetaProgressService.ts`）。
+- `assets/scripts/ui/out/`：局外共享控制器（`OutOfMatchController.ts`）、主题组件、图标与独立页面（`pages/`）。
+- `assets/scripts/ui/combat/`：局内 2D 表现、HUD、换道垫、加载页与排行榜 UI。
+- `assets/scripts/render3d/`：3D 跑道渲染（`CombatTrack3D.ts`）、像素贴图与体素模型（`voxel/`）。
+- `assets/scripts/platform/`：Cocos `DrawCommand` 节点池渲染器（`DrawCommandRenderer.ts`）、按钮封装与微信排行榜桥接。
+- `preview/zombie-gate.html`、`tools/preview.cjs`：本地 Canvas 试玩工具（自动解析子目录依赖）。
+- `tests/`：按领域拆分的自动化测试（`combat.test.cjs`、`meta.test.cjs`、`ui.test.cjs`、`voxel.test.cjs`）。
 - `docs/design/`：玩法、空间、敌人和开发计划文档。
 
 角色精灵和加载海报位于 `assets/resources/art/`。`library/`、`temp/` 是 Cocos 编辑器生成的导入缓存。
