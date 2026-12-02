@@ -1,9 +1,10 @@
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { OUT_ICON_GRID, outOfMatchIconPixels, type OutOfMatchIconKind } from './OutOfMatchIcons';
 import {
-    ARMORY_DEFS, BLESSING_DEFS, TALENT_DEFS, computeMetaOverview, getArmoryDef, getHeroDef,
-    getStageDef, getStageTheme, getTalentUpgradeCost, getWeaponUpgradeCost,
-    isWeaponUnlocked, type MetaSave, type TalentId,
+    ARMORY_DEFS, BLESSING_DEFS, TALENT_DEFS, computeMetaOverview, getArmoryDef,
+    getHeroAwakenCost, getHeroDef, getHeroLevel, getHeroUpgradeCost, getStageDef,
+    getStageTheme, getTalentAwakenCost, getTalentUpgradeCost, getWeaponAwakenCost,
+    getWeaponLevel, getWeaponUpgradeCost, isWeaponUnlocked, type MetaSave, type TalentId,
 } from '../../meta/index';
 import {
     OUT_UI, type HeroTab, type HeroViewportRect, type OutOfMatchHit,
@@ -53,6 +54,12 @@ export const COLORS = Object.freeze({
     brightGold: '#ffe566',
     goodBright: '#9dffb0',
     badBright: '#ff9ca6',
+    awakenFill: '#5d2b8a',
+    awakenHover: '#7038a3',
+    awakenBorder: '#e2a8ff',
+    awakenHi: '#f4d9ff',
+    awakenLip: '#2e1247',
+    awakenBright: '#ebbdff',
 });
 
 export const LIP_FOR_FILL: Record<string, string> = {
@@ -64,6 +71,8 @@ export const LIP_FOR_FILL: Record<string, string> = {
     [COLORS.goodFill]: COLORS.goodLip,
     [COLORS.badFill]: COLORS.badLip,
     [COLORS.disabledFill]: COLORS.disabledLip,
+    [COLORS.awakenFill]: COLORS.awakenLip,
+    [COLORS.awakenHover]: COLORS.awakenLip,
     [COLORS.navy]: '#091622',
     '#163845': '#0b2029',
     '#381e26': '#1f0e13',
@@ -373,7 +382,9 @@ export function button(
         ? COLORS.ctaHover
         : hot && fill === COLORS.btnFill
             ? COLORS.btnHover
-            : fill;
+            : hot && fill === COLORS.awakenFill
+                ? COLORS.awakenHover
+                : fill;
     const drawY = hot ? y - 1 : y;
     const labelColor = disabled ? COLORS.dim : COLORS.ink;
 
@@ -476,9 +487,26 @@ export function hasAffordableGoal(meta: MetaSave): boolean {
     for (const t of TALENT_DEFS) {
         const cost = getTalentUpgradeCost(meta, t.id);
         if (cost !== null && meta.rice >= cost) return true;
+        if ((meta.talents[t.id] ?? 0) >= t.maxLevel) {
+            const awCost = getTalentAwakenCost(meta, t.id);
+            if (awCost !== null && meta.visaCores >= awCost) return true;
+        }
     }
-    const eqCost = getWeaponUpgradeCost(meta, meta.selectedWeapon);
-    return eqCost !== null && meta.rice >= eqCost;
+    const eqWeapon = getArmoryDef(meta.selectedWeapon);
+    const eqCost = getWeaponUpgradeCost(meta, eqWeapon.id);
+    if (eqCost !== null && meta.rice >= eqCost) return true;
+    if (getWeaponLevel(meta, eqWeapon.id) >= eqWeapon.maxLevel) {
+        const wAwCost = getWeaponAwakenCost(meta, eqWeapon.id);
+        if (wAwCost !== null && meta.visaCores >= wAwCost) return true;
+    }
+    const depHero = getHeroDef(meta.selectedHero);
+    const heroCost = getHeroUpgradeCost(meta, depHero.id);
+    if (heroCost !== null && meta.rice >= heroCost) return true;
+    if (getHeroLevel(meta, depHero.id) >= depHero.maxLevel) {
+        const hAwCost = getHeroAwakenCost(meta, depHero.id);
+        if (hAwCost !== null && meta.visaCores >= hAwCost) return true;
+    }
+    return false;
 }
 
 export function heroDeckMetrics(playH: number) {

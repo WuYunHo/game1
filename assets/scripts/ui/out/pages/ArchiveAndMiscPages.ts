@@ -327,8 +327,8 @@ export function helpPage(
 
     const cards: Array<[string, string, string, OutOfMatchIconKind, string]> = [
         ['01', '三道自动射', '左右换道选门增减人数，打碎武器箱升级枪械', 'gun1', COLORS.cyanBright],
-        ['02', '每局赚米饭', '无论胜负都能获得米饭，用来点天赋和强化武器', 'rice', COLORS.brightGold],
-        ['03', '攒VISA核心', '通关、成就、失败 3 次充能都能拿核心解锁新内容', 'visa', COLORS.cyanBright],
+        ['02', '每局赚米饭', '无论胜负都能获得米饭，用于升级天赋、武器和英雄', 'rice', COLORS.brightGold],
+        ['03', '攒VISA核心', '解锁武器/祝福，满级天赋·武器·英雄均可耗核心觉醒并重置等级', 'visa', COLORS.cyanBright],
         ['04', '祝福与词条', '开局三选一祝福 + 站点危险词条，每局体验不同', 'blessing', COLORS.goodBright],
     ];
 

@@ -123,4 +123,55 @@ test('3D voxel models build valid culled geometries under 16-bit index limit', (
     assert.ok(gateAddGeo.maxPos.y >= 1.7 && gateAddGeo.maxPos.y <= 2.1, `gate height ${gateAddGeo.maxPos.y}`);
 });
 
+test('greedy meshing, static bay/road merging, LOD models, and HUD frame signature stay within budget', () => {
+    const {
+        buildArchBayGeometry, buildWallBayGeometry, buildPlatformSegGeometry,
+        buildRoadSegGeometry, buildCoralGeometry, buildSquirrelGeometry,
+        buildSquirrelLodGeometry, buildHeroLodGeometry, buildFishGeometry,
+        mergeVoxelGeometries,
+    } = require('../assets/scripts/render3d/voxel/index.ts');
+    const { combatHudFrameSignature } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
+
+    const roadRow = buildRoadSegGeometry();
+    assert.ok(roadRow.faceCount < 700, `greedy roadSeg should stay compact, got ${roadRow.faceCount} faces`);
+
+    const squirrelFull = buildSquirrelGeometry();
+    const squirrelLod = buildSquirrelLodGeometry();
+    assert.ok(squirrelLod.faceCount < squirrelFull.faceCount * 0.3, `squirrelLod (${squirrelLod.faceCount}) should be <30% of full (${squirrelFull.faceCount})`);
+    assert.ok(Math.abs(squirrelLod.minPos.y) < 1e-6 && squirrelLod.maxPos.y >= 1.1 && squirrelLod.maxPos.y <= 1.4);
+
+    const fishFull = buildFishGeometry();
+    for (const heroId of ['fish', 'dragon', 'book', 'cat', 'axe']) {
+        const lod = buildHeroLodGeometry(heroId);
+        assert.ok(lod.faceCount < fishFull.faceCount * 0.2, `${heroId} LOD should be <20% of full hero faces`);
+        assert.ok(Math.abs(lod.minPos.y) < 1e-6 && lod.maxPos.y >= 1.05 && lod.maxPos.y <= 1.6);
+    }
+
+    const mergedBay = mergeVoxelGeometries([
+        { geo: buildWallBayGeometry(), x: 4.95, y: 0, z: 0, rotYDeg: 0 },
+        { geo: buildWallBayGeometry(), x: -4.95, y: 0, z: 4.7, rotYDeg: 180 },
+        { geo: buildArchBayGeometry(), x: 0, y: 0, z: 0, rotYDeg: 0 },
+        { geo: buildCoralGeometry(false), x: 3.82, y: 0.63, z: 2.256, rotYDeg: -30, scale: 1.08 },
+        { geo: buildCoralGeometry(true), x: -3.82, y: 0.63, z: 2.256, rotYDeg: 20, scale: 1.08 },
+    ]);
+    const mergedVerts = mergedBay.positions.length / 3;
+    assert.ok(mergedVerts < 65535, `merged tunnel bay must fit 16-bit indices, got ${mergedVerts}`);
+
+    const m = play();
+    const hud = { controlMode: 'buttons', controlPopupOpen: false, paused: false };
+    const pad = { left: false, right: false };
+    let redraws = 0;
+    let lastSig = '';
+    for (let f = 0; f < 120; f++) {
+        m.tick(1 / 60);
+        const sig = combatHudFrameSignature(m, pad, hud, 1280);
+        if (sig !== lastSig) {
+            lastSig = sig;
+            redraws++;
+        }
+    }
+    assert.ok(redraws < 55, `HUD should skip most unchanged frames over 120 ticks, redrew ${redraws}`);
+});
+
+
 

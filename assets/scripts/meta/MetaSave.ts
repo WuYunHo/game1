@@ -1,6 +1,11 @@
 import {
-    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, DEFAULT_UNLOCKED_BLESSINGS, HEAT_AFFIX_DEFS, HERO_DEFS,
-    STAGE_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX, buildStageDef,
+    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, DEFAULT_UNLOCKED_BLESSINGS, HEAT_AFFIX_DEFS,
+    HERO_AWAKEN_BASE_VISA, HERO_AWAKEN_STEP_VISA, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP,
+    HERO_LEVEL_MAX_UNITS_STEP, HERO_LEVEL_RICE_PCT_STEP, HERO_MAX_LEVEL, MAX_AWAKEN_LEVEL,
+    STAGE_DEFS, STAGES_PER_CHAPTER, TALENT_AWAKEN_BASE_VISA, TALENT_AWAKEN_STEP_VISA,
+    TALENT_DEFS, VISA_CHARGE_MAX, WEAPON_AWAKEN_BASE_VISA, WEAPON_AWAKEN_DAMAGE_STEP,
+    WEAPON_AWAKEN_INTERVAL_FACTOR, WEAPON_AWAKEN_RANGE_STEP, WEAPON_AWAKEN_STEP_VISA,
+    buildStageDef,
 } from './MetaDefs';
 import type {
     AchievementId, AffixId, ArmoryWeaponDef, BlessingDef, BlessingId, HeroDef, HeroId,
@@ -14,8 +19,30 @@ export function createDefaultMetaSave(): MetaSave {
         visaCores: 0,
         visaCharge: 0,
         selectedHero: 'fish',
+        heroLevels: {
+            fish: 1,
+            dragon: 1,
+            book: 1,
+            cat: 1,
+            axe: 1,
+        },
+        heroAwakenings: {
+            fish: 0,
+            dragon: 0,
+            book: 0,
+            cat: 0,
+            axe: 0,
+        },
         selectedWeapon: 'bushaoxin',
         talents: {
+            squad_start: 0,
+            squad_cap: 0,
+            firepower: 0,
+            fire_rate: 0,
+            fire_range: 0,
+            rice_yield: 0,
+        },
+        talentAwakenings: {
             squad_start: 0,
             squad_cap: 0,
             firepower: 0,
@@ -30,6 +57,13 @@ export function createDefaultMetaSave(): MetaSave {
             hangbao: 1,
             hongwen: 1,
             dajieguo: 1,
+        },
+        weaponAwakenings: {
+            bushaoxin: 0,
+            shaoxin: 0,
+            hangbao: 0,
+            hongwen: 0,
+            dajieguo: 0,
         },
         equippedWeapon: 'bushaoxin',
         highestClearedStage: 0,
@@ -60,10 +94,20 @@ export function cloneMetaSave(save: MetaSave): MetaSave {
         visaCores: save.visaCores,
         visaCharge: save.visaCharge,
         selectedHero: save.selectedHero,
+        heroLevels: Object.assign({ fish: 1, dragon: 1, book: 1, cat: 1, axe: 1 }, save.heroLevels),
+        heroAwakenings: Object.assign({ fish: 0, dragon: 0, book: 0, cat: 0, axe: 0 }, save.heroAwakenings),
         selectedWeapon,
         talents: { ...save.talents },
+        talentAwakenings: Object.assign(
+            { squad_start: 0, squad_cap: 0, firepower: 0, fire_rate: 0, fire_range: 0, rice_yield: 0 },
+            save.talentAwakenings,
+        ),
         unlockedWeapons: save.unlockedWeapons.slice(),
         weaponLevels: { ...save.weaponLevels },
+        weaponAwakenings: Object.assign(
+            { bushaoxin: 0, shaoxin: 0, hangbao: 0, hongwen: 0, dajieguo: 0 },
+            save.weaponAwakenings,
+        ),
         equippedWeapon: selectedWeapon,
         highestClearedStage: save.highestClearedStage,
         unlockedStages: save.unlockedStages.slice(),
@@ -101,6 +145,14 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         talents[t.id] = Math.min(t.maxLevel, nonNegInt(rawTalents[t.id], 0));
     }
 
+    const rawTalentAwakens = (obj.talentAwakenings && typeof obj.talentAwakenings === 'object')
+        ? obj.talentAwakenings as Record<string, unknown>
+        : {};
+    const talentAwakenings = { ...def.talentAwakenings };
+    for (const t of TALENT_DEFS) {
+        talentAwakenings[t.id] = Math.min(MAX_AWAKEN_LEVEL, nonNegInt(rawTalentAwakens[t.id], 0));
+    }
+
     const validWeaponIds = new Set<WeaponId>(ARMORY_DEFS.map(w => w.id));
     const mapWeaponToken = (v: unknown): WeaponId | null => {
         if (typeof v === 'string' && validWeaponIds.has(v as WeaponId)) return v as WeaponId;
@@ -130,6 +182,19 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         const rawLvObj = obj.weaponLevels as Record<string, unknown>;
         for (const w of ARMORY_DEFS) {
             weaponLevels[w.id] = Math.max(1, Math.min(w.maxLevel, nonNegInt(rawLvObj[w.id], 1)));
+        }
+    }
+
+    const weaponAwakenings: Record<WeaponId, number> = { ...def.weaponAwakenings };
+    if (Array.isArray(obj.weaponAwakenings)) {
+        for (let i = 0; i < Math.min(obj.weaponAwakenings.length, ARMORY_DEFS.length); i++) {
+            const w = ARMORY_DEFS[i];
+            weaponAwakenings[w.id] = Math.min(MAX_AWAKEN_LEVEL, nonNegInt(obj.weaponAwakenings[i], 0));
+        }
+    } else if (obj.weaponAwakenings && typeof obj.weaponAwakenings === 'object') {
+        const rawAwObj = obj.weaponAwakenings as Record<string, unknown>;
+        for (const w of ARMORY_DEFS) {
+            weaponAwakenings[w.id] = Math.min(MAX_AWAKEN_LEVEL, nonNegInt(rawAwObj[w.id], 0));
         }
     }
 
@@ -200,6 +265,22 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         ? (rawHero as HeroId)
         : 'fish';
 
+    const heroLevels: Record<HeroId, number> = { ...def.heroLevels };
+    if (obj.heroLevels && typeof obj.heroLevels === 'object') {
+        const rawHLv = obj.heroLevels as Record<string, unknown>;
+        for (const h of HERO_DEFS) {
+            heroLevels[h.id] = Math.max(1, Math.min(h.maxLevel, nonNegInt(rawHLv[h.id], 1)));
+        }
+    }
+
+    const heroAwakenings: Record<HeroId, number> = { ...def.heroAwakenings };
+    if (obj.heroAwakenings && typeof obj.heroAwakenings === 'object') {
+        const rawHAw = obj.heroAwakenings as Record<string, unknown>;
+        for (const h of HERO_DEFS) {
+            heroAwakenings[h.id] = Math.min(MAX_AWAKEN_LEVEL, nonNegInt(rawHAw[h.id], 0));
+        }
+    }
+
     const rawStats = (obj.stats && typeof obj.stats === 'object') ? obj.stats as Record<string, unknown> : {};
     return {
         version: 1,
@@ -207,10 +288,14 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         visaCores: nonNegInt(obj.visaCores, 0),
         visaCharge: Math.min(VISA_CHARGE_MAX - 1, nonNegInt(obj.visaCharge, 0)),
         selectedHero,
+        heroLevels,
+        heroAwakenings,
         selectedWeapon,
         talents,
+        talentAwakenings,
         unlockedWeapons,
         weaponLevels,
+        weaponAwakenings,
         equippedWeapon,
         highestClearedStage,
         unlockedStages,
@@ -327,8 +412,127 @@ export function getWeaponUpgradeCost(save: MetaSave, idOrTier: WeaponId | string
 export function getWeaponLevelMuls(level: number): { dmgMul: number; intMul: number } {
     const lv = Math.max(1, Math.min(5, Math.round(level)));
     return {
-        dmgMul: Math.round((1 + (lv - 1) * 0.12) * 100) / 100,
-        intMul: Math.max(0.75, Math.round((1 - (lv - 1) * 0.03) * 100) / 100),
+        dmgMul: Math.round((1 + (lv - 1) * 0.18) * 100) / 100,
+        intMul: Math.max(0.70, Math.round((1 - (lv - 1) * 0.05) * 100) / 100),
+    };
+}
+
+export function getTalentAwakenLevel(save: MetaSave, id: TalentId): number {
+    return save.talentAwakenings?.[id] ?? 0;
+}
+
+export function getTalentAwakenCost(save: MetaSave, id: TalentId): number | null {
+    const aw = getTalentAwakenLevel(save, id);
+    if (aw >= MAX_AWAKEN_LEVEL) return null;
+    return TALENT_AWAKEN_BASE_VISA + aw * TALENT_AWAKEN_STEP_VISA;
+}
+
+export function getWeaponAwakenLevel(save: MetaSave, idOrTier: WeaponId | string | number): number {
+    const def = getArmoryDef(idOrTier);
+    return save.weaponAwakenings?.[def.id] ?? 0;
+}
+
+export function getWeaponAwakenCost(save: MetaSave, idOrTier: WeaponId | string | number): number | null {
+    const def = resolveWeaponDef(idOrTier);
+    if (!def) return null;
+    const aw = getWeaponAwakenLevel(save, def.id);
+    if (aw >= MAX_AWAKEN_LEVEL) return null;
+    return WEAPON_AWAKEN_BASE_VISA + aw * WEAPON_AWAKEN_STEP_VISA;
+}
+
+export function getWeaponAwakenBonuses(awaken: number): { dmgMul: number; intMul: number; fireRangeDelta: number } {
+    const aw = Math.max(0, Math.min(MAX_AWAKEN_LEVEL, Math.floor(awaken)));
+    return {
+        dmgMul: Math.round((1 + aw * WEAPON_AWAKEN_DAMAGE_STEP) * 100) / 100,
+        intMul: Math.round(Math.pow(WEAPON_AWAKEN_INTERVAL_FACTOR, aw) * 1000) / 1000,
+        fireRangeDelta: Math.round(aw * WEAPON_AWAKEN_RANGE_STEP * 100) / 100,
+    };
+}
+
+export function getHeroLevel(save: MetaSave, id: HeroId | string | undefined): number {
+    const def = getHeroDef(id);
+    return Math.max(1, Math.min(def.maxLevel, save.heroLevels?.[def.id] ?? 1));
+}
+
+export function getHeroAwakenLevel(save: MetaSave, id: HeroId | string | undefined): number {
+    const def = getHeroDef(id);
+    return save.heroAwakenings?.[def.id] ?? 0;
+}
+
+export function getHeroUpgradeCost(save: MetaSave, id: HeroId | string): number | null {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return null;
+    const lv = getHeroLevel(save, def.id);
+    if (lv >= def.maxLevel) return null;
+    return def.upgradeRiceCosts[lv - 1] ?? null;
+}
+
+export function getHeroAwakenCost(save: MetaSave, id: HeroId | string): number | null {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return null;
+    const aw = getHeroAwakenLevel(save, def.id);
+    if (aw >= MAX_AWAKEN_LEVEL) return null;
+    return HERO_AWAKEN_BASE_VISA + aw * HERO_AWAKEN_STEP_VISA;
+}
+
+export function getHeroTotalBonuses(save: MetaSave, id: HeroId | string | undefined): {
+    level: number;
+    awaken: number;
+    initialUnitsDelta: number;
+    maxUnitsDelta: number;
+    damageMul: number;
+    intervalMul: number;
+    fireRangeDelta: number;
+    goodGateBonus: number;
+    riceBonusPct: number;
+} {
+    const def = getHeroDef(id);
+    const lv = getHeroLevel(save, def.id);
+    const aw = getHeroAwakenLevel(save, def.id);
+    const lvSteps = Math.max(0, lv - 1);
+    const ab = def.awaken;
+    return {
+        level: lv,
+        awaken: aw,
+        initialUnitsDelta: (def.initialUnitsDelta ?? 0) + aw * (ab.initialUnits ?? 0),
+        maxUnitsDelta: (def.maxUnitsDelta ?? 0) + lvSteps * HERO_LEVEL_MAX_UNITS_STEP + aw * (ab.maxUnits ?? 0),
+        damageMul: (def.damageMul ?? 1) * (1 + lvSteps * HERO_LEVEL_DAMAGE_STEP) * (1 + aw * (ab.damageBonus ?? 0)),
+        intervalMul: (def.intervalMul ?? 1) * Math.pow(ab.intervalMul ?? 1, aw),
+        fireRangeDelta: (def.fireRangeDelta ?? 0) + aw * (ab.fireRange ?? 0),
+        goodGateBonus: (def.goodGateBonus ?? 0) + aw * (ab.goodGateBonus ?? 0),
+        riceBonusPct: (def.riceBonusPct ?? 0) + lvSteps * HERO_LEVEL_RICE_PCT_STEP + aw * (ab.riceBonusPct ?? 0),
+    };
+}
+
+export function getTalentTotalBonuses(save: MetaSave): {
+    initialUnitsDelta: number;
+    maxUnitsDelta: number;
+    damageMul: number;
+    intervalMul: number;
+    fireRangeDelta: number;
+    riceBonusPct: number;
+} {
+    const lvStart = save.talents.squad_start ?? 0;
+    const lvCap = save.talents.squad_cap ?? 0;
+    const lvPow = save.talents.firepower ?? 0;
+    const lvRate = save.talents.fire_rate ?? 0;
+    const lvRange = save.talents.fire_range ?? 0;
+    const lvRice = save.talents.rice_yield ?? 0;
+
+    const awStart = getTalentAwakenLevel(save, 'squad_start');
+    const awCap = getTalentAwakenLevel(save, 'squad_cap');
+    const awPow = getTalentAwakenLevel(save, 'firepower');
+    const awRate = getTalentAwakenLevel(save, 'fire_rate');
+    const awRange = getTalentAwakenLevel(save, 'fire_range');
+    const awRice = getTalentAwakenLevel(save, 'rice_yield');
+
+    return {
+        initialUnitsDelta: lvStart + awStart,
+        maxUnitsDelta: lvCap * 8 + awCap * 10,
+        damageMul: (1 + lvPow * 0.18) * (1 + awPow * 0.25),
+        intervalMul: (1 - lvRate * 0.07) * Math.pow(0.93, awRate),
+        fireRangeDelta: lvRange * 0.45 + awRange * 0.50,
+        riceBonusPct: lvRice * 15 + awRice * 20,
     };
 }
 

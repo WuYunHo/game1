@@ -257,3 +257,204 @@ test('MetaProgressService persists to storage and recovers safely from corrupt J
     assert.equal(svc3.getState().version, 1);
 });
 
+test('talent awakening consumes escalating VISA cores, resets level to 0, grants permanent stats, and survives respec', () => {
+    const {
+        createDefaultMetaSave, upgradeMetaTalent, awakenMetaTalent, respecMetaTalents,
+        computeMetaOverview, getTalentAwakenCost, settleMetaRun, TALENT_DEFS,
+    } = require('../assets/scripts/meta/index.ts');
+    let save = createDefaultMetaSave();
+    save.rice = 5000;
+    save.visaCores = 20;
+
+    // Cannot awaken before max level
+    assert.equal(awakenMetaTalent(save, 'firepower').ok, false);
+
+    // Upgrade firepower to max (5/5)
+    const powDef = TALENT_DEFS.find(t => t.id === 'firepower');
+    for (let i = 0; i < powDef.maxLevel; i++) {
+        const up = upgradeMetaTalent(save, 'firepower');
+        assert.equal(up.ok, true);
+        save = up.save;
+    }
+    assert.equal(save.talents.firepower, powDef.maxLevel);
+    assert.equal(upgradeMetaTalent(save, 'firepower').ok, false);
+
+    // Reject awakening when VISA cores are insufficient
+    const cost0 = getTalentAwakenCost(save, 'firepower');
+    assert.equal(cost0, 2);
+    assert.equal(awakenMetaTalent({ ...save, visaCores: cost0 - 1 }, 'firepower').ok, false);
+
+    // Awaken firepower -> resets level to 0, increments awaken to 1, grants permanent +25% damage
+    const aw1 = awakenMetaTalent(save, 'firepower');
+    assert.equal(aw1.ok, true);
+    save = aw1.save;
+    assert.equal(save.visaCores, 20 - cost0);
+    assert.equal(save.talents.firepower, 0);
+    assert.equal(save.talentAwakenings.firepower, 1);
+    assert.equal(getTalentAwakenCost(save, 'firepower'), 4);
+
+    const ovAw1Lv0 = computeMetaOverview(save);
+    assert.ok(ovAw1Lv0.damageMul > computeMetaOverview(createDefaultMetaSave()).damageMul);
+
+    // Upgrade again with rice & respec: respec refunds current rice levels but keeps awakening intact
+    const riceBefore = save.rice;
+    save = upgradeMetaTalent(save, 'firepower').save;
+    save = upgradeMetaTalent(save, 'firepower').save;
+    const respec = respecMetaTalents(save);
+    assert.equal(respec.ok, true);
+    assert.equal(respec.save.rice, riceBefore);
+    assert.equal(respec.save.talents.firepower, 0);
+    assert.equal(respec.save.talentAwakenings.firepower, 1);
+
+    // rice_yield awakening boosts settlement rice even at level 0
+    const riceDef = TALENT_DEFS.find(t => t.id === 'rice_yield');
+    let rSave = createDefaultMetaSave();
+    rSave.rice = 2000;
+    rSave.visaCores = 5;
+    for (let i = 0; i < riceDef.maxLevel; i++) rSave = upgradeMetaTalent(rSave, 'rice_yield').save;
+    rSave = awakenMetaTalent(rSave, 'rice_yield').save;
+    assert.equal(rSave.talents.rice_yield, 0);
+    assert.equal(rSave.talentAwakenings.rice_yield, 1);
+    const baseSettle = settleMetaRun(createDefaultMetaSave(), {
+        won: true, stage: 1, score: 200, kills: 20, peakUnits: 10, elapsed: 64, affixes: [], blessingId: null,
+    });
+    const awSettle = settleMetaRun(rSave, {
+        won: true, stage: 1, score: 200, kills: 20, peakUnits: 10, elapsed: 64, affixes: [], blessingId: null,
+    });
+    assert.ok(awSettle.settlement.riceEarned > baseSettle.settlement.riceEarned);
+});
+
+test('weapon awakening requires max level and VISA cores, resets level to 1, and permanently scales stats', () => {
+    const {
+        createDefaultMetaSave, unlockMetaWeapon, upgradeMetaWeapon, awakenMetaWeapon,
+        computeMetaOverview, buildRunConfigFromMeta, getWeaponAwakenCost, getArmoryDef,
+    } = require('../assets/scripts/meta/index.ts');
+    let save = createDefaultMetaSave();
+    save.rice = 3000;
+    save.visaCores = 20;
+
+    // Locked or sub-max weapons cannot awaken
+    assert.equal(awakenMetaWeapon(save, 'hangbao').ok, false);
+    save = unlockMetaWeapon(save, 'hangbao').save;
+    assert.equal(awakenMetaWeapon(save, 'hangbao').ok, false);
+
+    // Upgrade hangbao to LV.5
+    const def = getArmoryDef('hangbao');
+    for (let i = 1; i < def.maxLevel; i++) {
+        save = upgradeMetaWeapon(save, 'hangbao').save;
+    }
+    assert.equal(save.weaponLevels.hangbao, 5);
+    const cost0 = getWeaponAwakenCost(save, 'hangbao');
+    assert.equal(cost0, 3);
+    assert.equal(awakenMetaWeapon({ ...save, visaCores: 1 }, 'hangbao').ok, false);
+
+    // Awaken hangbao -> resets to LV.1, awaken = 1, escalating next cost = 5
+    const baseLv1 = computeMetaOverview({ ...save, weaponLevels: { ...save.weaponLevels, hangbao: 1 } });
+    const aw = awakenMetaWeapon(save, 'hangbao');
+    assert.equal(aw.ok, true);
+    save = aw.save;
+    assert.equal(save.weaponLevels.hangbao, 1);
+    assert.equal(save.weaponAwakenings.hangbao, 1);
+    assert.equal(getWeaponAwakenCost(save, 'hangbao'), 5);
+
+    const ovAw = computeMetaOverview(save);
+    assert.ok(ovAw.damageMul > baseLv1.damageMul * 1.25);
+    assert.ok(ovAw.fireRange > baseLv1.fireRange);
+    assert.equal(ovAw.equippedWeaponAwaken, 1);
+    assert.equal(ovAw.equippedWeaponLevel, 1);
+
+    const cfg = buildRunConfigFromMeta(save, null);
+    assert.ok(cfg.runMods.fireRangeBonus > 0.2);
+
+    // Can level back up to LV.5 with rice for higher peak than pre-awakening LV.5
+    for (let i = 1; i < def.maxLevel; i++) {
+        save = upgradeMetaWeapon(save, 'hangbao').save;
+    }
+    assert.equal(save.weaponLevels.hangbao, 5);
+    assert.ok(computeMetaOverview(save).damageMul > ovAw.damageMul * 1.4);
+});
+
+test('hero leveling with rice and hero awakening with VISA cores reset level, grant signature stats, and persist', () => {
+    const {
+        createDefaultMetaSave, selectMetaHero, upgradeMetaHero, awakenMetaHero,
+        computeMetaOverview, buildRunConfigFromMeta, getHeroAwakenCost, getHeroDef,
+        computeNextGoalHint, sanitizeMetaSave,
+    } = require('../assets/scripts/meta/index.ts');
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+
+    let save = createDefaultMetaSave();
+    save.rice = 3000;
+    save.visaCores = 15;
+    save = selectMetaHero(save, 'dragon').save;
+
+    const baseOv = computeMetaOverview(save);
+    assert.equal(baseOv.selectedHeroLevel, 1);
+    assert.equal(baseOv.selectedHeroAwaken, 0);
+    assert.equal(awakenMetaHero(save, 'dragon').ok, false);
+
+    // Level dragon LV.1 -> LV.5 with rice
+    const def = getHeroDef('dragon');
+    for (let i = 1; i < def.maxLevel; i++) {
+        const up = upgradeMetaHero(save, 'dragon');
+        assert.equal(up.ok, true);
+        save = up.save;
+    }
+    assert.equal(save.heroLevels.dragon, 5);
+    assert.equal(upgradeMetaHero(save, 'dragon').ok, false);
+    const lv5Ov = computeMetaOverview(save);
+    assert.ok(lv5Ov.damageMul > baseOv.damageMul * 1.35);
+    assert.equal(lv5Ov.maxUnits, baseOv.maxUnits + 8);
+
+    // Awaken dragon -> resets to LV.1, awaken = 1, grants +1 initialUnits, +10 maxUnits, +12% dmg
+    const cost0 = getHeroAwakenCost(save, 'dragon');
+    assert.equal(cost0, 3);
+    const aw = awakenMetaHero(save, 'dragon');
+    assert.equal(aw.ok, true);
+    save = aw.save;
+    assert.equal(save.heroLevels.dragon, 1);
+    assert.equal(save.heroAwakenings.dragon, 1);
+    assert.equal(getHeroAwakenCost(save, 'dragon'), 5);
+
+    const awOv = computeMetaOverview(save);
+    assert.equal(awOv.initialUnits, baseOv.initialUnits + 1);
+    assert.equal(awOv.maxUnits, baseOv.maxUnits + 10);
+    assert.ok(awOv.damageMul > baseOv.damageMul * 1.1);
+
+    const cfg = buildRunConfigFromMeta(save, null);
+    const m = new ZombieGateModel();
+    m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+    assert.equal(m.unitCount, awOv.initialUnits);
+    assert.equal(m.maxUnits, awOv.maxUnits);
+
+    // Goal hint points to heroes page when deployed hero is maxed & VISA is ready (and weapons/blessings/talents don't preempt)
+    const hintSave = createDefaultMetaSave();
+    hintSave.unlockedWeapons = ['bushaoxin', 'shaoxin', 'hangbao', 'hongwen', 'dajieguo'];
+    hintSave.unlockedBlessings = [
+        'extra_squad_risk', 'overclock_gun', 'heavy_caliber', 'rice_greed',
+        'safe_navigator', 'visa_overdrive', 'giant_school', 'core_hunter',
+    ];
+    hintSave.heroLevels.fish = 5;
+    hintSave.visaCores = 3;
+    const hint = computeNextGoalHint(hintSave);
+    assert.equal(hint.targetPage, 'heroes');
+    assert.ok(hint.text.includes('觉醒英雄'));
+
+    // Legacy save without new fields migrates cleanly
+    const migrated = sanitizeMetaSave({ rice: 80, visaCores: 4, selectedHero: 'fish' });
+    assert.equal(migrated.heroLevels.fish, 1);
+    assert.equal(migrated.heroAwakenings.fish, 0);
+    assert.equal(migrated.talentAwakenings.firepower, 0);
+    assert.equal(migrated.weaponAwakenings.bushaoxin, 0);
+
+    // MetaProgressService persists awakening state
+    const mem = createMemoryStorageAdapter();
+    const svc = new MetaProgressService(mem);
+    svc.getState().rice = 1000;
+    svc.getState().visaCores = 10;
+    for (let i = 1; i < 5; i++) assert.equal(svc.upgradeHero('fish').ok, true);
+    assert.equal(svc.awakenHero('fish').ok, true);
+    const svcReload = new MetaProgressService(mem);
+    assert.equal(svcReload.getState().heroAwakenings.fish, 1);
+    assert.equal(svcReload.getState().heroLevels.fish, 1);
+});
+

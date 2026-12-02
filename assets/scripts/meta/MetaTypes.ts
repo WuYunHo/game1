@@ -80,10 +80,14 @@ export type MetaSave = {
     visaCores: number;
     visaCharge: number;
     selectedHero: HeroId;
+    heroLevels: Record<HeroId, number>;
+    heroAwakenings: Record<HeroId, number>;
     selectedWeapon: WeaponId;
     talents: Record<TalentId, number>;
+    talentAwakenings: Record<TalentId, number>;
     unlockedWeapons: WeaponId[];
     weaponLevels: Record<WeaponId, number>;
+    weaponAwakenings: Record<WeaponId, number>;
     /** Synchronized alias of `selectedWeapon` kept for UI & save compatibility. */
     equippedWeapon: WeaponId;
     /** Highest stage cleared (0 = none yet). Clearing N automatically unlocks N + 1. */
@@ -98,6 +102,16 @@ export type MetaSave = {
     stats: MetaStats;
 };
 
+export type HeroAwakenBonusDef = {
+    initialUnits?: number;
+    maxUnits?: number;
+    damageBonus?: number;
+    intervalMul?: number;
+    fireRange?: number;
+    goodGateBonus?: number;
+    riceBonusPct?: number;
+};
+
 export type HeroDef = {
     id: HeroId;
     name: string;
@@ -108,6 +122,10 @@ export type HeroDef = {
     passiveTitle: string;
     passiveDesc: string;
     shortTrait: string;
+    maxLevel: number;
+    upgradeRiceCosts: readonly number[];
+    awakenShortTrait: string;
+    awaken: HeroAwakenBonusDef;
     initialUnitsDelta?: number;
     maxUnitsDelta?: number;
     damageMul?: number;
@@ -121,6 +139,7 @@ export type TalentDef = {
     id: TalentId;
     name: string;
     shortDesc: string;
+    awakenShortDesc: string;
     maxLevel: number;
     costs: readonly number[];
     accent: string;
@@ -286,5 +305,8 @@ export type MetaOverview = {
     equippedWeaponId: WeaponId;
     equippedWeaponTier: number;
     equippedWeaponLevel: number;
+    equippedWeaponAwaken: number;
+    selectedHeroLevel: number;
+    selectedHeroAwaken: number;
 };
 

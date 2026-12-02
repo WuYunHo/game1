@@ -8,6 +8,24 @@ export const VISA_CHARGE_MIN_ELAPSED = 12;
 export const VISA_CHARGE_MIN_KILLS = 5;
 export const BLESSING_REROLL_RICE = 15;
 
+export const HERO_MAX_LEVEL = 5;
+export const HERO_UPGRADE_RICE_COSTS: readonly number[] = Object.freeze([45, 95, 160, 240]);
+export const HERO_LEVEL_DAMAGE_STEP = 0.10;
+export const HERO_LEVEL_MAX_UNITS_STEP = 2;
+export const HERO_LEVEL_RICE_PCT_STEP = 5;
+
+export const MAX_AWAKEN_LEVEL = 99;
+export const TALENT_AWAKEN_BASE_VISA = 2;
+export const TALENT_AWAKEN_STEP_VISA = 2;
+export const WEAPON_AWAKEN_BASE_VISA = 3;
+export const WEAPON_AWAKEN_STEP_VISA = 2;
+export const HERO_AWAKEN_BASE_VISA = 3;
+export const HERO_AWAKEN_STEP_VISA = 2;
+
+export const WEAPON_AWAKEN_DAMAGE_STEP = 0.28;
+export const WEAPON_AWAKEN_INTERVAL_FACTOR = 0.95;
+export const WEAPON_AWAKEN_RANGE_STEP = 0.30;
+
 export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
     {
         id: 'fish',
@@ -19,6 +37,10 @@ export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
         passiveTitle: '深海全能',
         passiveDesc: '增益门额外 +1 人 · 稳健滚雪球',
         shortTrait: '增益门 +1 人',
+        maxLevel: HERO_MAX_LEVEL,
+        upgradeRiceCosts: HERO_UPGRADE_RICE_COSTS,
+        awakenShortTrait: '伤+18% 上限+6 增益门+1',
+        awaken: Object.freeze({ damageBonus: 0.18, maxUnits: 6, goodGateBonus: 1 }),
         goodGateBonus: 1,
     },
     {
@@ -31,6 +53,10 @@ export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
         passiveTitle: '龙群编队',
         passiveDesc: '开局人数 +1 · 小队上限 +12',
         shortTrait: '开局+1 · 上限+12',
+        maxLevel: HERO_MAX_LEVEL,
+        upgradeRiceCosts: HERO_UPGRADE_RICE_COSTS,
+        awakenShortTrait: '开局+1 上限+10 伤+12%',
+        awaken: Object.freeze({ initialUnits: 1, maxUnits: 10, damageBonus: 0.12 }),
         initialUnitsDelta: 1,
         maxUnitsDelta: 12,
     },
@@ -44,6 +70,10 @@ export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
         passiveTitle: '长程推演',
         passiveDesc: '索敌射程 +0.9 格 · 米饭收益 +20%',
         shortTrait: '射程+0.9 · 米饭+20%',
+        maxLevel: HERO_MAX_LEVEL,
+        upgradeRiceCosts: HERO_UPGRADE_RICE_COSTS,
+        awakenShortTrait: '射程+0.5 米饭+20% 伤+14%',
+        awaken: Object.freeze({ fireRange: 0.5, riceBonusPct: 20, damageBonus: 0.14 }),
         fireRangeDelta: 0.9,
         riceBonusPct: 20,
     },
@@ -57,6 +87,10 @@ export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
         passiveTitle: '星闪超频',
         passiveDesc: '射击间隔 -14% · 索敌射程 +0.45 格',
         shortTrait: '射速+14% · 射程+0.45',
+        maxLevel: HERO_MAX_LEVEL,
+        upgradeRiceCosts: HERO_UPGRADE_RICE_COSTS,
+        awakenShortTrait: '射速+6% 射程+0.35 伤+15%',
+        awaken: Object.freeze({ intervalMul: 0.94, fireRange: 0.35, damageBonus: 0.15 }),
         intervalMul: 0.86,
         fireRangeDelta: 0.45,
     },
@@ -70,6 +104,10 @@ export const HERO_DEFS: readonly HeroDef[] = Object.freeze([
         passiveTitle: '战斧重击',
         passiveDesc: '全武器伤害 +28% · 开局人数 +1',
         shortTrait: '伤害+28% · 开局+1',
+        maxLevel: HERO_MAX_LEVEL,
+        upgradeRiceCosts: HERO_UPGRADE_RICE_COSTS,
+        awakenShortTrait: '伤+28% 开局+1 上限+4',
+        awaken: Object.freeze({ damageBonus: 0.28, initialUnits: 1, maxUnits: 4 }),
         damageMul: 1.28,
         initialUnitsDelta: 1,
     },
@@ -80,6 +118,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'squad_start',
         name: '开局增援',
         shortDesc: '初始人数 +1 / 级',
+        awakenShortDesc: '永久开局 +1 人',
         maxLevel: 4,
         costs: [35, 75, 130, 210],
         accent: '#7fd0ff',
@@ -88,6 +127,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'squad_cap',
         name: '鱼群扩编',
         shortDesc: '人数上限 +8 / 级',
+        awakenShortDesc: '永久上限 +10 人',
         maxLevel: 5,
         costs: [30, 60, 100, 155, 225],
         accent: '#9dffb0',
@@ -96,6 +136,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'firepower',
         name: '火力增幅',
         shortDesc: '全武器伤害 +18% / 级',
+        awakenShortDesc: '永久伤害 +25%',
         maxLevel: 5,
         costs: [40, 80, 135, 205, 290],
         accent: '#ff9a4d',
@@ -104,6 +145,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'fire_rate',
         name: '快速装填',
         shortDesc: '射击间隔 -7% / 级',
+        awakenShortDesc: '永久射速 +7%',
         maxLevel: 5,
         costs: [40, 80, 135, 205, 290],
         accent: '#ffe566',
@@ -112,6 +154,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'fire_range',
         name: '声呐索敌',
         shortDesc: '射程 +0.45 格 / 级',
+        awakenShortDesc: '永久射程 +0.5 格',
         maxLevel: 4,
         costs: [30, 65, 110, 170],
         accent: '#3ec6c0',
@@ -120,6 +163,7 @@ export const TALENT_DEFS: readonly TalentDef[] = Object.freeze([
         id: 'rice_yield',
         name: '米饭丰收',
         shortDesc: '结算米饭 +15% / 级',
+        awakenShortDesc: '永久米饭 +20%',
         maxLevel: 5,
         costs: [35, 70, 120, 185, 265],
         accent: '#e2b657',
@@ -233,6 +277,7 @@ export const WEAPON_META_DEFS = ARMORY_DEFS;
 
 export const STAGES_PER_CHAPTER = 5;
 
+const EARLY_ELITE_STAMPS: readonly number[] = Object.freeze([0.48, 0.86]);
 const STANDARD_ELITE_STAMPS: readonly number[] = Object.freeze([0.34, 0.62, 0.88]);
 const MILESTONE_ELITE_STAMPS: readonly number[] = Object.freeze([0.26, 0.50, 0.72, 0.90]);
 
@@ -311,8 +356,9 @@ export function buildStageDef(id: number): StageDef {
     const duration = Math.max(60, Math.min(120, rawDuration));
 
     const n = stageId - 1;
+    // Gentle Stage 1 onboarding (0.80), ramping smoothly into Stage 3+ and scaling upward infinitely.
     const baseDifficulty = Math.round(
-        (1.0 + Math.min(n, 10) * 0.12 + Math.max(0, n - 10) * 0.08 + (isMilestone ? 0.08 : 0)) * 100,
+        (0.80 + Math.min(n, 10) * 0.15 + Math.max(0, n - 10) * 0.09 + (isMilestone ? 0.08 : 0)) * 100,
     ) / 100;
     const riceMul = Math.round((1.0 + n * 0.18 + (isMilestone ? 0.15 : 0)) * 100) / 100;
     const firstClearVisa = isMilestone ? 3 : 2;
@@ -338,7 +384,9 @@ export function buildStageDef(id: number): StageDef {
         tankWeightMul: theme.tankWeightMul,
         rusherWeightMul: theme.rusherWeightMul,
         spitterWeightMul: theme.spitterWeightMul,
-        eliteStamps: isMilestone ? MILESTONE_ELITE_STAMPS : STANDARD_ELITE_STAMPS,
+        eliteStamps: isMilestone
+            ? MILESTONE_ELITE_STAMPS
+            : stageId <= 2 ? EARLY_ELITE_STAMPS : STANDARD_ELITE_STAMPS,
         desc: `${duration}s · 难度 ×${baseDifficulty.toFixed(2)} · ${theme.tag}${isMilestone ? ' · 节点守关' : ''}`,
     });
 }

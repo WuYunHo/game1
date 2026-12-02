@@ -33,7 +33,7 @@ export function buildArchBayGeometry(): VoxelGeometryData {
             for (let dx = -rad; dx <= rad; dx++) {
                 for (let dz = -rad; dz <= rad; dz++) {
                     if (Math.abs(dx) === rad && Math.abs(dz) === rad) continue; // chamfered corners
-                    g.set(cx + dx, y, cz + dz, y === 7 ? '#3d6982' : stoneTone(cx + dx, y, cz + dz, y <= 4));
+                    g.set(cx + dx, y, cz + dz, y === 7 ? '#3d6982' : stoneTone(side, Math.floor(y / 2), 1, y <= 4));
                 }
             }
         }
@@ -41,6 +41,7 @@ export function buildArchBayGeometry(): VoxelGeometryData {
         // Chamfered & fluted stone column shaft (y = 8..25)
         for (let y = 8; y <= 25; y++) {
             const isCollar = y === 12 || y === 13 || y === 21 || y === 22;
+            const drum = Math.floor(y / 4);
             for (let dx = -2; dx <= 2; dx++) {
                 for (let dz = -2; dz <= 2; dz++) {
                     if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue; // octagonal chamfer
@@ -51,7 +52,7 @@ export function buildArchBayGeometry(): VoxelGeometryData {
                         const rivet = (Math.abs(dx) === 1 && Math.abs(dz) === 2) || (Math.abs(dz) === 1 && Math.abs(dx) === 2);
                         g.set(cx + dx, y, cz + dz, rivet ? '#82b2c9' : '#182b38');
                     } else {
-                        g.set(cx + dx, y, cz + dz, stoneTone(cx + dx, y, cz + dz));
+                        g.set(cx + dx, y, cz + dz, stoneTone(side, drum, 2));
                     }
                 }
             }
@@ -99,7 +100,7 @@ export function buildArchBayGeometry(): VoxelGeometryData {
                 } else if (y === archUnder) {
                     hex = '#43738c';
                 } else {
-                    hex = stoneTone(ix, y, dz, y >= 34);
+                    hex = stoneTone(Math.floor((ix + 36) / 4), Math.floor(y / 2), 0, y >= 34);
                 }
                 g.set(ix, y, dz, hex);
             }
@@ -136,14 +137,15 @@ export function buildWallBayGeometry(): VoxelGeometryData {
 
             const course = Math.floor(y / 4);
             const stagger = course % 2 === 1 ? 3 : 0;
+            const brickIdx = Math.floor((z + stagger) / 6);
             const brickU = (z + stagger) % 6;
             const brickV = y % 4;
             const isMortar = brickU === 0 || brickV === 0;
-            const protrude = !isMortar && hashInt(course, Math.floor((z + stagger) / 6), 7) > 0.55;
+            const protrude = !isMortar && hashInt(course, brickIdx, 7) > 0.55;
 
-            g.set(1, y, z, stoneTone(z, y, 1, isMortar));
+            g.set(1, y, z, isMortar ? '#192f3d' : stoneTone(brickIdx, course, 1, false));
             if (protrude) {
-                g.set(0, y, z, stoneTone(z, y, 0, false));
+                g.set(0, y, z, stoneTone(brickIdx, course, 0, false));
             }
         }
 
@@ -166,11 +168,13 @@ export function buildWallBayGeometry(): VoxelGeometryData {
     // Curved ceiling haunch & overhead beam (x = -12..1, y = 32..36)
     for (let z = 0; z < 32; z++) {
         const isRib = z % 8 === 0;
+        const zBand = Math.floor(z / 8);
         for (let dx = 0; dx <= 16; dx++) {
             const yBase = dx < 4 ? 32 : dx < 9 ? 34 : 35;
             const yFloor = isRib ? Math.max(31, yBase - 1) : yBase;
+            const xBand = Math.floor(dx / 5);
             for (let y = yFloor; y <= 36; y++) {
-                g.set(-dx, y, z, stoneTone(-dx, y, z, !isRib));
+                g.set(-dx, y, z, isRib ? '#2f546b' : stoneTone(xBand, zBand, 3, true));
             }
         }
         // Overhead hanging conduit pipe at dx = 14

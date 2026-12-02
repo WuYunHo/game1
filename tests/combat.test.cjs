@@ -329,18 +329,37 @@ test('default bullet damage is 1 and normal fly-mouse hp is 1', () => {
     assert.equal(ENEMY_STATS.normal.hp, 1);
 });
 
-test('one volley cannot focus-melt a tank; damage spreads 1 hp at a time', () => {
+test('larger squad scales same-lane focus fire smoothly without one-shotting a full tank', () => {
     const m = play();
     m.gates = [];
     m.weaponCrates = [];
     m.unitCount = 10;
     m.weaponTier = 0;
     m.fireCooldown = 0;
-    m.enemies = [enemy({ y: 2, hp: 3, maxHp: 3, kind: 'tank' })];
+    m.enemies = [enemy({ y: 2, hp: 6, maxHp: 6, kind: 'tank' })];
     m.playerY = 0;
     m.tick(0.02);
+    // 10-unit squad concentrates up to 3x pellets on same-lane tank -> 3 dmg (survives with 3 hp, not 1-shot, not stuck at 1 dmg).
     assert.equal(m.enemies.length, 1);
-    assert.equal(m.enemies[0].hp, 2);
+    assert.equal(m.enemies[0].hp, 3);
+});
+
+test('brief post-hit grace prevents stacked contact/projectiles from insta-wiping the squad', () => {
+    const m = play();
+    m.gates = [];
+    m.weaponCrates = [];
+    m.unitCount = 5;
+    m.fireCooldown = 99;
+    m.playerCol = ZG_RULES.centerCol;
+    m.playerY = 0;
+    m.enemies = [
+        enemy({ id: 701, lane: ZG_RULES.centerCol, y: 0.05, touchCost: 2, state: 'chase' }),
+        enemy({ id: 702, lane: ZG_RULES.centerCol, y: 0.08, touchCost: 2, state: 'chase' }),
+    ];
+    m.tick(0.02);
+    // Only the first collision applies damage during the brief grace window.
+    assert.equal(m.unitCount, 3);
+    assert.equal(m.phase, 'playing');
 });
 
 test('idle enemies do not move until aggro range', () => {

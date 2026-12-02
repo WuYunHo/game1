@@ -3,14 +3,21 @@
  * Works in Cocos / WeChat Mini Game, browser Canvas preview, and Node tests without importing `cc`.
  */
 import {
+    awakenMetaHero,
+    awakenMetaTalent,
+    awakenMetaWeapon,
     buildRunConfigFromMeta,
     createDefaultMetaSave,
     equipMetaWeapon,
     getArmoryDef,
     getBlessingDef,
+    getHeroAwakenLevel,
     getHeroDef,
+    getHeroLevel,
     getStageDef,
+    getTalentAwakenLevel,
     getTalentDef,
+    getWeaponAwakenLevel,
     getWeaponLevel,
     respecMetaTalents,
     rollBlessingOffer,
@@ -24,6 +31,7 @@ import {
     unlockMetaBlessing,
     unlockMetaStage,
     unlockMetaWeapon,
+    upgradeMetaHero,
     upgradeMetaTalent,
     upgradeMetaWeapon,
     type AffixId,
@@ -172,15 +180,35 @@ export class MetaProgressService {
         return this.commit(res, `已上阵英雄：${def.name}（${def.role}）`);
     }
 
+    upgradeHero(id: HeroId): MetaServiceActionFeedback {
+        const res = upgradeMetaHero(this.state, id);
+        const def = getHeroDef(id);
+        return this.commit(res, `英雄「${def.name}」升级至 LV.${getHeroLevel(res.save, def.id)}`);
+    }
+
+    awakenHero(id: HeroId): MetaServiceActionFeedback {
+        const res = awakenMetaHero(this.state, id);
+        const def = getHeroDef(id);
+        const aw = getHeroAwakenLevel(res.save, def.id);
+        return this.commit(res, `英雄「${def.name}」觉醒至 觉${aw}！获得${def.awakenShortTrait}，等级重置为 LV.1`);
+    }
+
     upgradeTalent(id: TalentId): MetaServiceActionFeedback {
         const res = upgradeMetaTalent(this.state, id);
         const def = getTalentDef(id);
         return this.commit(res, `天赋「${def.name}」提升至 LV.${res.save.talents[id]}`);
     }
 
+    awakenTalent(id: TalentId): MetaServiceActionFeedback {
+        const res = awakenMetaTalent(this.state, id);
+        const def = getTalentDef(id);
+        const aw = getTalentAwakenLevel(res.save, def.id);
+        return this.commit(res, `天赋「${def.name}」觉醒至 觉${aw}！${def.awakenShortDesc}，等级重置为 0`);
+    }
+
     respecTalents(): MetaServiceActionFeedback {
         const res = respecMetaTalents(this.state);
-        return this.commit(res, `已洗点，返还 ${res.refunded} 米饭`);
+        return this.commit(res, `已洗点，返还 ${res.refunded} 米饭（觉醒属性保留）`);
     }
 
     unlockWeapon(idOrTier: WeaponId | string | number): MetaServiceActionFeedback {
@@ -199,6 +227,13 @@ export class MetaProgressService {
         const res = upgradeMetaWeapon(this.state, idOrTier);
         const def = getArmoryDef(idOrTier);
         return this.commit(res, `「${def.name}」强化至 LV.${getWeaponLevel(res.save, def.id)}`);
+    }
+
+    awakenWeapon(idOrTier: WeaponId | string | number): MetaServiceActionFeedback {
+        const res = awakenMetaWeapon(this.state, idOrTier);
+        const def = getArmoryDef(idOrTier);
+        const aw = getWeaponAwakenLevel(res.save, def.id);
+        return this.commit(res, `「${def.name}」觉醒至 觉${aw}！永久伤害+28%/射速+5%/射程+0.3，等级重置为 LV.1`);
     }
 
     unlockStage(stageId: number): MetaServiceActionFeedback {

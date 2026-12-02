@@ -226,6 +226,16 @@ export class OutOfMatchController {
             this.resetPreviewPose();
         } else if (id === 'deploy-hero') {
             this.showToast(this.meta.selectHero(this.previewHeroId).message);
+        } else if (id === 'hero-upgrade') {
+            this.showToast(this.meta.upgradeHero(this.previewHeroId).message);
+        } else if (id === 'hero-awaken') {
+            this.showToast(this.meta.awakenHero(this.previewHeroId).message);
+        } else if (id.indexOf('hero-upgrade-') === 0) {
+            const heroId = id.slice('hero-upgrade-'.length) as HeroId;
+            this.showToast(this.meta.upgradeHero(heroId).message);
+        } else if (id.indexOf('hero-awaken-') === 0) {
+            const heroId = id.slice('hero-awaken-'.length) as HeroId;
+            this.showToast(this.meta.awakenHero(heroId).message);
         } else if (id.indexOf('select-hero-') === 0) {
             const heroId = id.slice('select-hero-'.length) as HeroId;
             this.previewHeroId = heroId;
@@ -241,6 +251,8 @@ export class OutOfMatchController {
             this.showToast(res.message);
         } else if (id === 'weapon-upgrade') {
             this.showToast(this.meta.upgradeWeapon(this.previewWeaponId).message);
+        } else if (id === 'weapon-awaken') {
+            this.showToast(this.meta.awakenWeapon(this.previewWeaponId).message);
         } else if (id === 'back-lobby' || id === 'settings-close' || id === 'help-close' || id === 'result-home') {
             this.page = 'lobby';
             this.resetConfirmPending = false;
@@ -261,6 +273,8 @@ export class OutOfMatchController {
             return true;
         } else if (id.indexOf('upgrade-talent-') === 0) {
             this.showToast(this.meta.upgradeTalent(id.slice('upgrade-talent-'.length) as TalentId).message);
+        } else if (id.indexOf('awaken-talent-') === 0) {
+            this.showToast(this.meta.awakenTalent(id.slice('awaken-talent-'.length) as TalentId).message);
         } else if (id === 'respec-talents') {
             this.showToast(this.meta.respecTalents().message);
         } else if (id.indexOf('weapon-primary-') === 0) {
@@ -273,6 +287,9 @@ export class OutOfMatchController {
         } else if (id.indexOf('weapon-upgrade-') === 0) {
             const key = id.slice('weapon-upgrade-'.length);
             this.showToast(this.meta.upgradeWeapon(key).message);
+        } else if (id.indexOf('weapon-awaken-') === 0) {
+            const key = id.slice('weapon-awaken-'.length);
+            this.showToast(this.meta.awakenWeapon(key).message);
         } else if (id === 'stage-page-prev') {
             this.stagePage = Math.max(0, this.stagePage - 1);
         } else if (id === 'stage-page-next') {
@@ -303,6 +320,11 @@ export class OutOfMatchController {
             if (target === 'talents') {
                 this.page = 'heroes';
                 this.heroTab = 'talents';
+            } else if (target === 'heroes') {
+                this.page = 'heroes';
+                this.heroTab = 'roster';
+                this.previewHeroId = this.meta.getState().selectedHero;
+                this.resetPreviewPose();
             } else if (target === 'weapons') {
                 this.page = 'weapons';
                 this.previewWeaponId = this.meta.getState().selectedWeapon;

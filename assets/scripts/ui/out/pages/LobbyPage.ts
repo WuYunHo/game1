@@ -43,13 +43,19 @@ export function lobbyPage(
     framePlaque(cmds, 'lobby-squad-badge', 124, badgeY, 208, 62, COLORS.readoutFill, hero.accent, COLORS.readoutHi, { alpha: 0.90, raised: false });
     cmds.push({ id: 'lobby-squad-well', kind: 'rect', x: 48, y: badgeY, w: 42, h: 42, fill: COLORS.well, radius: 0 });
     cmds.push({ id: 'lobby-squad-ico', kind: 'image', x: 48, y: badgeY, w: 38, h: 38, asset: hero.asset });
-    text(cmds, 'lobby-squad-lbl', 148, badgeY - 13, `${hero.name} · ${hero.codename}`, 14, hero.accent);
+    const heroTag = overview.selectedHeroAwaken > 0
+        ? `${hero.name} 觉${overview.selectedHeroAwaken} LV.${overview.selectedHeroLevel}`
+        : `${hero.name} LV.${overview.selectedHeroLevel}`;
+    text(cmds, 'lobby-squad-lbl', 148, badgeY - 13, heroTag, 14, overview.selectedHeroAwaken > 0 ? COLORS.awakenBright : hero.accent);
     shadowText(cmds, 'lobby-squad-val', 148, badgeY + 12, `开局 ${overview.initialUnits} / ${overview.maxUnits}`, 19, COLORS.ink);
 
     framePlaque(cmds, 'lobby-arm-badge', 596, badgeY, 208, 62, COLORS.readoutFill, weapon.color, weapon.color, { alpha: 0.90, raised: false });
     cmds.push({ id: 'lobby-arm-well', kind: 'rect', x: 520, y: badgeY, w: 42, h: 42, fill: COLORS.well, radius: 0 });
     cmds.push({ id: 'lobby-arm-ico', kind: 'image', x: 520, y: badgeY, w: 38, h: 38, asset: weapon.asset });
-    text(cmds, 'lobby-arm-lbl', 620, badgeY - 13, `${weapon.name} LV.${overview.equippedWeaponLevel}`, 14, weapon.color);
+    const weaponTag = overview.equippedWeaponAwaken > 0
+        ? `${weapon.name} 觉${overview.equippedWeaponAwaken} LV.${overview.equippedWeaponLevel}`
+        : `${weapon.name} LV.${overview.equippedWeaponLevel}`;
+    text(cmds, 'lobby-arm-lbl', 620, badgeY - 13, weaponTag, 14, overview.equippedWeaponAwaken > 0 ? COLORS.awakenBright : weapon.color);
     shadowText(cmds, 'lobby-arm-val', 620, badgeY + 12, `火力 ×${overview.damageMul.toFixed(2)}`, 20, COLORS.ink);
 
     // Lightweight foldable pre-battle info bar (collapsed by default; expands upward above CTA)

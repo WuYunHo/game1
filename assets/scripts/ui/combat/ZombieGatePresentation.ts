@@ -783,19 +783,57 @@ function drawHud(
 }
 
 function combatAlertText(model: ZombieGateModel): string | null {
-    const hasElite = model.enemies.some(e => e.state !== 'dead' && e.kind === 'elite'
-        && e.y > model.playerY && e.y - model.playerY < 11);
-    if (hasElite) return '鼠王突袭！';
-    const hasWindup = model.enemies.some(e => e.state !== 'dead' && e.dashState === 'windup');
+    const playerY = model.playerY;
+    const raidRange = ZG_RULES.aggroRange + 1.5;
+    let hasWindup = false;
+    let hasRaid = false;
+    for (let i = 0; i < model.enemies.length; i++) {
+        const e = model.enemies[i];
+        if (e.state === 'dead') continue;
+        const ahead = e.y - playerY;
+        if (e.kind === 'elite' && ahead > 0 && ahead < 11) return '鼠王突袭！';
+        if (e.dashState === 'windup') hasWindup = true;
+        if (!hasRaid && e.hp > 0 && ahead > 0 && ahead < raidRange) hasRaid = true;
+    }
     if (hasWindup) return '冲锋警报！快变道';
     if (model.isClimaxWave && model.phase === 'playing') return '关底高压冲刺！';
-    if (raidIncoming(model)) return '空鼠来袭！';
+    if (hasRaid) return '空鼠来袭！';
     return null;
 }
 
-function raidIncoming(model: ZombieGateModel): boolean {
-    return model.enemies.some((e) => e.state !== 'dead' && e.hp > 0
-        && e.y > model.playerY && e.y - model.playerY < ZG_RULES.aggroRange + 1.5);
+/**
+ * Lightweight frame signature for the 2D combat HUD when hideWorld=true.
+ * Allows skipping composeZombieGate + DrawCommandRenderer on frames where HUD visuals are unchanged.
+ */
+export function combatHudFrameSignature(
+    model: ZombieGateModel,
+    movePad: MovePadViewState,
+    combatHud: CombatHudViewState,
+    playH = H,
+): string {
+    const railPx = Math.round(Math.min(1, model.elapsed / Math.max(1, model.duration)) * 360);
+    const barW = SKILL_BAR.cardW - 24;
+    const fRatio = model.focusTimer > 0
+        ? model.focusTimer / BATTLE_CONFIG.skills.focus.duration
+        : model.focusCooldown > 0 ? 1 - model.focusCooldown / BATTLE_CONFIG.skills.focus.cooldown : 1;
+    const sRatio = model.shieldTimer > 0
+        ? model.shieldTimer / BATTLE_CONFIG.skills.shield.duration
+        : model.shieldCooldown > 0 ? 1 - model.shieldCooldown / BATTLE_CONFIG.skills.shield.cooldown : 1;
+    const wMax = Math.max(1, BATTLE_CONFIG.skills.wave.maxCharge);
+    const fState = model.focusTimer > 0 ? `a${model.focusTimer.toFixed(1)}` : model.focusCooldown > 0 ? `c${Math.ceil(model.focusCooldown)}` : 'r';
+    const sState = model.shieldTimer > 0 ? `a${model.shieldTimer.toFixed(1)}` : model.shieldCooldown > 0 ? `c${Math.ceil(model.shieldCooldown)}` : 'r';
+    const feverKey = model.feverActive ? `f${model.feverTimer.toFixed(1)}` : model.combo >= 3 ? `c${model.combo}` : '';
+    const alert = combatAlertText(model) ?? '';
+    return [
+        playH, model.phase, model.stage, model.unitCount, model.weaponTier,
+        model.score, model.kills, model.speedMultiplier.toFixed(1),
+        railPx, feverKey, alert,
+        fState, Math.round(Math.max(0, Math.min(1, fRatio)) * barW),
+        sState, Math.round(Math.max(0, Math.min(1, sRatio)) * barW),
+        Math.floor(model.waveCharge), model.waveFxTimer > 0 ? 1 : 0, Math.round(Math.min(1, model.waveCharge / wMax) * barW),
+        movePad.left ? 1 : 0, movePad.right ? 1 : 0,
+        combatHud.controlMode, combatHud.paused ? 1 : 0, combatHud.controlPopupOpen ? 1 : 0,
+    ].join('|');
 }
 
 /** 起点 — 1 — 2 — 3 — 终点, filled by elapsed time. */
@@ -807,9 +845,10 @@ function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel) {
     const progress = Math.min(1, model.elapsed / Math.max(1, model.duration));
     cmds.push({ id: 'hudRailBg', kind: 'rect', x: (x0 + x1) / 2, y, w: x1 - x0, h: 8, fill: '#1a3044', radius: 0 });
     if (progress > 0) {
+        const fillW = Math.max(6, Math.round((x1 - x0) * progress));
         cmds.push({
             id: 'hudRailFill', kind: 'rect',
-            x: x0 + (x1 - x0) * progress * 0.5, y, w: Math.max(6, (x1 - x0) * progress), h: 8,
+            x: Math.round(x0 + fillW * 0.5), y, w: fillW, h: 8,
             fill: '#e2b657', radius: 0,
         });
     }
@@ -936,15 +975,18 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
             x: hit.cx, y: hit.cy + 44, w: barW, h: 8, fill: '#141414', radius: 0,
         });
         if (ratio > 0) {
+            const fillW = Math.max(4, Math.round(barW * ratio));
             cmds.push({
                 id: `hudSkillBarFill${i}`, kind: 'rect',
-                x: hit.cx - barW * 0.5 + (barW * ratio) * 0.5, y: hit.cy + 44,
-                w: Math.max(4, barW * ratio), h: 6,
+                x: Math.round(hit.cx - barW * 0.5 + fillW * 0.5), y: hit.cy + 44,
+                w: fillW, h: 6,
                 fill: card.active ? '#ffffff' : card.edge, radius: 0,
             });
         }
     }
 }
+
+const HUD_ICON_BATCH_CACHE = new Map<string, DrawCommand[]>();
 
 /** Soul Knight utility glyph — chunky cells with black outline shell. */
 function pushCombatHudIcon(
@@ -956,25 +998,30 @@ function pushCombatHudIcon(
     lit = false,
     cell = COMBAT_HUD_ICON_CELL,
 ) {
-    const grid = COMBAT_HUD_ICON_GRID;
-    const ox = cx - (grid * cell) * 0.5 + cell * 0.5;
-    const oy = cy - (grid * cell) * 0.5 + cell * 0.5;
-    const body = lit ? '#7fd0e0' : '#fff6e8';
-    const shell = '#141414';
-    const pixels = combatHudIconPixels(kind);
-    const graphicsCommands: DrawCommand[] = [];
-    for (let i = 0; i < pixels.length; i++) {
-        const p = pixels[i];
-        graphicsCommands.push({
-            id: `${id}-${i}`,
-            kind: 'rect',
-            x: ox + p.col * cell,
-            y: oy + p.row * cell,
-            w: cell,
-            h: cell,
-            fill: p.body ? body : shell,
-            radius: 0,
-        });
+    const cacheKey = `${id}|${kind}|${lit ? 1 : 0}|${cx}|${cy}|${cell}`;
+    let graphicsCommands = HUD_ICON_BATCH_CACHE.get(cacheKey);
+    if (!graphicsCommands) {
+        const grid = COMBAT_HUD_ICON_GRID;
+        const ox = cx - (grid * cell) * 0.5 + cell * 0.5;
+        const oy = cy - (grid * cell) * 0.5 + cell * 0.5;
+        const body = lit ? '#7fd0e0' : '#fff6e8';
+        const shell = '#141414';
+        const pixels = combatHudIconPixels(kind);
+        graphicsCommands = [];
+        for (let i = 0; i < pixels.length; i++) {
+            const p = pixels[i];
+            graphicsCommands.push({
+                id: `${id}-${i}`,
+                kind: 'rect',
+                x: ox + p.col * cell,
+                y: oy + p.row * cell,
+                w: cell,
+                h: cell,
+                fill: p.body ? body : shell,
+                radius: 0,
+            });
+        }
+        HUD_ICON_BATCH_CACHE.set(cacheKey, graphicsCommands);
     }
     // Stable id — glyph/lit encoded in first/last fills + length for signature.
     cmds.push({

@@ -2,11 +2,12 @@ import type { DrawCommand } from '../../combat/ZombieGatePresentation';
 import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
     HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
-    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
+    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroAwakenCost,
+    getHeroAwakenLevel, getHeroDef, getHeroLevel, getHeroUpgradeCost,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
-    getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost,
-    isStageCleared, isStageUnlocked, isWeaponUnlocked,
-    type HeroId, type MetaSave,
+    getTalentAwakenCost, getTalentAwakenLevel, getTalentUpgradeCost, getWeaponLevel,
+    getWeaponLevelMuls, getWeaponUpgradeCost, isStageCleared, isStageUnlocked,
+    isWeaponUnlocked, type HeroId, type MetaSave,
 } from '../../../meta/index';
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
@@ -26,11 +27,14 @@ export function heroSubTabs(
 ) {
     const deployed = getHeroDef(meta.selectedHero);
     const preview = getHeroDef(previewHeroId ?? meta.selectedHero);
+    const previewLv = getHeroLevel(meta, preview.id);
+    const previewAw = getHeroAwakenLevel(meta, preview.id);
+    const lvTag = previewAw > 0 ? `觉${previewAw} LV.${previewLv}/${preview.maxLevel}` : `LV.${previewLv}/${preview.maxLevel}`;
     const subtitle = activeTab === 'roster'
         ? (preview.id === deployed.id
-            ? `当前上阵：${deployed.name} · ${deployed.codename}（${deployed.role}）`
-            : `预览中：${preview.name} · 当前上阵：${deployed.name}`)
-        : `当前上阵：${deployed.name} · 消耗米饭永久强化，随时免费洗点`;
+            ? `当前上阵：${deployed.name} · ${deployed.codename}（${lvTag}）`
+            : `预览中：${preview.name}（${lvTag}） · 米饭升级 / 满级核心觉醒`)
+        : `当前上阵：${deployed.name} · 米饭升级天赋，满级耗VISA核心觉醒并重置等级`;
     stationHeader(cmds, '英雄主界面', subtitle, 138, 60);
 
     const tabY = 198;
@@ -77,10 +81,14 @@ export function heroRosterPage(
 ) {
     const previewHero = getHeroDef(state.previewHeroId ?? meta.selectedHero);
     const isDeployed = previewHero.id === meta.selectedHero;
+    const heroLv = getHeroLevel(meta, previewHero.id);
+    const heroAw = getHeroAwakenLevel(meta, previewHero.id);
+    const heroUpCost = getHeroUpgradeCost(meta, previewHero.id);
+    const heroAwCost = getHeroAwakenCost(meta, previewHero.id);
+    const heroMaxed = heroUpCost === null;
     const live3d = state.hasLive3dBackdrop === true;
     heroSubTabs(cmds, hits, hover, meta, 'roster', previewHero.id);
 
-    const weapon = getArmoryDef(meta.equippedWeapon);
     const overview = computeMetaOverview(meta, previewHero.id);
     const m = heroDeckMetrics(h);
     const vp = heroShowcaseViewport(h);
@@ -88,6 +96,7 @@ export function heroRosterPage(
 
     // Lobby-style floating corner badges in the open upper 3D showcase stage (non-clickable)
     const badgeY = vp.y0 + 30;
+    const heroLvTag = heroAw > 0 ? `觉${heroAw} LV.${heroLv}/${previewHero.maxLevel}` : `LV.${heroLv}/${previewHero.maxLevel}`;
     framePlaque(
         cmds,
         'hero-role-pill',
@@ -96,12 +105,12 @@ export function heroRosterPage(
         184,
         44,
         COLORS.readoutFill,
-        previewHero.accent,
-        previewHero.accent,
+        heroAw > 0 ? COLORS.awakenBorder : previewHero.accent,
+        heroAw > 0 ? COLORS.awakenHi : previewHero.accent,
         { alpha: 0.90, raised: false },
     );
     shadowText(cmds, 'hero-name', 128, badgeY - 9, `${previewHero.name} · ${previewHero.codename}`, 16, COLORS.ink);
-    text(cmds, 'hero-role-txt', 128, badgeY + 12, previewHero.role, 13, previewHero.accent);
+    text(cmds, 'hero-role-txt', 128, badgeY + 12, `${previewHero.role} · ${heroLvTag}`, 13, heroAw > 0 ? COLORS.awakenBright : previewHero.accent);
 
     framePlaque(
         cmds,
@@ -132,13 +141,13 @@ export function heroRosterPage(
         });
     }
 
-    // Lower Command Deck (Lobby-style): Telemetry Strip + Passive & Deploy CTA + Left-Aligned Hero List
+    // Lower Command Deck (Lobby-style): Telemetry Strip + Passive & Dual Actions + Left-Aligned Hero List
     framePlaque(cmds, 'hero-stat-strip', 360, m.stripY, 648, m.stripH, COLORS.readoutFill, COLORS.readoutBorder, COLORS.cyan, { alpha: 0.94, raised: false });
     const stats: Array<[string, string]> = [
         [`开局 ${overview.initialUnits}/${overview.maxUnits}`, COLORS.cyanBright],
         [`火力 ×${overview.damageMul.toFixed(2)}`, COLORS.brightGold],
         [`射程 ${overview.fireRange.toFixed(1)}格`, COLORS.goodBright],
-        [`武装 ${weapon.name} LV.${overview.equippedWeaponLevel}`, weapon.color],
+        [`英雄 ${heroLvTag}`, heroAw > 0 ? COLORS.awakenBright : previewHero.accent],
     ];
     for (let i = 0; i < stats.length; i++) {
         const [label, col] = stats[i];
@@ -146,41 +155,108 @@ export function heroRosterPage(
         text(cmds, `hero-stat-${i}`, sx, m.stripY, label, 14, col);
     }
 
-    // Passive Readout (left) + Explicit Deploy ("上阵") Button (right)
+    // Left: Recessed Passive & Awakening Preview Plaque (x = 172, w = 272 -> [36, 308])
     framePlaque(
         cmds,
         'hero-pass-box',
-        228,
+        172,
         m.actionY,
-        384,
+        272,
         m.actionH,
         COLORS.readoutFill,
-        COLORS.gold,
-        COLORS.brightGold,
-        { raised: false, rivets: true, rivetColor: previewHero.accent },
+        heroMaxed ? COLORS.awakenBorder : COLORS.gold,
+        heroMaxed ? COLORS.awakenHi : COLORS.brightGold,
+        { raised: false, rivets: true, rivetColor: heroMaxed ? COLORS.awakenBorder : previewHero.accent },
     );
-    shadowText(cmds, 'hero-pass-title', 228, m.actionY - Math.round(m.actionH * 0.22), `专属特性 · ${previewHero.passiveTitle}`, 16, COLORS.brightGold);
-    text(cmds, 'hero-pass-desc', 228, m.actionY + Math.round(m.actionH * 0.22), previewHero.passiveDesc, 14, COLORS.cream);
+    shadowText(
+        cmds,
+        'hero-pass-title',
+        172,
+        m.actionY - Math.round(m.actionH * 0.22),
+        heroAw > 0 ? `特性 · ${previewHero.passiveTitle} (觉${heroAw})` : `特性 · ${previewHero.passiveTitle}`,
+        15,
+        heroMaxed ? COLORS.awakenBright : COLORS.brightGold,
+    );
+    text(
+        cmds,
+        'hero-pass-desc',
+        172,
+        m.actionY + Math.round(m.actionH * 0.22),
+        heroMaxed ? `觉醒: ${previewHero.awakenShortTrait}` : previewHero.shortTrait,
+        13,
+        heroMaxed ? COLORS.awakenHi : COLORS.cream,
+    );
 
+    // Middle-Right: Explicit Deploy ("上阵") Button (x = 412, w = 176 -> hit [322, 502])
     button(
         cmds,
         hits,
         hover,
         'deploy-hero',
-        556,
+        412,
         m.actionY,
-        isDeployed ? '已上阵 ✓' : `设为上阵 · ${previewHero.name}`,
-        252,
+        isDeployed ? '已上阵 ✓' : '设为上阵',
+        176,
         m.actionH,
         isDeployed ? COLORS.goodFill : COLORS.ctaFill,
         isDeployed ? COLORS.goodBorder : COLORS.ctaBorder,
-        Math.round(lerp(18, 21, t)),
+        Math.round(lerp(16, 18, t)),
         {
             hi: isDeployed ? COLORS.goodHi : COLORS.ctaHi,
             lip: isDeployed ? COLORS.goodLip : COLORS.ctaLip,
             lipHeight: 5,
-            icon: isDeployed ? 'check' : 'play',
-            iconColor: isDeployed ? COLORS.goodHi : COLORS.ctaHi,
+            pad: 2,
+            rivets: false,
+        },
+    );
+
+    // Far-Right: Hero Rice Upgrade / VISA Awaken Button (x = 598, w = 172 -> hit [510, 686])
+    const canHeroUp = !heroMaxed && heroUpCost !== null && meta.rice >= heroUpCost;
+    const canHeroAw = heroMaxed && heroAwCost !== null && meta.visaCores >= heroAwCost;
+    const heroActHitId = heroMaxed ? 'hero-awaken' : 'hero-upgrade';
+    const heroActLabel = !heroMaxed
+        ? `升级 ${heroUpCost}米`
+        : heroAwCost === null
+            ? '已满觉 ✓'
+            : `觉醒 ${heroAwCost}核心`;
+    const heroActFill = !heroMaxed
+        ? (canHeroUp ? COLORS.ctaFill : COLORS.badFill)
+        : heroAwCost === null
+            ? COLORS.goodFill
+            : canHeroAw
+                ? COLORS.awakenFill
+                : COLORS.badFill;
+    const heroActBorder = !heroMaxed
+        ? (canHeroUp ? COLORS.ctaBorder : COLORS.badBorder)
+        : heroAwCost === null
+            ? COLORS.goodBorder
+            : canHeroAw
+                ? COLORS.awakenBorder
+                : COLORS.badBorder;
+    const heroActLip = !heroMaxed
+        ? (canHeroUp ? COLORS.ctaLip : COLORS.badLip)
+        : heroAwCost === null
+            ? COLORS.goodLip
+            : canHeroAw
+                ? COLORS.awakenLip
+                : COLORS.badLip;
+    button(
+        cmds,
+        hits,
+        hover,
+        heroActHitId,
+        598,
+        m.actionY,
+        heroActLabel,
+        172,
+        m.actionH,
+        heroActFill,
+        heroActBorder,
+        Math.round(lerp(16, 18, t)),
+        {
+            hi: heroMaxed && canHeroAw ? COLORS.awakenHi : undefined,
+            lip: heroActLip,
+            lipHeight: 5,
             pad: 2,
             rivets: false,
         },
@@ -197,6 +273,9 @@ export function heroRosterPage(
         const y = row === 0 ? m.row0Y : m.row1Y;
         const deployed = meta.selectedHero === item.id;
         const previewing = previewHero.id === item.id;
+        const itemLv = getHeroLevel(meta, item.id);
+        const itemAw = getHeroAwakenLevel(meta, item.id);
+        const itemMaxed = itemLv >= item.maxLevel;
         const hot = isHot(hover, x, y, cardW, cardH);
 
         const fill = previewing ? COLORS.activeFill : deployed ? '#173b36' : hot ? COLORS.btnHover : COLORS.btnFill;
@@ -235,15 +314,22 @@ export function heroRosterPage(
 
         const txtX = x + Math.round(lerp(32, 36, t));
         shadowText(cmds, `hero-cname-${item.id}`, txtX, bodyCenterY - Math.round(lerp(13, 18, t)), item.name, Math.round(lerp(18, 21, t)), previewing ? COLORS.brightGold : COLORS.ink);
-        text(cmds, `hero-crole-${item.id}`, txtX, bodyCenterY + Math.round(lerp(12, 10, t)), item.role, 13, previewing ? COLORS.ctaHi : COLORS.muted);
+        const cardRoleLabel = itemAw > 0 ? `觉${itemAw} LV.${itemLv}` : `${item.role} LV.${itemLv}`;
+        text(cmds, `hero-crole-${item.id}`, txtX, bodyCenterY + Math.round(lerp(12, 10, t)), cardRoleLabel, 13, previewing ? COLORS.ctaHi : itemAw > 0 ? COLORS.awakenBright : COLORS.muted);
         if (cardH >= 132) {
             text(cmds, `hero-ccode-${item.id}`, txtX, bodyCenterY + 30, item.codename, 12, COLORS.dim);
         }
 
-        const pillFill = deployed ? '#143828' : previewing ? '#6e4910' : COLORS.well;
-        const pillBorder = deployed ? COLORS.goodBorder : previewing ? COLORS.brightGold : item.accent;
-        const pillText = deployed ? '已上阵 ✓' : previewing ? '预览中' : item.shortTrait;
-        const pillCol = deployed ? COLORS.goodBright : previewing ? COLORS.brightGold : item.accent;
+        const pillFill = deployed ? '#143828' : previewing ? '#6e4910' : itemMaxed ? '#36194f' : COLORS.well;
+        const pillBorder = deployed ? COLORS.goodBorder : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBorder : item.accent;
+        const pillText = deployed
+            ? (itemMaxed ? '已上阵 · 可觉醒' : '已上阵 ✓')
+            : previewing
+                ? '预览中'
+                : itemMaxed
+                    ? '满级可觉醒'
+                    : item.shortTrait;
+        const pillCol = deployed ? COLORS.goodBright : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBright : item.accent;
         framePlaque(
             cmds,
             `hero-cpill-${item.id}`,
@@ -308,14 +394,31 @@ export function talentsPage(
         const x = col === 0 ? 194 : 526;
         const y = row0Y + row * step;
         const lv = meta.talents[def.id] ?? 0;
+        const aw = getTalentAwakenLevel(meta, def.id);
         const cost = getTalentUpgradeCost(meta, def.id);
+        const awCost = getTalentAwakenCost(meta, def.id);
         const maxed = cost === null;
         const affordable = cost !== null && meta.rice >= cost;
+        const canAwaken = maxed && awCost !== null && meta.visaCores >= awCost;
         const hot = isHot(hover, x, y, 312, cardH);
 
-        const fill = maxed ? COLORS.goodFill : affordable ? COLORS.btnFill : COLORS.disabledFill;
-        const border = hot ? COLORS.brightGold : maxed ? COLORS.goodBorder : affordable ? COLORS.ctaBorder : COLORS.disabledBorder;
-        const lip = maxed ? COLORS.goodLip : affordable ? COLORS.btnLip : COLORS.disabledLip;
+        const fill = maxed
+            ? (awCost === null ? COLORS.goodFill : canAwaken ? COLORS.awakenFill : COLORS.disabledFill)
+            : affordable
+                ? COLORS.btnFill
+                : COLORS.disabledFill;
+        const border = hot
+            ? COLORS.brightGold
+            : maxed
+                ? (awCost === null ? COLORS.goodBorder : canAwaken ? COLORS.awakenBorder : COLORS.disabledBorder)
+                : affordable
+                    ? COLORS.ctaBorder
+                    : COLORS.disabledBorder;
+        const lip = maxed
+            ? (awCost === null ? COLORS.goodLip : canAwaken ? COLORS.awakenLip : COLORS.disabledLip)
+            : affordable
+                ? COLORS.btnLip
+                : COLORS.disabledLip;
 
         framePlaque(
             cmds,
@@ -326,18 +429,24 @@ export function talentsPage(
             cardH,
             fill,
             border,
-            hot ? COLORS.ctaHi : def.accent,
+            hot ? COLORS.ctaHi : maxed && canAwaken ? COLORS.awakenHi : def.accent,
             { raised: true, lip, lipHeight: 5, rivets: true, rivetColor: border },
         );
 
         const topY = y - Math.round(cardH * 0.28);
         cmds.push({ id: `tal-well-${def.id}`, kind: 'rect', x: x - 114, y: topY, w: 44, h: 44, fill: COLORS.well, radius: 0 });
-        pushIcon(cmds, `tal-ico-${def.id}`, TALENT_ICON_MAP[def.id], x - 114, topY, def.accent, 2.5);
-        shadowText(cmds, `tal-name-${def.id}`, x - 18, topY, def.name, 21, COLORS.ink);
-        text(cmds, `tal-lv-${def.id}`, x + 108, topY, `${lv}/${def.maxLevel}`, 16, def.accent);
+        pushIcon(cmds, `tal-ico-${def.id}`, TALENT_ICON_MAP[def.id], x - 114, topY, maxed && canAwaken ? COLORS.awakenBright : def.accent, 2.5);
+        shadowText(cmds, `tal-name-${def.id}`, x - 24, topY, def.name, 20, COLORS.ink);
+        const lvLabel = aw > 0 ? `觉${aw} ${lv}/${def.maxLevel}` : `${lv}/${def.maxLevel}`;
+        text(cmds, `tal-lv-${def.id}`, x + 100, topY, lvLabel, 15, aw > 0 ? COLORS.awakenBright : def.accent);
 
-        segmentedBar(cmds, `tal-bar-${def.id}`, x, y - 2, 276, 16, lv, def.maxLevel, def.accent);
-        text(cmds, `tal-desc-${def.id}`, x, y + Math.round(cardH * 0.16), def.shortDesc, 15, COLORS.muted);
+        segmentedBar(cmds, `tal-bar-${def.id}`, x, y - 2, 276, 16, lv, def.maxLevel, maxed ? COLORS.awakenBright : def.accent);
+        const descText = maxed
+            ? `觉醒: ${def.awakenShortDesc} · 重置0级`
+            : aw > 0
+                ? `${def.shortDesc} · 已觉${aw}`
+                : def.shortDesc;
+        text(cmds, `tal-desc-${def.id}`, x, y + Math.round(cardH * 0.16), descText, 14, maxed ? COLORS.awakenHi : COLORS.muted);
 
         const pillY = y + Math.round(cardH * 0.34);
         framePlaque(
@@ -347,8 +456,16 @@ export function talentsPage(
             pillY,
             274,
             32,
-            maxed ? '#103624' : affordable ? '#6e4910' : COLORS.well,
-            maxed ? COLORS.goodBorder : affordable ? COLORS.ctaBorder : COLORS.disabledBorder,
+            maxed
+                ? (awCost === null ? '#103624' : canAwaken ? '#3a1659' : COLORS.well)
+                : affordable
+                    ? '#6e4910'
+                    : COLORS.well,
+            maxed
+                ? (awCost === null ? COLORS.goodBorder : canAwaken ? COLORS.awakenBorder : COLORS.disabledBorder)
+                : affordable
+                    ? COLORS.ctaBorder
+                    : COLORS.disabledBorder,
             COLORS.ink,
             { raised: false },
         );
@@ -357,12 +474,18 @@ export function talentsPage(
             `tal-cost-${def.id}`,
             x,
             pillY,
-            maxed ? '已满级 ✓' : `升级 · ${cost} 米饭`,
+            maxed
+                ? (awCost === null ? '已满觉 ✓' : `觉醒 · ${awCost} VISA核心`)
+                : `升级 · ${cost} 米饭`,
             16,
-            maxed ? COLORS.goodBright : affordable ? COLORS.brightGold : COLORS.badBright,
+            maxed
+                ? (awCost === null ? COLORS.goodBright : canAwaken ? COLORS.awakenBright : COLORS.badBright)
+                : affordable
+                    ? COLORS.brightGold
+                    : COLORS.badBright,
         );
         hits.push({
-            id: `upgrade-talent-${def.id}`,
+            id: maxed ? `awaken-talent-${def.id}` : `upgrade-talent-${def.id}`,
             x0: x - 159,
             x1: x + 159,
             y0: y - cardH * 0.5 - 3,
@@ -377,12 +500,12 @@ export function talentsPage(
         'respec-talents',
         360,
         respecY,
-        '免费洗点（全额退还米饭）',
+        '免费洗点（返还米饭 · 保留觉醒）',
         460,
         52,
         COLORS.btnFill,
         COLORS.cyanBright,
-        20,
+        19,
         { icon: 'dice', iconColor: COLORS.cyanBright },
     );
 }

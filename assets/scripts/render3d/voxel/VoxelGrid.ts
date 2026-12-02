@@ -183,42 +183,65 @@ export class VoxelGrid {
         let maxZ = Number.NEGATIVE_INFINITY;
         let faceCount = 0;
 
-        for (const [key, cell] of this.cells) {
-            const [ix, iy, iz] = this.coords.get(key)!;
-            const cx = (ix - originX) * vx;
-            const cy = (iy - originY) * vy;
-            const cz = (iz - originZ) * vz;
+        type SliceCell = {
+            r: number;
+            g: number;
+            b: number;
+            shade: number;
+            ao0: number;
+            ao1: number;
+            ao2: number;
+            ao3: number;
+            mode: 0 | 1 | 2 | 3; // 3 = 2D uniform, 2 = 1D along u, 1 = 1D along v, 0 = corner AO
+            sig: string;
+        };
 
-            for (const f of FACES) {
+        type SliceBucket = {
+            minU: number;
+            maxU: number;
+            minV: number;
+            maxV: number;
+            entries: Array<{ u: number; v: number; cell: SliceCell }>;
+        };
+
+        for (let fi = 0; fi < FACES.length; fi++) {
+            const f = FACES[fi];
+            const nSign = f.nx + f.ny + f.nz;
+            const faceShade = symmetricZShade && f.nz > 0 ? 0.90 : f.shade;
+            const uIdx = f.uAxis[0] !== 0 ? 0 : f.uAxis[1] !== 0 ? 1 : 2;
+            const vIdx = f.vAxis[0] !== 0 ? 0 : f.vAxis[1] !== 0 ? 1 : 2;
+
+            // Identify corner indices by (su, sv) signs to detect 1D/2D AO invariance losslessly
+            let idxNN = 0, idxPN = 0, idxPP = 0, idxNP = 0;
+            for (let c = 0; c < 4; c++) {
+                const [su, sv] = f.uvSigns[c];
+                if (su < 0 && sv < 0) idxNN = c;
+                else if (su > 0 && sv < 0) idxPN = c;
+                else if (su > 0 && sv > 0) idxPP = c;
+                else idxNP = c;
+            }
+
+            const slices = new Map<number, SliceBucket>();
+
+            for (const [key, cell] of this.cells) {
+                const coord = this.coords.get(key)!;
+                const ix = coord[0];
+                const iy = coord[1];
+                const iz = coord[2];
                 if (this.has(ix + f.nx, iy + f.ny, iz + f.nz)) continue;
 
-                const baseVert = positions.length / 3;
-                const aoVals: number[] = [3, 3, 3, 3];
-                const faceShade = symmetricZShade && f.nz > 0 ? 0.90 : f.shade;
+                const d = f.nx !== 0 ? ix : f.ny !== 0 ? iy : iz;
+                const u = coord[uIdx];
+                const v = coord[vIdx];
                 const shade = cell.emissive ? 1.0 : faceShade;
 
-                for (let c = 0; c < 4; c++) {
-                    const corner = f.corners[c];
-                    const px = cx + corner[0] * vx;
-                    const py = cy + corner[1] * vy;
-                    const pz = cz + corner[2] * vz;
-                    positions.push(px, py, pz);
-                    normals.push(f.nx, f.ny, f.nz);
-                    uvs.push(c === 1 || c === 2 ? 1 : 0, c >= 2 ? 1 : 0);
-
-                    if (px < minX) minX = px;
-                    if (py < minY) minY = py;
-                    if (pz < minZ) minZ = pz;
-                    if (px > maxX) maxX = px;
-                    if (py > maxY) maxY = py;
-                    if (pz > maxZ) maxZ = pz;
-
-                    let ao = 1.0;
-                    if (!cell.emissive) {
+                let ao0 = 3, ao1 = 3, ao2 = 3, ao3 = 3;
+                if (!cell.emissive) {
+                    const bx = ix + f.nx;
+                    const by = iy + f.ny;
+                    const bz = iz + f.nz;
+                    for (let c = 0; c < 4; c++) {
                         const [su, sv] = f.uvSigns[c];
-                        const bx = ix + f.nx;
-                        const by = iy + f.ny;
-                        const bz = iz + f.nz;
                         const s1 = this.has(bx + f.uAxis[0] * su, by + f.uAxis[1] * su, bz + f.uAxis[2] * su) ? 1 : 0;
                         const s2 = this.has(bx + f.vAxis[0] * sv, by + f.vAxis[1] * sv, bz + f.vAxis[2] * sv) ? 1 : 0;
                         const cn = this.has(
@@ -227,26 +250,144 @@ export class VoxelGrid {
                             bz + f.uAxis[2] * su + f.vAxis[2] * sv,
                         ) ? 1 : 0;
                         const level = s1 && s2 ? 0 : 3 - (s1 + s2 + cn);
-                        aoVals[c] = level;
-                        ao = AO_CURVE[level];
+                        if (c === 0) ao0 = level;
+                        else if (c === 1) ao1 = level;
+                        else if (c === 2) ao2 = level;
+                        else ao3 = level;
                     }
-
-                    const light = shade * ao;
-                    colors.push(
-                        Math.min(1, cell.r * light),
-                        Math.min(1, cell.g * light),
-                        Math.min(1, cell.b * light),
-                        1,
-                    );
                 }
 
-                // Flip diagonal when opposite corners differ in AO to avoid crease artifacts.
-                if (aoVals[0] + aoVals[2] > aoVals[1] + aoVals[3]) {
-                    indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+                const aos = [ao0, ao1, ao2, ao3];
+                let mode: 0 | 1 | 2 | 3 = 0;
+                if (ao0 === ao1 && ao1 === ao2 && ao2 === ao3) {
+                    mode = 3;
+                } else if (aos[idxNN] === aos[idxPN] && aos[idxNP] === aos[idxPP]) {
+                    mode = 2; // constant along u -> merge horizontally
+                } else if (aos[idxNN] === aos[idxNP] && aos[idxPN] === aos[idxPP]) {
+                    mode = 1; // constant along v -> merge vertically
+                }
+
+                const sig = mode === 0
+                    ? ''
+                    : `${mode}|${cell.r}|${cell.g}|${cell.b}|${shade}|${ao0},${ao1},${ao2},${ao3}`;
+
+                let bucket = slices.get(d);
+                if (!bucket) {
+                    bucket = { minU: u, maxU: u, minV: v, maxV: v, entries: [] };
+                    slices.set(d, bucket);
                 } else {
-                    indices.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+                    if (u < bucket.minU) bucket.minU = u;
+                    if (u > bucket.maxU) bucket.maxU = u;
+                    if (v < bucket.minV) bucket.minV = v;
+                    if (v > bucket.maxV) bucket.maxV = v;
                 }
-                faceCount++;
+                bucket.entries.push({
+                    u,
+                    v,
+                    cell: { r: cell.r, g: cell.g, b: cell.b, shade, ao0, ao1, ao2, ao3, mode, sig },
+                });
+            }
+
+            const gd = 0.5 * nSign;
+            for (const [d, bucket] of slices) {
+                const spanU = bucket.maxU - bucket.minU + 1;
+                const spanV = bucket.maxV - bucket.minV + 1;
+                const grid = new Array<SliceCell | null>(spanU * spanV).fill(null);
+                for (let i = 0; i < bucket.entries.length; i++) {
+                    const e = bucket.entries[i];
+                    grid[(e.v - bucket.minV) * spanU + (e.u - bucket.minU)] = e.cell;
+                }
+
+                const planeD = d + gd;
+                for (let lv = 0; lv < spanV; lv++) {
+                    const rowOff = lv * spanU;
+                    for (let lu = 0; lu < spanU; lu++) {
+                        const anchor = grid[rowOff + lu];
+                        if (!anchor) continue;
+
+                        let w = 1;
+                        let h = 1;
+                        if (anchor.mode === 3) {
+                            while (lu + w < spanU) {
+                                const next = grid[rowOff + lu + w];
+                                if (!next || next.sig !== anchor.sig) break;
+                                w++;
+                            }
+                            outerV: while (lv + h < spanV) {
+                                const nextRow = (lv + h) * spanU;
+                                for (let k = 0; k < w; k++) {
+                                    const next = grid[nextRow + lu + k];
+                                    if (!next || next.sig !== anchor.sig) break outerV;
+                                }
+                                h++;
+                            }
+                        } else if (anchor.mode === 2) {
+                            while (lu + w < spanU) {
+                                const next = grid[rowOff + lu + w];
+                                if (!next || next.sig !== anchor.sig) break;
+                                w++;
+                            }
+                        } else if (anchor.mode === 1) {
+                            while (lv + h < spanV) {
+                                const next = grid[(lv + h) * spanU + lu];
+                                if (!next || next.sig !== anchor.sig) break;
+                                h++;
+                            }
+                        }
+
+                        for (let dv = 0; dv < h; dv++) {
+                            const rOff = (lv + dv) * spanU + lu;
+                            for (let du = 0; du < w; du++) {
+                                grid[rOff + du] = null;
+                            }
+                        }
+
+                        const u0 = bucket.minU + lu;
+                        const u1 = u0 + w - 1;
+                        const v0 = bucket.minV + lv;
+                        const v1 = v0 + h - 1;
+                        const baseVert = positions.length / 3;
+                        const aos = [anchor.ao0, anchor.ao1, anchor.ao2, anchor.ao3];
+
+                        for (let c = 0; c < 4; c++) {
+                            const [su, sv] = f.uvSigns[c];
+                            const gu = su < 0 ? u0 - 0.5 : u1 + 0.5;
+                            const gv = sv < 0 ? v0 - 0.5 : v1 + 0.5;
+                            const gx = f.nx !== 0 ? planeD : f.uAxis[0] !== 0 ? gu : gv;
+                            const gy = f.ny !== 0 ? planeD : f.uAxis[1] !== 0 ? gu : gv;
+                            const gz = f.nz !== 0 ? planeD : f.uAxis[2] !== 0 ? gu : gv;
+                            const px = (gx - originX) * vx;
+                            const py = (gy - originY) * vy;
+                            const pz = (gz - originZ) * vz;
+
+                            positions.push(px, py, pz);
+                            normals.push(f.nx, f.ny, f.nz);
+                            uvs.push(c === 1 || c === 2 ? w : 0, c >= 2 ? h : 0);
+
+                            if (px < minX) minX = px;
+                            if (py < minY) minY = py;
+                            if (pz < minZ) minZ = pz;
+                            if (px > maxX) maxX = px;
+                            if (py > maxY) maxY = py;
+                            if (pz > maxZ) maxZ = pz;
+
+                            const light = anchor.shade * AO_CURVE[aos[c]];
+                            colors.push(
+                                Math.min(1, anchor.r * light),
+                                Math.min(1, anchor.g * light),
+                                Math.min(1, anchor.b * light),
+                                1,
+                            );
+                        }
+
+                        if (anchor.ao0 + anchor.ao2 > anchor.ao1 + anchor.ao3) {
+                            indices.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+                        } else {
+                            indices.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+                        }
+                        faceCount++;
+                    }
+                }
             }
         }
 
@@ -267,6 +408,102 @@ export class VoxelGrid {
             faceCount,
         };
     }
+}
+
+export type VoxelMergePart = {
+    geo: VoxelGeometryData;
+    x?: number;
+    y?: number;
+    z?: number;
+    rotYDeg?: number;
+    scale?: number;
+};
+
+/**
+ * Combine multiple static voxel geometries (sharing the same vertex-color material) into a single mesh
+ * to eliminate redundant scene nodes and draw calls, staying safely within 16-bit vertex indices.
+ */
+export function mergeVoxelGeometries(parts: readonly VoxelMergePart[]): VoxelGeometryData {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    let voxelCount = 0;
+    let faceCount = 0;
+
+    for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        const g = part.geo;
+        const ox = part.x ?? 0;
+        const oy = part.y ?? 0;
+        const oz = part.z ?? 0;
+        const s = part.scale ?? 1;
+        const rad = ((part.rotYDeg ?? 0) * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const baseVert = positions.length / 3;
+        const vertCount = g.positions.length / 3;
+
+        for (let i = 0; i < vertCount; i++) {
+            const i3 = i * 3;
+            const lx = g.positions[i3] * s;
+            const ly = g.positions[i3 + 1] * s;
+            const lz = g.positions[i3 + 2] * s;
+            const wx = lx * cos + lz * sin + ox;
+            const wy = ly + oy;
+            const wz = -lx * sin + lz * cos + oz;
+            positions.push(wx, wy, wz);
+
+            const nx = g.normals[i3];
+            const ny = g.normals[i3 + 1];
+            const nz = g.normals[i3 + 2];
+            normals.push(nx * cos + nz * sin, ny, -nx * sin + nz * cos);
+
+            const i2 = i * 2;
+            uvs.push(g.uvs[i2], g.uvs[i2 + 1]);
+
+            const i4 = i * 4;
+            colors.push(g.colors[i4], g.colors[i4 + 1], g.colors[i4 + 2], g.colors[i4 + 3]);
+
+            if (wx < minX) minX = wx;
+            if (wy < minY) minY = wy;
+            if (wz < minZ) minZ = wz;
+            if (wx > maxX) maxX = wx;
+            if (wy > maxY) maxY = wy;
+            if (wz > maxZ) maxZ = wz;
+        }
+
+        for (let i = 0; i < g.indices.length; i++) {
+            indices.push(baseVert + g.indices[i]);
+        }
+        voxelCount += g.voxelCount;
+        faceCount += g.faceCount;
+    }
+
+    if (positions.length === 0) {
+        minX = minY = minZ = 0;
+        maxX = maxY = maxZ = 0;
+    }
+
+    return {
+        positions,
+        normals,
+        uvs,
+        colors,
+        indices,
+        minPos: { x: minX, y: minY, z: minZ },
+        maxPos: { x: maxX, y: maxY, z: maxZ },
+        voxelCount,
+        faceCount,
+    };
 }
 
 

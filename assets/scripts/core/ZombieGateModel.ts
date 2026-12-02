@@ -193,10 +193,10 @@ export const ZG_RULES = Object.freeze({
     forwardSpeed: BATTLE_CONFIG.pacing.forwardSpeed,
     introDuration: BATTLE_CONFIG.pacing.introDuration,
     aggroRange: 6.5,
-    fireRange: 5.5,
+    fireRange: 6.0,
     frontEpsilon: 0.2,
     maxWeaponTier: WEAPON_DEFS.length - 1,
-    chaseLaneInterval: 0.38,
+    chaseLaneInterval: 0.55,
     /** Ease speed in lanes/sec. */
     laneEase: 10,
     /** Fly-mouse idle: hop a little, bounce, then pause (not continuous buzz). */
@@ -271,6 +271,7 @@ export class ZombieGateModel {
     playerY = 0;
     fireCooldown = 0;
     impact = 0;
+    hitGraceTimer = 0;
     bonusDistance = 0;
     focusCooldown = 0;
     focusTimer = 0;
@@ -301,6 +302,7 @@ export class ZombieGateModel {
     weaponColor = '';
     private nextId = 1;
     private nextBurstId = 1;
+    private volleyHitCounts = new Map<number, number>();
 
     get maxUnits(): number {
         return Math.max(10, Math.round(this.runMods.maxUnits ?? ZG_RULES.maxUnits));
@@ -397,8 +399,9 @@ export class ZombieGateModel {
         this.playerCol = ZG_RULES.centerCol;
         this.displayCol = ZG_RULES.centerCol;
         this.playerY = 0;
-        this.fireCooldown = 0.35;
+        this.fireCooldown = 0.25;
         this.impact = 0;
+        this.hitGraceTimer = 0;
         this.bonusDistance = 0;
         this.focusCooldown = 0;
         this.focusTimer = 0;
@@ -524,6 +527,7 @@ export class ZombieGateModel {
         if (this.focusCooldown > 0) this.focusCooldown = Math.max(0, this.focusCooldown - dt);
         if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
         if (this.shieldCooldown > 0) this.shieldCooldown = Math.max(0, this.shieldCooldown - dt);
+        if (this.hitGraceTimer > 0) this.hitGraceTimer = Math.max(0, this.hitGraceTimer - dt);
         if (this.waveFxTimer > 0) this.waveFxTimer = Math.max(0, this.waveFxTimer - dt);
         if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - dt);
         if (this.comboTimer > 0) {
@@ -553,33 +557,38 @@ export class ZombieGateModel {
 
     private easeDisplayLanes(dt: number) {
         const step = ZG_RULES.laneEase * dt;
-        const toward = (current: number, target: number) => {
-            const d = target - current;
-            if (Math.abs(d) <= step) return target;
-            return current + Math.sign(d) * step;
-        };
-        this.displayCol = toward(this.displayCol, this.playerCol);
-        for (const e of this.enemies) {
-            if (e.displayLane === undefined) e.displayLane = e.lane;
-            e.displayLane = toward(e.displayLane, e.lane);
+        const dPlayer = this.playerCol - this.displayCol;
+        if (dPlayer !== 0) {
+            this.displayCol = Math.abs(dPlayer) <= step ? this.playerCol : this.displayCol + Math.sign(dPlayer) * step;
+        }
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (e.displayLane === undefined) {
+                e.displayLane = e.lane;
+                continue;
+            }
+            const d = e.lane - e.displayLane;
+            if (d === 0) continue;
+            e.displayLane = Math.abs(d) <= step ? e.lane : e.displayLane + Math.sign(d) * step;
         }
     }
 
     private tickIntro(dt: number) {
         this.introT = Math.max(0, this.introT - dt);
-        const live: BurstPixel[] = [];
-        for (const p of this.burstPixels) {
+        let write = 0;
+        for (let i = 0; i < this.burstPixels.length; i++) {
+            const p = this.burstPixels[i];
             p.life -= dt;
             if (p.life <= 0) continue;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
             p.vy += 980 * dt;
             p.vx *= Math.max(0, 1 - dt * 1.2);
-            live.push(p);
+            this.burstPixels[write++] = p;
         }
-        this.burstPixels = live;
+        this.burstPixels.length = write;
         if (this.introT <= 0) {
-            this.burstPixels = [];
+            this.burstPixels.length = 0;
             this.phase = 'playing';
         }
     }
@@ -692,20 +701,23 @@ export class ZombieGateModel {
             hitFlash: 0,
             dashState: 'none',
             windupTimer: 0,
-            spitCooldown: 0.55,
+            spitCooldown: 0.95,
         });
     }
 
     private resolveGates() {
-        const rows = new Set(this.gates.filter(g => !g.resolved).map(g => g.row));
-        for (const row of rows) {
-            if (this.playerY + 0.001 < row) continue;
-            const chosen = this.gates.find(g => g.row === row && g.lane === this.playerCol && !g.resolved);
-            for (const g of this.gates) {
-                if (g.row === row) {
-                    g.resolved = true;
-                    g.resolveFlash = 0.35;
-                }
+        const reachY = this.playerY + 0.001;
+        for (let i = 0; i < this.gates.length; i++) {
+            const gate = this.gates[i];
+            if (gate.resolved || reachY < gate.row) continue;
+            const row = gate.row;
+            let chosen: GateEntity | undefined;
+            for (let j = 0; j < this.gates.length; j++) {
+                const g = this.gates[j];
+                if (g.row !== row) continue;
+                if (!g.resolved && g.lane === this.playerCol) chosen = g;
+                g.resolved = true;
+                g.resolveFlash = 0.35;
             }
             if (!chosen) continue;
             this.applyGate(chosen);
@@ -756,13 +768,18 @@ export class ZombieGateModel {
     }
 
     private updateAggroAndChase(dt: number) {
-        for (const e of this.enemies) {
+        const playerY = this.playerY;
+        const playerLane = this.playerCol;
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
             if (e.state === 'dead') continue;
+            const ahead = e.y - playerY;
+            // Skip idle animation & AI checks for enemies far beyond camera fog & aggro range
+            if (e.state === 'idle' && ahead > 26) continue;
+
             const def = resolveEnemyDef(e.kind);
             const mode = e.attackMode ?? def.attackMode;
             this.updateEnemyBob(e, dt);
-            const ahead = e.y - this.playerY;
-            const playerLane = this.playerCol;
             if (e.state === 'idle') {
                 const aggroRange = def.aggroRange ?? ZG_RULES.aggroRange;
                 if (ahead > 0 && ahead <= aggroRange && Math.abs(e.lane - playerLane) <= 2) {
@@ -771,7 +788,7 @@ export class ZombieGateModel {
                         e.dashState = 'windup';
                         e.windupTimer = def.chargeWindup ?? 0.65;
                     } else if (mode === 'ranged_spit' && e.spitCooldown === undefined) {
-                        e.spitCooldown = 0.55;
+                        e.spitCooldown = 0.95;
                     }
                 } else {
                     continue;
@@ -785,7 +802,7 @@ export class ZombieGateModel {
                 }
                 if (e.dashState === 'windup') {
                     e.windupTimer = Math.max(0, (e.windupTimer ?? 0) - dt);
-                    if (e.y > this.playerY) e.y = Math.max(this.playerY, e.y - 0.25 * dt);
+                    if (e.y > playerY) e.y = Math.max(playerY, e.y - 0.25 * dt);
                     if (e.windupTimer <= 0) {
                         e.dashState = 'dashing';
                     }
@@ -797,8 +814,8 @@ export class ZombieGateModel {
             }
 
             if (mode === 'ranged_spit') {
-                if (e.y > this.playerY) {
-                    e.y = Math.max(this.playerY, e.y - e.speed * dt);
+                if (e.y > playerY) {
+                    e.y = Math.max(playerY, e.y - e.speed * dt);
                 }
                 e.laneStepTimer -= dt;
                 if (e.laneStepTimer <= 0 && e.lane !== playerLane) {
@@ -806,7 +823,7 @@ export class ZombieGateModel {
                     e.laneStepTimer = def.chaseLaneInterval ?? ZG_RULES.chaseLaneInterval;
                 }
                 e.spitCooldown = (e.spitCooldown ?? 0.55) - dt;
-                if (e.spitCooldown <= 0 && e.y > this.playerY + 1.2) {
+                if (e.spitCooldown <= 0 && e.y > playerY + 1.2) {
                     e.spitCooldown = def.fireInterval ?? 1.85;
                     e.hitFlash = 0.1;
                     this.enemyProjectiles.push({
@@ -821,8 +838,8 @@ export class ZombieGateModel {
                 continue;
             }
 
-            if (e.y > this.playerY) {
-                e.y = Math.max(this.playerY, e.y - e.speed * dt);
+            if (e.y > playerY) {
+                e.y = Math.max(playerY, e.y - e.speed * dt);
             }
             if (mode === 'contact_hold') continue;
             e.laneStepTimer -= dt;
@@ -835,28 +852,30 @@ export class ZombieGateModel {
 
     private updateEnemyProjectiles(dt: number) {
         if (this.enemyProjectiles.length === 0) return;
-        const live: EnemyProjectile[] = [];
-        for (const p of this.enemyProjectiles) {
+        let write = 0;
+        for (let i = 0; i < this.enemyProjectiles.length; i++) {
+            const p = this.enemyProjectiles[i];
             p.y -= p.speed * dt;
             if (p.y < this.playerY - 1.5) continue;
             const hitPlayer = p.y <= this.playerY + ZG_RULES.frontEpsilon;
             if (!hitPlayer) {
-                live.push(p);
+                this.enemyProjectiles[write++] = p;
                 continue;
             }
             if (p.lane === this.playerCol) {
                 if (this.shieldTimer > 0) {
                     this.notify('护盾格挡！', true, this.playerCol, this.playerY, 'gate');
-                } else {
+                } else if (this.hitGraceTimer <= 0) {
                     const lost = Math.min(this.unitCount, p.damage);
                     this.unitCount -= lost;
                     this.impact = 0.85;
+                    this.hitGraceTimer = 0.30;
                     this.resetCombo();
                     this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
                 }
             }
         }
-        this.enemyProjectiles = live;
+        this.enemyProjectiles.length = write;
     }
 
     /** Fly-mice: hop → tiny bounce → random pause. Tanks stay planted. */
@@ -978,25 +997,52 @@ export class ZombieGateModel {
         });
 
         const guns = Math.max(1, Math.min(this.unitCount, 16));
-        const hitsPerTarget = Math.max(1, weapon.pellets);
-        const hitCounts = new Map<number, number>();
+        const baseHitsPerTarget = Math.max(1, weapon.pellets);
+        // More squad units scale single-target focus fire smoothly (1x -> 2x -> 3x) after spreading hits across packs.
+        const squadFocusFactor = Math.min(3, Math.ceil(Math.sqrt(guns)));
+        const maxEnemyHitsPerTarget = baseHitsPerTarget * squadFocusFactor;
+        const hitCounts = this.volleyHitCounts;
+        hitCounts.clear();
         let bulletsLeft = guns * weapon.pellets;
         let guard = 0;
+        let anyEnemyDead = false;
+        let anyCrateClaimed = false;
         const shootCfg = BATTLE_CONFIG.gates.shootable;
-        while (bulletsLeft > 0 && guard++ < 64) {
-            const target = inRange.find(t => {
-                const id = t.ref.id;
-                if (t.kind === 'gate') {
-                    const g = t.ref;
-                    const maxed = g.resolved || g.kind === 'mul' || (g.upgrades ?? 0) >= shootCfg.maxUpgrades;
-                    return !maxed && (hitCounts.get(id) ?? 0) < hitsPerTarget;
+        const isTargetAlive = (t: FireTarget) => {
+            if (t.kind === 'gate') {
+                const g = t.ref;
+                return !(g.resolved || g.kind === 'mul' || (g.upgrades ?? 0) >= shootCfg.maxUpgrades);
+            }
+            return t.kind === 'enemy'
+                ? t.ref.state !== 'dead' && t.ref.hp > 0
+                : !t.ref.claimed && t.ref.hp > 0;
+        };
+        while (bulletsLeft > 0 && guard++ < 96) {
+            // Pass 1: spread up to weapon.pellets per target across all targets in range.
+            let target: FireTarget | undefined;
+            for (let i = 0; i < inRange.length; i++) {
+                const t = inRange[i];
+                if (isTargetAlive(t) && (hitCounts.get(t.ref.id) ?? 0) < baseHitsPerTarget) {
+                    target = t;
+                    break;
                 }
-                const hp = t.ref.hp;
-                const dead = t.kind === 'enemy'
-                    ? t.ref.state === 'dead' || hp <= 0
-                    : t.ref.claimed || hp <= 0;
-                return !dead && (hitCounts.get(id) ?? 0) < hitsPerTarget;
-            });
+            }
+            // Pass 2: concentrate surplus squad firepower onto same-lane enemies only,
+            // so lane alignment matters and AFK middle-lane cannot snipe side-lane bosses.
+            if (!target && squadFocusFactor > 1) {
+                for (let i = 0; i < inRange.length; i++) {
+                    const t = inRange[i];
+                    if (
+                        t.kind === 'enemy'
+                        && t.ref.lane === this.playerCol
+                        && isTargetAlive(t)
+                        && (hitCounts.get(t.ref.id) ?? 0) < maxEnemyHitsPerTarget
+                    ) {
+                        target = t;
+                        break;
+                    }
+                }
+            }
             if (!target) break;
             hitCounts.set(target.ref.id, (hitCounts.get(target.ref.id) ?? 0) + 1);
             bulletsLeft -= 1;
@@ -1027,14 +1073,28 @@ export class ZombieGateModel {
 
             if (target.kind === 'enemy') {
                 this.damageEnemy(target.ref, hitDamage);
+                if (target.ref.state === 'dead') anyEnemyDead = true;
             } else if (target.kind === 'crate') {
                 this.damageCrate(target.ref, hitDamage);
+                if (target.ref.claimed) anyCrateClaimed = true;
             } else {
                 this.damageGate(target.ref, hitDamage);
             }
         }
-        this.enemies = this.enemies.filter(e => e.state !== 'dead');
-        this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+        if (anyEnemyDead) {
+            let write = 0;
+            for (let i = 0; i < this.enemies.length; i++) {
+                if (this.enemies[i].state !== 'dead') this.enemies[write++] = this.enemies[i];
+            }
+            this.enemies.length = write;
+        }
+        if (anyCrateClaimed) {
+            let write = 0;
+            for (let i = 0; i < this.weaponCrates.length; i++) {
+                if (!this.weaponCrates[i].claimed) this.weaponCrates[write++] = this.weaponCrates[i];
+            }
+            this.weaponCrates.length = write;
+        }
     }
 
     private damageEnemy(target: EnemyEntity, damage: number) {
@@ -1142,14 +1202,15 @@ export class ZombieGateModel {
     }
 
     private resolveContact() {
-        const survivors: EnemyEntity[] = [];
-        for (const e of this.enemies) {
-            if (e.state === 'dead') continue;
-            if (e.y < this.playerY - 1.5) continue;
-            const touching = e.y <= this.playerY + ZG_RULES.frontEpsilon
-                && e.lane === this.playerCol;
+        let write = 0;
+        const minY = this.playerY - 1.5;
+        const touchY = this.playerY + ZG_RULES.frontEpsilon;
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (e.state === 'dead' || e.y < minY) continue;
+            const touching = e.y <= touchY && e.lane === this.playerCol;
             if (!touching) {
-                survivors.push(e);
+                this.enemies[write++] = e;
                 continue;
             }
             if (this.shieldTimer > 0) {
@@ -1161,38 +1222,77 @@ export class ZombieGateModel {
                 }
                 continue;
             }
+            if (this.hitGraceTimer > 0) {
+                // Brief post-hit grace prevents stacked packs from deleting the whole squad in one frame.
+                continue;
+            }
             const cost = e.touchCost ?? e.attackPower ?? resolveEnemyDef(e.kind).attackPower;
             const lost = Math.min(this.unitCount, cost);
             this.unitCount -= lost;
             this.impact = 1;
+            this.hitGraceTimer = 0.30;
             this.resetCombo();
             this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
         }
-        this.enemies = survivors;
+        this.enemies.length = write;
     }
 
     private decayFx(dt: number) {
-        for (const f of this.feedback) f.life -= dt;
-        this.feedback = this.feedback.filter(f => f.life > 0);
-        for (const s of this.shots) s.life -= dt;
-        this.shots = this.shots.filter(s => s.life > 0);
-        for (const m of this.muzzles) m.life -= dt;
-        this.muzzles = this.muzzles.filter(m => m.life > 0);
-        for (const g of this.gates) {
-            g.resolveFlash = Math.max(0, (g.resolveFlash ?? 0) - dt);
-            g.hitFlash = Math.max(0, (g.hitFlash ?? 0) - dt);
+        if (this.feedback.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.feedback.length; i++) {
+                const f = this.feedback[i];
+                f.life -= dt;
+                if (f.life > 0) this.feedback[w++] = f;
+            }
+            this.feedback.length = w;
         }
-        for (const e of this.enemies) e.hitFlash = Math.max(0, (e.hitFlash ?? 0) - dt);
-        for (const c of this.weaponCrates) c.hitFlash = Math.max(0, (c.hitFlash ?? 0) - dt);
+        if (this.shots.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.shots.length; i++) {
+                const s = this.shots[i];
+                s.life -= dt;
+                if (s.life > 0) this.shots[w++] = s;
+            }
+            this.shots.length = w;
+        }
+        if (this.muzzles.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.muzzles.length; i++) {
+                const m = this.muzzles[i];
+                m.life -= dt;
+                if (m.life > 0) this.muzzles[w++] = m;
+            }
+            this.muzzles.length = w;
+        }
+        for (let i = 0; i < this.gates.length; i++) {
+            const g = this.gates[i];
+            if (g.resolveFlash > 0) g.resolveFlash = Math.max(0, g.resolveFlash - dt);
+            if ((g.hitFlash ?? 0) > 0) g.hitFlash = Math.max(0, (g.hitFlash ?? 0) - dt);
+        }
+        for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+        }
+        for (let i = 0; i < this.weaponCrates.length; i++) {
+            const c = this.weaponCrates[i];
+            if (c.hitFlash > 0) c.hitFlash = Math.max(0, c.hitFlash - dt);
+        }
     }
 
     private notify(text: string, good: boolean, col: number, y: number, kind: FeedbackKind) {
-        if (kind === 'damage') {
-            const damageCount = this.feedback.filter(f => f.kind === 'damage').length;
-            if (damageCount >= 12) {
-                const oldest = this.feedback.find(f => f.kind === 'damage');
-                if (oldest) oldest.life = 0;
-                this.feedback = this.feedback.filter(f => f.life > 0);
+        if (kind === 'damage' || kind === 'info') {
+            const cap = kind === 'damage' ? 12 : 8;
+            let count = 0;
+            let oldestIdx = -1;
+            for (let i = 0; i < this.feedback.length; i++) {
+                if (this.feedback[i].kind === kind) {
+                    if (oldestIdx < 0) oldestIdx = i;
+                    count++;
+                }
+            }
+            if (count >= cap && oldestIdx >= 0) {
+                this.feedback.splice(oldestIdx, 1);
             }
         }
         const maxLife = kind === 'damage' ? 0.55 : kind === 'gate' ? 1.45 : 1.2;

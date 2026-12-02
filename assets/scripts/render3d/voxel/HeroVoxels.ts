@@ -1116,6 +1116,149 @@ export function buildHeroVoxelGeometry(heroId: string): VoxelGeometryData {
 }
 
 /**
+ * Lightweight half-resolution (V = 0.088) LOD voxel mesh for mid/far-distance 飞飞鼠 swarms.
+ * Preserves exact silhouette, height (~1.23m, grounded at y = 0), pear belly, dark glasses,
+ * flat cap, ears, and curled tail while cutting triangle count by ~88%.
+ */
+export function buildSquirrelLodGeometry(): VoxelGeometryData {
+    const g = new VoxelGrid();
+
+    // Feet (y = 0)
+    for (const side of [-1, 1]) {
+        g.set(side * 2, 0, -1, '#6e6866');
+        g.set(side * 2, 0, 0, '#6e6866');
+    }
+
+    // Plump pear body & cream belly (y = 1..7)
+    for (let y = 1; y <= 7; y++) {
+        const rx = y <= 4 ? 4.2 : y <= 6 ? 3.5 : 2.8;
+        const rz = y <= 4 ? 3.4 : y <= 6 ? 2.9 : 2.4;
+        for (let x = -4; x <= 4; x++) {
+            for (let z = -3; z <= 3; z++) {
+                if ((x / rx) ** 2 + (z / rz) ** 2 > 1.0) continue;
+                const isBelly = z <= -1 && Math.abs(x) <= 2 && y >= 1 && y <= 6;
+                g.set(x, y, z, isBelly ? '#f5e6d8' : z >= 2 ? '#666260' : '#85807d');
+            }
+        }
+    }
+    g.set(0, 5, -3, '#5e5857');
+
+    // Round head, snout, glasses & eyes (y = 8..11)
+    fillEllipsoid(g, 0, 9.5, 0, 3.2, 2.5, 2.8, (x, y, z) => {
+        if (z <= -2 && Math.abs(x) <= 2 && y >= 8 && y <= 10) return '#f5e6d8';
+        return z >= 2 ? '#666260' : '#878380';
+    });
+    g.set(-1, 8, -3, '#f5e6d8');
+    g.set(0, 8, -3, '#6b6665');
+    g.set(1, 8, -3, '#f5e6d8');
+    for (const side of [-1, 1]) {
+        g.set(side, 10, -3, '#24201e');
+        g.set(side * 2, 10, -3, '#24201e');
+        g.set(side, 9, -3, '#ffffff');
+        g.set(side * 2, 9, -3, '#24201e');
+    }
+    g.set(0, 10, -3, '#24201e');
+
+    // Flat cap & ears (y = 11..13)
+    for (let x = -3; x <= 3; x++) {
+        for (let z = -3; z <= 3; z++) {
+            if (Math.abs(x) === 3 && Math.abs(z) === 3) continue;
+            g.set(x, 11, z, '#29282c');
+            if (Math.abs(x) <= 2 && Math.abs(z) <= 2) g.set(x, 12, z, '#353438');
+        }
+    }
+    g.set(-1, 11, -3, '#18171a');
+    g.set(0, 11, -3, '#18171a');
+    g.set(1, 11, -3, '#18171a');
+    g.set(-2, 13, 0, '#7a7673');
+    g.set(2, 13, 0, '#7a7673');
+
+    // Fluffy tail behind (+Z, y = 2..6)
+    for (let y = 2; y <= 6; y++) {
+        const tz = y <= 3 ? 3 : 4;
+        g.set(0, y, tz, '#7c7774');
+        g.set(-1, y, tz, '#7c7774');
+        g.set(1, y, tz, '#7c7774');
+    }
+
+    const V = 0.088;
+    return g.build(V, V, V, 0, -0.5, 0, true);
+}
+
+/**
+ * Lightweight half-resolution (V = 0.088) LOD voxel mesh for 0.48x squad follower heroes.
+ * Preserves each hero's signature hair/dress palette and headgear silhouette while cutting vertices ~85%.
+ */
+export function buildHeroLodGeometry(heroId: string): VoxelGeometryData {
+    const g = new VoxelGrid();
+    const palette = (() => {
+        switch (heroId) {
+            case 'dragon':
+            case 'chatgpt-dragon':
+                return { boot: '#696682', skirt: '#edeaf7', trim: '#c8b8ff', hair: '#e6e2f2', hairTip: '#b8b2cf', accent: '#ffffff', tag: 'dragon' as const };
+            case 'book':
+            case 'claude-book':
+                return { boot: '#5e4c3e', skirt: '#353a2a', trim: '#f4ecd8', hair: '#d45c26', hairTip: '#a83b14', accent: '#f28b49', tag: 'book' as const };
+            case 'cat':
+            case 'gemini-cat':
+                return { boot: '#1b1838', skirt: '#232045', trim: '#dcd4ff', hair: '#7080e6', hairTip: '#d67ae8', accent: '#64f5ff', tag: 'cat' as const };
+            case 'axe':
+            case 'grok-axe':
+                return { boot: '#141118', skirt: '#1c1821', trim: '#9e1f34', hair: '#f2c15c', hairTip: '#d99e38', accent: '#ffe07d', tag: 'axe' as const };
+            case 'fish':
+            default:
+                return { boot: '#1b2452', skirt: '#1e295c', trim: '#f4f7ff', hair: '#263575', hairTip: '#3bb8ff', accent: '#ffd452', tag: 'fish' as const };
+        }
+    })();
+
+    for (const side of [-1, 1]) {
+        g.set(side, 0, -1, palette.boot);
+        g.set(side, 0, 0, palette.boot);
+        g.set(side, 1, 0, palette.boot);
+    }
+    for (let y = 2; y <= 6; y++) {
+        const r = y <= 3 ? 3.1 : 2.4;
+        for (let x = -3; x <= 3; x++) {
+            for (let z = -2; z <= 2; z++) {
+                if ((x / r) ** 2 + (z / 2.3) ** 2 > 1.0) continue;
+                g.set(x, y, z, y === 2 || (z < 0 && Math.abs(x) <= 1) ? palette.trim : palette.skirt);
+            }
+        }
+    }
+    fillEllipsoid(g, 0, 10, 0, 3.6, 2.9, 3.0, (x, y, z) => {
+        if (z <= -2 && Math.abs(x) <= 2 && y >= 8 && y <= 10) return '#ffe5d6';
+        return palette.hair;
+    });
+    for (let y = 3; y <= 10; y++) {
+        for (let x = -3; x <= 3; x++) {
+            g.set(x, y, 2, y <= 5 ? palette.hairTip : palette.hair);
+            if (Math.abs(x) <= 2) g.set(x, y, 3, y <= 6 ? palette.hairTip : palette.hair);
+        }
+    }
+    if (palette.tag === 'fish') {
+        g.set(-2, 13, -1, palette.trim);
+        g.set(-2, 14, -1, palette.skirt);
+        g.set(-2, 13, -2, palette.accent);
+        g.set(1, 13, 0, palette.hair);
+        g.set(2, 14, 0, palette.hair);
+    } else if (palette.tag === 'dragon') {
+        g.set(-2, 13, 0, palette.accent);
+        g.set(2, 13, 0, palette.accent);
+    } else if (palette.tag === 'cat') {
+        g.set(-2, 13, 0, palette.hair);
+        g.set(2, 13, 0, palette.hair);
+    } else if (palette.tag === 'axe') {
+        for (let y = 4; y <= 11; y++) g.set(-4, y, -1, y >= 8 ? palette.accent : '#241f2b');
+    } else {
+        g.set(-1, 5, -3, '#fff7e0');
+        g.set(1, 5, -3, '#fff7e0');
+    }
+
+    const V = 0.088;
+    return g.build(V, V, V, 0, -0.5, 0, true);
+}
+
+/**
  * 3D voxel meme weapon 「不烧心」 (Cryo-Cooled Calm Rifle):
  * hollow triangle navy/silver buttstock, round blue cooling dial on receiver,
  * glowing ice-cyan top coolant tank on twin brackets, ribbed silver radiator shrouds,

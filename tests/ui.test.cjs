@@ -97,15 +97,30 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
     const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
     const { createDefaultMetaSave, rollBlessingOffer } = require('../assets/scripts/meta/index.ts');
     const meta = createDefaultMetaSave();
+    const maxedMeta = {
+        ...meta,
+        rice: 500,
+        visaCores: 10,
+        talents: { ...meta.talents, firepower: 5, squad_start: 4 },
+        talentAwakenings: { ...meta.talentAwakenings, firepower: 1 },
+        weaponLevels: { ...meta.weaponLevels, bushaoxin: 5 },
+        weaponAwakenings: { ...meta.weaponAwakenings, bushaoxin: 1 },
+        heroLevels: { ...meta.heroLevels, fish: 5 },
+        heroAwakenings: { ...meta.heroAwakenings, fish: 1 },
+    };
     const offer = rollBlessingOffer(meta);
     const pages = [
         { page: 'lobby' },
         { page: 'lobby', lobbyInfoOpen: true },
         { page: 'lobby', meta: { ...meta, rice: 100 } },
+        { page: 'lobby', meta: maxedMeta },
         { page: 'heroes', heroTab: 'roster' },
+        { page: 'heroes', heroTab: 'roster', meta: maxedMeta },
         { page: 'heroes', heroTab: 'talents' },
+        { page: 'heroes', heroTab: 'talents', meta: maxedMeta },
         { page: 'heroes', heroTab: 'armory' },
         { page: 'weapons' },
+        { page: 'weapons', meta: maxedMeta },
         { page: 'weapons', previewWeaponId: 'dajieguo' },
         { page: 'blessing', blessingOffer: offer },
         { page: 'talents' },
@@ -193,7 +208,7 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     // Ensure no explicit AI trademark names appear in hero display strings
     const forbidden = /deepseek|chatgpt|claude|gemini|grok/i;
     for (const h of HERO_DEFS) {
-        assert.equal(forbidden.test(`${h.name} ${h.codename} ${h.role} ${h.passiveTitle} ${h.passiveDesc}`), false, `brand name leaked in ${h.id}`);
+        assert.equal(forbidden.test(`${h.name} ${h.codename} ${h.role} ${h.passiveTitle} ${h.passiveDesc} ${h.awakenShortTrait}`), false, `brand name leaked in ${h.id}`);
     }
 
     const mem = createMemoryStorageAdapter();
@@ -244,7 +259,7 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     // Hero Main Screen UI exposes 2 sub-tabs, 5 preview cards, deploy button, and non-overlapping 3D viewport
     const hits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'roster', previewHeroId: 'dragon', meta: svc.getState() }, 1280);
     const hitIds = new Set(hits.map(h => h.id));
-    for (const id of ['lobby', 'heroes', 'weapons', 'stages', 'archive', 'hero-tab-roster', 'hero-tab-talents', 'deploy-hero']) {
+    for (const id of ['lobby', 'heroes', 'weapons', 'stages', 'archive', 'hero-tab-roster', 'hero-tab-talents', 'deploy-hero', 'hero-upgrade']) {
         assert.ok(hitIds.has(id), `missing hit target ${id}`);
     }
     assert.equal(hitIds.has('talents'), false, 'talents should live inside Hero Main Screen, not bottom nav');
@@ -407,5 +422,46 @@ test('meme weapons main screen, 2D pixel PNG assets, 3D turntable viewport, and 
     assert.equal(m.weaponTier, 2);
     assert.equal(m.weaponId, 'hangbao');
     assert.equal(m.weapon.name, '夯爆·3阶');
+});
+
+test('OutOfMatchController and UI expose awakening buttons and execute awakenings across talents, weapons, and heroes', () => {
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+
+    const svc = new MetaProgressService(createMemoryStorageAdapter());
+    const ctrl = new OutOfMatchController(svc);
+    svc.getState().rice = 5000;
+    svc.getState().visaCores = 30;
+
+    // 1. Hero upgrade LV.1 -> LV.5 then awaken via controller
+    ctrl.handleAction('heroes');
+    for (let i = 1; i < 5; i++) ctrl.handleAction('hero-upgrade');
+    assert.equal(svc.getState().heroLevels.fish, 5);
+    const heroMaxHits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'roster', previewHeroId: 'fish', meta: svc.getState() }, 1280);
+    assert.ok(heroMaxHits.some(h => h.id === 'hero-awaken'));
+    ctrl.handleAction('hero-awaken');
+    assert.equal(svc.getState().heroAwakenings.fish, 1);
+    assert.equal(svc.getState().heroLevels.fish, 1);
+
+    // 2. Talent upgrade 0 -> 5 then awaken via controller
+    ctrl.handleAction('hero-tab-talents');
+    for (let i = 0; i < 5; i++) ctrl.handleAction('upgrade-talent-firepower');
+    assert.equal(svc.getState().talents.firepower, 5);
+    const talMaxHits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'talents', meta: svc.getState() }, 1280);
+    assert.ok(talMaxHits.some(h => h.id === 'awaken-talent-firepower'));
+    ctrl.handleAction('awaken-talent-firepower');
+    assert.equal(svc.getState().talentAwakenings.firepower, 1);
+    assert.equal(svc.getState().talents.firepower, 0);
+
+    // 3. Weapon upgrade LV.1 -> LV.5 then awaken via controller
+    ctrl.handleAction('weapons');
+    for (let i = 1; i < 5; i++) ctrl.handleAction('weapon-upgrade');
+    assert.equal(svc.getState().weaponLevels.bushaoxin, 5);
+    const wpMaxHits = outOfMatchHitTargets({ page: 'weapons', previewWeaponId: 'bushaoxin', meta: svc.getState() }, 1280);
+    assert.ok(wpMaxHits.some(h => h.id === 'weapon-awaken'));
+    ctrl.handleAction('weapon-awaken');
+    assert.equal(svc.getState().weaponAwakenings.bushaoxin, 1);
+    assert.equal(svc.getState().weaponLevels.bushaoxin, 1);
 });
 

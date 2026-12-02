@@ -7,9 +7,10 @@ import {
 import { DrawCommandRenderer } from './platform/DrawCommandRenderer';
 import { ZombieGateModel, type SkillId } from './core/ZombieGateModel';
 import {
-    composeLeaderboardOverlay, composeZombieGate, controlCloseHit, controlIconHit, controlOptionHit,
-    DrawCommand, getPlayHeight, colFromX, hitMovePad, leaderboardButtonHit, leaderboardCloseHit,
-    movePadHit, pauseIconHit, setPlayHeight, SKILL_BAR, skillButtonHit, W, type ControlMode,
+    combatHudFrameSignature, composeLeaderboardOverlay, composeZombieGate, controlCloseHit,
+    controlIconHit, controlOptionHit, DrawCommand, getPlayHeight, colFromX, hitMovePad,
+    leaderboardButtonHit, leaderboardCloseHit, movePadHit, pauseIconHit, setPlayHeight,
+    SKILL_BAR, skillButtonHit, W, type ControlMode,
 } from './ui/combat/ZombieGatePresentation';
 import { LeaderboardRow, LeaderboardService } from './platform/LeaderboardService';
 import { buildFallbackClearedBoard, LB_UI } from './ui/combat/LeaderboardUi';
@@ -54,6 +55,7 @@ export class ZombieGateGame extends Component {
     private laneCool = 0;
     private renderDirty = true;
     private readyRendered = false;
+    private lastCombatHudSig = '';
     private lastPhase = this.model.phase;
     private hover: { x: number; y: number } | null = null;
     private leaderboard = new LeaderboardService();
@@ -357,13 +359,23 @@ export class ZombieGateGame extends Component {
         this.syncOutOfMatchHitNodes();
     }
 
+    private pressLaneDir(dir: -1 | 1) {
+        if (dir < 0) this.left = true;
+        else this.right = true;
+        if (!this.isFrozen() && !this.leaderboardOpen && this.model.phase === 'playing') {
+            this.model.shiftLane(dir);
+            this.laneCool = 0.20;
+        }
+        this.renderDirty = true;
+    }
+
     private ensureMovePadHitNodes() {
         if (!this.moveLeftHitNode?.isValid) {
             this.moveLeftHitNode = createHoldButton(this.node, {
                 name: 'MoveLeftHit',
                 width: MOVE_PAD.buttonW + 28,
                 height: MOVE_PAD.buttonH + 28,
-                onDown: () => { this.left = true; this.padPointer = true; this.renderDirty = true; },
+                onDown: () => { this.padPointer = true; this.pressLaneDir(-1); },
                 onUp: () => { this.left = false; this.padPointer = false; this.renderDirty = true; },
             }).node;
         }
@@ -372,7 +384,7 @@ export class ZombieGateGame extends Component {
                 name: 'MoveRightHit',
                 width: MOVE_PAD.buttonW + 28,
                 height: MOVE_PAD.buttonH + 28,
-                onDown: () => { this.right = true; this.padPointer = true; this.renderDirty = true; },
+                onDown: () => { this.padPointer = true; this.pressLaneDir(1); },
                 onUp: () => { this.right = false; this.padPointer = false; this.renderDirty = true; },
             }).node;
         }
@@ -727,17 +739,33 @@ export class ZombieGateGame extends Component {
         } else {
             this.track?.setVisible(false);
         }
-        // Hold-to-lane needs continuous redraw while a pad is pressed.
-        if (this.left || this.right) this.renderDirty = true;
         if (!combat && this.readyRendered && !this.renderDirty && !this.leaderboardOpen) return;
+
+        const hudState = this.combatHudState();
+        const movePadState = { left: this.left, right: this.right };
+        if (
+            combat
+            && this.model.phase === 'playing'
+            && !this.leaderboardOpen
+            && !this.controlPopupOpen
+            && !this.paused
+            && this.model.impact <= 0
+            && !this.renderDirty
+        ) {
+            const sig = combatHudFrameSignature(this.model, movePadState, hudState, this.playHeight);
+            if (sig === this.lastCombatHudSig) return;
+            this.lastCombatHudSig = sig;
+        } else {
+            this.lastCombatHudSig = '';
+        }
 
         const commands = combat
             ? composeZombieGate(
                 this.model,
                 this.hover,
                 { open: this.leaderboardOpen, rows: this.leaderboardRows },
-                { left: this.left, right: this.right },
-                this.combatHudState(),
+                movePadState,
+                hudState,
                 { hideWorld: true },
             )
             : this.composeOutFrame();
@@ -951,8 +979,11 @@ export class ZombieGateGame extends Component {
 
     private onTouchStart(e: EventTouch) {
         this.pointerDown = true;
+        if (this.hover) {
+            this.hover = null;
+            this.renderDirty = true;
+        }
         const p = this.pointerToCompose(e.getUILocation());
-        this.setHover(p.x, p.y);
         if (this.beginHeroPreviewDrag(p.x, p.y)) return;
         // Node hold-hit may already own this touch.
         if (this.padPointer) return;
@@ -964,9 +995,9 @@ export class ZombieGateGame extends Component {
             ? hitMovePad(p.x, p.y, this.playHeight) : null;
         if (pad) {
             this.padPointer = true;
-            this.left = pad === 'left';
-            this.right = pad === 'right';
-            this.renderDirty = true;
+            this.left = false;
+            this.right = false;
+            this.pressLaneDir(pad === 'left' ? -1 : 1);
             return;
         }
         if (this.hitAnySkillBar(p.x, p.y)) return;
@@ -974,7 +1005,6 @@ export class ZombieGateGame extends Component {
     }
     private onTouchMove(e: EventTouch) {
         const p = this.pointerToCompose(e.getUILocation());
-        this.setHover(p.x, p.y);
         if (this.dragHeroPreview(p.x, p.y)) return;
         if (!this.pointerDown || this.padPointer) return;
         this.move(p.x);
@@ -1022,9 +1052,9 @@ export class ZombieGateGame extends Component {
             ? hitMovePad(p.x, p.y, this.playHeight) : null;
         if (pad) {
             this.padPointer = true;
-            this.left = pad === 'left';
-            this.right = pad === 'right';
-            this.renderDirty = true;
+            this.left = false;
+            this.right = false;
+            this.pressLaneDir(pad === 'left' ? -1 : 1);
         }
     }
     private onMouseMove(e: EventMouse) {
@@ -1075,8 +1105,8 @@ export class ZombieGateGame extends Component {
             return;
         }
         if (this.isFrozen()) return;
-        if (e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) this.left = true;
-        if (e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) this.right = true;
+        if ((e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) && !this.left) this.pressLaneDir(-1);
+        if ((e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) && !this.right) this.pressLaneDir(1);
         if (this.model.phase === 'playing' && !this.leaderboardOpen) {
             if (e.keyCode === KeyCode.DIGIT_1 || e.keyCode === KeyCode.KEY_J) { this.triggerSkill(0); return; }
             if (e.keyCode === KeyCode.DIGIT_2 || e.keyCode === KeyCode.KEY_K) { this.triggerSkill(1); return; }

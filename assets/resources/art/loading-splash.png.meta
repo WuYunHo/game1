@@ -131,7 +131,7 @@
     "fixAlphaTransparencyArtifacts": true,
     "redirect": "24d49da2-cac2-4363-835d-febc4d2317d5@6c48a",
     "compressSettings": {
-      "useCompressTexture": true
+      "useCompressTexture": false
     }
   }
 }

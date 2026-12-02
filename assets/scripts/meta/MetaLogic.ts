@@ -1,12 +1,14 @@
 import type { RunModifiers } from '../core/ZombieGateModel';
 import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
-    TALENT_DEFS, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
+    HERO_DEFS, TALENT_DEFS, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
 } from './MetaDefs';
 import {
-    cloneMetaSave, getArmoryDef, getBlessingDef, getHeroDef, getMaxUnlockedStage, getStageDef,
-    getTalentDef, getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls,
-    getWeaponUpgradeCost, isStageCleared, isStageUnlocked, isWeaponUnlocked,
+    cloneMetaSave, getArmoryDef, getBlessingDef, getHeroAwakenCost, getHeroAwakenLevel,
+    getHeroDef, getHeroLevel, getHeroTotalBonuses, getHeroUpgradeCost, getMaxUnlockedStage,
+    getStageDef, getTalentAwakenCost, getTalentDef, getTalentTotalBonuses, getTalentUpgradeCost,
+    getWeaponAwakenBonuses, getWeaponAwakenCost, getWeaponAwakenLevel, getWeaponLevel,
+    getWeaponLevelMuls, getWeaponUpgradeCost, isStageCleared, isStageUnlocked, isWeaponUnlocked,
     resolveWeaponDef, sanitizeMetaSave,
 } from './MetaSave';
 import type {
@@ -16,11 +18,30 @@ import type {
 
 export function upgradeMetaTalent(save: MetaSave, id: TalentId): MetaActionResult {
     const cost = getTalentUpgradeCost(save, id);
-    if (cost === null) return { ok: false, reason: '该天赋已满级', save };
+    if (cost === null) return { ok: false, reason: '该天赋已满级，可消耗 VISA核心觉醒', save };
     if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
     const next = cloneMetaSave(save);
     next.rice -= cost;
     next.talents[id] += 1;
+    return { ok: true, save: next };
+}
+
+export function awakenMetaTalent(save: MetaSave, id: TalentId): MetaActionResult {
+    const def = TALENT_DEFS.find(t => t.id === id);
+    if (!def) return { ok: false, reason: '未知天赋', save };
+    const lv = save.talents[id] ?? 0;
+    if (lv < def.maxLevel) {
+        return { ok: false, reason: `需先将「${def.name}」升至满级（${def.maxLevel}级）才可觉醒`, save };
+    }
+    const cost = getTalentAwakenCost(save, id);
+    if (cost === null) return { ok: false, reason: '该天赋已达最高觉醒阶数', save };
+    if (save.visaCores < cost) {
+        return { ok: false, reason: `VISA核心不足（需要 ${cost}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= cost;
+    next.talentAwakenings[id] = (next.talentAwakenings[id] ?? 0) + 1;
+    next.talents[id] = 0;
     return { ok: true, save: next };
 }
 
@@ -73,11 +94,62 @@ export function upgradeMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | 
     if (!def) return { ok: false, reason: '未知武器', save };
     if (save.unlockedWeapons.indexOf(def.id) < 0) return { ok: false, reason: '请先解锁武器再强化', save };
     const cost = getWeaponUpgradeCost(save, def.id);
-    if (cost === null) return { ok: false, reason: '武器已满级', save };
+    if (cost === null) return { ok: false, reason: '武器已满级，可消耗 VISA核心觉醒', save };
     if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
     const next = cloneMetaSave(save);
     next.rice -= cost;
     next.weaponLevels[def.id] = (next.weaponLevels[def.id] ?? 1) + 1;
+    return { ok: true, save: next };
+}
+
+export function awakenMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | number): MetaActionResult {
+    const def = resolveWeaponDef(idOrTier);
+    if (!def) return { ok: false, reason: '未知武器', save };
+    if (save.unlockedWeapons.indexOf(def.id) < 0) return { ok: false, reason: '请先解锁武器再觉醒', save };
+    const lv = getWeaponLevel(save, def.id);
+    if (lv < def.maxLevel) {
+        return { ok: false, reason: `需先将「${def.name}」强化至满级（LV.${def.maxLevel}）才可觉醒`, save };
+    }
+    const cost = getWeaponAwakenCost(save, def.id);
+    if (cost === null) return { ok: false, reason: '该武器已达最高觉醒阶数', save };
+    if (save.visaCores < cost) {
+        return { ok: false, reason: `VISA核心不足（需要 ${cost}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= cost;
+    next.weaponAwakenings[def.id] = (next.weaponAwakenings[def.id] ?? 0) + 1;
+    next.weaponLevels[def.id] = 1;
+    return { ok: true, save: next };
+}
+
+export function upgradeMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return { ok: false, reason: '未知英雄角色', save };
+    const cost = getHeroUpgradeCost(save, id);
+    if (cost === null) return { ok: false, reason: '英雄已满级，可消耗 VISA核心觉醒', save };
+    if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
+    const next = cloneMetaSave(save);
+    next.rice -= cost;
+    next.heroLevels[id] = getHeroLevel(save, id) + 1;
+    return { ok: true, save: next };
+}
+
+export function awakenMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return { ok: false, reason: '未知英雄角色', save };
+    const lv = getHeroLevel(save, id);
+    if (lv < def.maxLevel) {
+        return { ok: false, reason: `需先将「${def.name}」升至满级（LV.${def.maxLevel}）才可觉醒`, save };
+    }
+    const cost = getHeroAwakenCost(save, id);
+    if (cost === null) return { ok: false, reason: '该英雄已达最高觉醒阶数', save };
+    if (save.visaCores < cost) {
+        return { ok: false, reason: `VISA核心不足（需要 ${cost}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= cost;
+    next.heroAwakenings[id] = getHeroAwakenLevel(save, id) + 1;
+    next.heroLevels[id] = 1;
     return { ok: true, save: next };
 }
 
@@ -186,10 +258,12 @@ export function computeMetaOverview(
     weaponOverride?: WeaponId | string | number,
 ): MetaOverview {
     const stageDef = getStageDef(save.selectedStage);
-    const heroDef = getHeroDef(heroOverride ?? save.selectedHero);
+    const heroId = heroOverride ?? save.selectedHero;
+    const heroBonuses = getHeroTotalBonuses(save, heroId);
+    const talentBonuses = getTalentTotalBonuses(save);
     const weaponDef = getArmoryDef(weaponOverride ?? save.selectedWeapon ?? save.equippedWeapon);
     let difficulty = stageDef.baseDifficulty;
-    let ricePct = (save.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    let ricePct = talentBonuses.riceBonusPct + heroBonuses.riceBonusPct;
     for (const affixId of save.activeAffixes) {
         const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
         if (!affix) continue;
@@ -197,22 +271,27 @@ export function computeMetaOverview(
         ricePct += affix.riceBonusPct;
     }
     const wLv = getWeaponLevel(save, weaponDef.id);
+    const wAw = getWeaponAwakenLevel(save, weaponDef.id);
     const wLvMuls = getWeaponLevelMuls(wLv);
-    const baseDmg = (1 + (save.talents.firepower ?? 0) * 0.18)
-        * (heroDef.damageMul ?? 1)
+    const wAwBonuses = getWeaponAwakenBonuses(wAw);
+    const baseDmg = talentBonuses.damageMul
+        * heroBonuses.damageMul
         * (weaponDef.damageMul ?? 1)
-        * wLvMuls.dmgMul;
-    const baseInt = (1 - (save.talents.fire_rate ?? 0) * 0.07)
-        * (heroDef.intervalMul ?? 1)
+        * wLvMuls.dmgMul
+        * wAwBonuses.dmgMul;
+    const baseInt = talentBonuses.intervalMul
+        * heroBonuses.intervalMul
         * (weaponDef.intervalMul ?? 1)
-        * wLvMuls.intMul;
-    const rawRange = 5.5
-        + (save.talents.fire_range ?? 0) * 0.45
-        + (heroDef.fireRangeDelta ?? 0)
-        + (weaponDef.fireRangeDelta ?? 0);
+        * wLvMuls.intMul
+        * wAwBonuses.intMul;
+    const rawRange = 6.0
+        + talentBonuses.fireRangeDelta
+        + heroBonuses.fireRangeDelta
+        + (weaponDef.fireRangeDelta ?? 0)
+        + wAwBonuses.fireRangeDelta;
     return {
-        initialUnits: Math.max(1, 1 + (save.talents.squad_start ?? 0) + (heroDef.initialUnitsDelta ?? 0)),
-        maxUnits: Math.max(12, 40 + (save.talents.squad_cap ?? 0) * 8 + (heroDef.maxUnitsDelta ?? 0)),
+        initialUnits: Math.max(1, 1 + talentBonuses.initialUnitsDelta + heroBonuses.initialUnitsDelta),
+        maxUnits: Math.max(12, 40 + talentBonuses.maxUnitsDelta + heroBonuses.maxUnitsDelta),
         damageMul: Math.round(baseDmg * 100) / 100,
         intervalMul: Math.max(0.45, Math.round(baseInt * 100) / 100),
         fireRange: Math.max(3.5, Math.round(rawRange * 100) / 100),
@@ -221,6 +300,9 @@ export function computeMetaOverview(
         equippedWeaponId: weaponDef.id,
         equippedWeaponTier: weaponDef.tier,
         equippedWeaponLevel: wLv,
+        equippedWeaponAwaken: wAw,
+        selectedHeroLevel: heroBonuses.level,
+        selectedHeroAwaken: heroBonuses.awaken,
     };
 }
 
@@ -232,7 +314,10 @@ export function buildRunConfigFromMeta(
     void nowMs;
     const stageDef = getStageDef(save.selectedStage);
     const heroDef = getHeroDef(save.selectedHero);
+    const heroBonuses = getHeroTotalBonuses(save, heroDef.id);
+    const talentBonuses = getTalentTotalBonuses(save);
     const weaponDef = getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
+    const wAwBonuses = getWeaponAwakenBonuses(getWeaponAwakenLevel(save, weaponDef.id));
     const blessing = blessingId ? getBlessingDef(blessingId) : null;
     const overview = computeMetaOverview(save);
 
@@ -241,7 +326,7 @@ export function buildRunConfigFromMeta(
     let damageMul = overview.damageMul;
     let intervalMul = overview.intervalMul;
     let difficulty = overview.difficulty;
-    let goodGateBonus = heroDef.goodGateBonus ?? 0;
+    let goodGateBonus = heroBonuses.goodGateBonus;
     let badGatePenalty = 0;
     let tankBonusHp = 0;
 
@@ -252,7 +337,7 @@ export function buildRunConfigFromMeta(
         badGatePenalty += affix.badGatePenalty ?? 0;
     }
 
-    let ricePct = (save.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    let ricePct = talentBonuses.riceBonusPct + heroBonuses.riceBonusPct;
     for (const affixId of save.activeAffixes) {
         const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
         if (affix) ricePct += affix.riceBonusPct;
@@ -277,9 +362,10 @@ export function buildRunConfigFromMeta(
     const riceMultiplier = Math.round(stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100) * 100) / 100;
     const blessingName = blessing ? blessing.name : '无祝福';
     const fireRangeBonus = Math.round((
-        (save.talents.fire_range ?? 0) * 0.45
-        + (heroDef.fireRangeDelta ?? 0)
+        talentBonuses.fireRangeDelta
+        + heroBonuses.fireRangeDelta
         + (weaponDef.fireRangeDelta ?? 0)
+        + wAwBonuses.fireRangeDelta
     ) * 100) / 100;
 
     return {
@@ -344,7 +430,9 @@ export function settleMetaRun(
     next.stats.bestScore = Math.max(next.stats.bestScore, Math.floor(summary.score));
     next.stats.bestPeakUnits = Math.max(next.stats.bestPeakUnits, Math.floor(summary.peakUnits));
 
-    let ricePct = (next.talents.rice_yield ?? 0) * 15 + (heroDef.riceBonusPct ?? 0);
+    const talentBonuses = getTalentTotalBonuses(next);
+    const heroBonuses = getHeroTotalBonuses(next, heroDef.id);
+    let ricePct = talentBonuses.riceBonusPct + heroBonuses.riceBonusPct;
     for (const affixId of summary.affixes) {
         const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
         if (affix) ricePct += affix.riceBonusPct;
@@ -352,10 +440,10 @@ export function settleMetaRun(
     if (blessing?.riceBonusPct) ricePct += blessing.riceBonusPct;
 
     const riceMul = stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100);
-    const elapsedPart = Math.max(0, summary.elapsed) * 0.6;
-    const killPart = Math.max(0, summary.kills) * 1.4;
-    const clearPart = summary.won ? (28 + stageDef.id * 12) : 6;
-    const riceBase = Math.max(8, Math.round(elapsedPart + killPart + clearPart));
+    const elapsedPart = Math.max(0, summary.elapsed) * 0.8;
+    const killPart = Math.max(0, summary.kills) * 1.6;
+    const clearPart = summary.won ? (32 + stageDef.id * 12) : 14;
+    const riceBase = Math.max(12, Math.round(elapsedPart + killPart + clearPart));
     const riceEarned = Math.max(8, Math.round(riceBase * riceMul));
     const riceBonus = Math.max(0, riceEarned - riceBase);
 
@@ -460,8 +548,8 @@ export function settleMetaRun(
     };
 }
 
-export function computeNextGoalHint(save: MetaSave): { text: string; targetPage: 'talents' | 'weapons' | 'stages' | 'archive' } {
-    // Prefer affordable weapon or rare blessing unlock with VISA cores first, then cheapest talent/weapon upgrade.
+export function computeNextGoalHint(save: MetaSave): { text: string; targetPage: 'talents' | 'weapons' | 'heroes' | 'stages' | 'archive' } {
+    // Prefer affordable weapon or rare blessing unlock with VISA cores first.
     for (const w of ARMORY_DEFS) {
         if (save.unlockedWeapons.indexOf(w.id) < 0 && save.visaCores >= w.unlockVisa) {
             return { text: `可花费 ${w.unlockVisa} VISA核心解锁「${w.name}」！`, targetPage: 'weapons' };
@@ -470,6 +558,30 @@ export function computeNextGoalHint(save: MetaSave): { text: string; targetPage:
     for (const b of BLESSING_DEFS) {
         if (b.unlockVisa > 0 && save.unlockedBlessings.indexOf(b.id) < 0 && save.visaCores >= b.unlockVisa) {
             return { text: `可花费 ${b.unlockVisa} VISA核心解锁祝福「${b.name}」！`, targetPage: 'archive' };
+        }
+    }
+
+    // Next prefer affordable VISA awakening across maxed talents, equipped weapon, or deployed hero.
+    for (const t of TALENT_DEFS) {
+        if ((save.talents[t.id] ?? 0) >= t.maxLevel) {
+            const cost = getTalentAwakenCost(save, t.id);
+            if (cost !== null && save.visaCores >= cost) {
+                return { text: `可花费 ${cost} VISA核心觉醒天赋「${t.name}」！`, targetPage: 'talents' };
+            }
+        }
+    }
+    const eqWeapon = getArmoryDef(save.selectedWeapon);
+    if (getWeaponLevel(save, eqWeapon.id) >= eqWeapon.maxLevel) {
+        const wAwCost = getWeaponAwakenCost(save, eqWeapon.id);
+        if (wAwCost !== null && save.visaCores >= wAwCost) {
+            return { text: `可花费 ${wAwCost} VISA核心觉醒武器「${eqWeapon.name}」！`, targetPage: 'weapons' };
+        }
+    }
+    const depHero = getHeroDef(save.selectedHero);
+    if (getHeroLevel(save, depHero.id) >= depHero.maxLevel) {
+        const hAwCost = getHeroAwakenCost(save, depHero.id);
+        if (hAwCost !== null && save.visaCores >= hAwCost) {
+            return { text: `可花费 ${hAwCost} VISA核心觉醒英雄「${depHero.name}」！`, targetPage: 'heroes' };
         }
     }
 
@@ -492,12 +604,22 @@ export function computeNextGoalHint(save: MetaSave): { text: string; targetPage:
 
     const eqCost = getWeaponUpgradeCost(save, save.selectedWeapon);
     if (eqCost !== null) {
-        const wName = getArmoryDef(save.selectedWeapon).name;
+        const wName = eqWeapon.name;
         return {
             text: save.rice >= eqCost
                 ? `可强化「${wName}」(${eqCost} 米饭)`
                 : `距离强化「${wName}」还差 ${eqCost - save.rice} 米饭`,
             targetPage: 'weapons',
+        };
+    }
+
+    const heroCost = getHeroUpgradeCost(save, save.selectedHero);
+    if (heroCost !== null) {
+        return {
+            text: save.rice >= heroCost
+                ? `可升级英雄「${depHero.name}」(${heroCost} 米饭)`
+                : `距离升级「${depHero.name}」还差 ${heroCost - save.rice} 米饭`,
+            targetPage: 'heroes',
         };
     }
 
