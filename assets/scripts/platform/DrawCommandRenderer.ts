@@ -256,7 +256,10 @@ export class DrawCommandRenderer {
         };
         if (c.kind === 'text') {
             const l = node.addComponent(Label);
-            l.cacheMode = Label.CacheMode.CHAR;
+            // UI text contains many unique CJK characters across multiple font sizes;
+            // CacheMode.CHAR overflows Cocos's shared LetterAtlas and causes later pages
+            // (such as the settlement screen) to render missing/blank characters.
+            l.cacheMode = Label.CacheMode.NONE;
             l.horizontalAlign = HorizontalTextAlignment.CENTER;
             l.verticalAlign = VerticalTextAlignment.CENTER;
             l.overflow = Label.Overflow.NONE;

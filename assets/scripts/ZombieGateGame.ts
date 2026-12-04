@@ -16,8 +16,12 @@ import { LeaderboardRow, LeaderboardService } from './platform/LeaderboardServic
 import { buildFallbackClearedBoard, LB_UI } from './ui/combat/LeaderboardUi';
 import { composeLoadingScreen, LOAD_UI } from './ui/combat/LoadingUi';
 import { MOVE_PAD } from './ui/combat/MovePadUi';
-import { COMBAT_HUD, CONTROL_MODE_KEY } from './ui/combat/CombatHudUi';
+import {
+    COMBAT_HUD, CONTROL_MODE_KEY, DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY,
+    PIXEL_QUALITY_KEY, nextPixelQuality, normalizePixelQuality, type PixelQuality,
+} from './ui/combat/CombatHudUi';
 import { createClickButton, createHoldButton, placeUiButton, type UiButtonHandle } from './platform/UiButton';
+import { AudioFeedback } from './platform/AudioFeedback';
 import { CombatTrack3D } from './render3d/CombatTrack3D';
 import {
     composeOutOfMatchUi, heroShowcaseViewport, outOfMatchHitTargets, weaponShowcaseViewport,
@@ -28,6 +32,10 @@ import { MetaProgressService } from './meta/MetaProgressService';
 import {
     computeMetaOverview, getHeroDef, type BlessingId,
 } from './meta/index';
+import {
+    computeMobileSafeAreaInsets, setSafeAreaInsets,
+    type WeChatMenuButtonLike, type WeChatWindowInfoLike,
+} from './ui/SafeArea';
 
 const { ccclass } = _decorator;
 type ArtKey = 'fish' | 'chatgpt-dragon' | 'claude-book' | 'gemini-cat' | 'grok-axe'
@@ -77,7 +85,8 @@ export class ZombieGateGame extends Component {
     private lastSkillAt = 0;
     /** True while a finger is down on a lane pad (blocks drag-to-lane). */
     private padPointer = false;
-    private controlMode: ControlMode = 'buttons';
+    private controlMode: ControlMode = DEFAULT_CONTROL_MODE;
+    private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
     private controlPopupOpen = false;
     private paused = false;
     private playHeight = 1280;
@@ -91,6 +100,7 @@ export class ZombieGateGame extends Component {
     private outHitActions: string[] = [];
     private lastActionId = '';
     private lastActionAt = 0;
+    private audio = new AudioFeedback();
 
     onLoad() {
         // FIXED_WIDTH: fill left/right; grow height to match device (no letterbox bars).
@@ -98,8 +108,10 @@ export class ZombieGateGame extends Component {
         this.syncPlaySize();
         this.ensureCanvasWidget();
         this.controlMode = this.readControlMode();
+        this.pixelQuality = this.readPixelQuality();
         this.outCtrl.syncFromSave();
         this.track = new CombatTrack3D(this.node.scene, this.node);
+        this.track.setPixelQuality(this.pixelQuality);
         this.track.setVisible(false);
         this.ensureLeaderboardHitNodes();
         this.ensureMovePadHitNodes();
@@ -173,7 +185,7 @@ export class ZombieGateGame extends Component {
             const v = sys.localStorage.getItem(CONTROL_MODE_KEY);
             if (v === 'gesture' || v === 'buttons') return v;
         } catch { /* preview */ }
-        return 'buttons';
+        return DEFAULT_CONTROL_MODE;
     }
 
     private setControlMode(mode: ControlMode) {
@@ -186,6 +198,21 @@ export class ZombieGateGame extends Component {
         this.renderDirty = true;
     }
 
+    private readPixelQuality(): PixelQuality {
+        try {
+            return normalizePixelQuality(sys.localStorage.getItem(PIXEL_QUALITY_KEY));
+        } catch { /* preview */ }
+        return DEFAULT_PIXEL_QUALITY;
+    }
+
+    private setPixelQuality(quality: PixelQuality) {
+        this.pixelQuality = normalizePixelQuality(quality);
+        try { sys.localStorage.setItem(PIXEL_QUALITY_KEY, this.pixelQuality); } catch { /* preview */ }
+        this.track?.setPixelQuality(this.pixelQuality);
+        this.renderDirty = true;
+        this.readyRendered = false;
+    }
+
     private isFrozen(): boolean {
         return this.paused || this.controlPopupOpen;
     }
@@ -194,12 +221,85 @@ export class ZombieGateGame extends Component {
         return this.model.phase === 'playing' || this.model.phase === 'intro';
     }
 
-    /** Match presentation + node size to the actual FIXED_WIDTH visible height. */
+    /** Match presentation + node size to the actual FIXED_WIDTH visible height, and sync mobile safe area. */
     private syncPlaySize() {
         const visible = view.getVisibleSize();
         const h = Math.max(960, Math.round(visible.height));
         setPlayHeight(h);
         this.playHeight = getPlayHeight();
+        this.syncSafeArea(visible);
+    }
+
+    private syncSafeArea(visible: { width: number; height: number }) {
+        let cocosSafeRect: { x: number; y: number; width: number; height: number } | null = null;
+        try {
+            if (typeof sys.getSafeAreaRect === 'function') {
+                const r = sys.getSafeAreaRect();
+                if (r) cocosSafeRect = { x: r.x, y: r.y, width: r.width, height: r.height };
+            }
+        } catch { /* preview / unsupported */ }
+
+        let wxWindowInfo: WeChatWindowInfoLike | null = null;
+        let wxMenuButton: WeChatMenuButtonLike | null = null;
+        const wxObj = (globalThis as unknown as {
+            wx?: {
+                getWindowInfo?: () => WeChatWindowInfoLike;
+                getSystemInfoSync?: () => WeChatWindowInfoLike;
+                getMenuButtonBoundingClientRect?: () => WeChatMenuButtonLike;
+            };
+        }).wx;
+        if (wxObj) {
+            try {
+                wxWindowInfo = typeof wxObj.getWindowInfo === 'function'
+                    ? wxObj.getWindowInfo()
+                    : typeof wxObj.getSystemInfoSync === 'function'
+                        ? wxObj.getSystemInfoSync()
+                        : null;
+            } catch { /* ignore */ }
+            try {
+                if (typeof wxObj.getMenuButtonBoundingClientRect === 'function') {
+                    wxMenuButton = wxObj.getMenuButtonBoundingClientRect();
+                }
+            } catch { /* ignore */ }
+        }
+
+        let cssInsets: { top: number; bottom: number; left: number; right: number; viewportW: number; viewportH: number } | null = null;
+        if (!wxObj && typeof document !== 'undefined' && document.body && typeof getComputedStyle === 'function') {
+            try {
+                const probe = document.createElement('div');
+                probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;'
+                    + 'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);'
+                    + 'padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);';
+                document.body.appendChild(probe);
+                const cs = getComputedStyle(probe);
+                const top = parseFloat(cs.paddingTop) || 0;
+                const bottom = parseFloat(cs.paddingBottom) || 0;
+                const left = parseFloat(cs.paddingLeft) || 0;
+                const right = parseFloat(cs.paddingRight) || 0;
+                document.body.removeChild(probe);
+                if (top > 0 || bottom > 0 || left > 0 || right > 0) {
+                    cssInsets = {
+                        top,
+                        bottom,
+                        left,
+                        right,
+                        viewportW: typeof window !== 'undefined' ? window.innerWidth : 0,
+                        viewportH: typeof window !== 'undefined' ? window.innerHeight : 0,
+                    };
+                }
+            } catch { /* ignore */ }
+        }
+
+        const insets = computeMobileSafeAreaInsets({
+            playW: W,
+            playH: this.playHeight,
+            visibleSize: visible,
+            cocosSafeRect,
+            wxWindowInfo,
+            wxMenuButton,
+            cssInsets,
+        });
+        setSafeAreaInsets(insets, this.playHeight);
     }
 
     /** Stretch root to full visible area (width locked to 720 design). */
@@ -265,7 +365,8 @@ export class ZombieGateGame extends Component {
     private layoutLeaderboardHitNodes() {
         const h = this.playHeight;
         if (this.lbHitNode?.isValid) {
-            placeUiButton(this.lbHitNode, LB_UI.buttonX, LB_UI.buttonY, W, h);
+            const open = leaderboardButtonHit();
+            placeUiButton(this.lbHitNode, open.cx, open.cy, W, h);
             this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat());
         }
         if (this.lbCloseHitNode?.isValid) {
@@ -278,6 +379,7 @@ export class ZombieGateGame extends Component {
     private outOfMatchState(): OutOfMatchState {
         return this.outCtrl.toViewState(this.model, {
             controlMode: this.controlMode,
+            pixelQuality: this.pixelQuality,
             hasLive3dBackdrop: Boolean(this.track?.isReady()),
         });
     }
@@ -342,6 +444,8 @@ export class ZombieGateGame extends Component {
         if (id === this.lastActionId && now - this.lastActionAt < 120) return;
         this.lastActionId = id;
         this.lastActionAt = now;
+        this.audio.unlock();
+        this.audio.playUiClick();
 
         const handled = this.outCtrl.handleAction(id, {
             onToggleLeaderboard: () => { void this.toggleLeaderboard(); },
@@ -349,6 +453,11 @@ export class ZombieGateGame extends Component {
             onToggleControlMode: () => {
                 const next = this.controlMode === 'buttons' ? 'gesture' : 'buttons';
                 this.setControlMode(next);
+                return next;
+            },
+            onCyclePixelQuality: () => {
+                const next = nextPixelQuality(this.pixelQuality);
+                this.setPixelQuality(next);
                 return next;
             },
         });
@@ -692,7 +801,10 @@ export class ZombieGateGame extends Component {
                 this.renderDirty = true;
             }
         }
-        if (!this.isFrozen()) this.model.tick(dt);
+        if (!this.isFrozen()) {
+            this.model.tick(dt);
+            this.audio.consume(this.model.drainSfxEvents());
+        }
         if (this.model.phase !== this.lastPhase) {
             if (this.model.phase === 'won' || this.model.phase === 'lost') {
                 const { highestClearedStage } = this.outCtrl.recordRunResult(this.model);
@@ -947,7 +1059,7 @@ export class ZombieGateGame extends Component {
     }
 
     private inHeroPreviewViewport(x: number, y: number): boolean {
-        if (!this.bootDone || this.inCombat() || this.leaderboardOpen) return false;
+        if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen) return false;
         if (this.outCtrl.page === 'heroes' && this.outCtrl.heroTab === 'roster') {
             const vp = heroShowcaseViewport(this.playHeight);
             return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1;
@@ -978,6 +1090,7 @@ export class ZombieGateGame extends Component {
     }
 
     private onTouchStart(e: EventTouch) {
+        this.audio.unlock();
         this.pointerDown = true;
         if (this.hover) {
             this.hover = null;
@@ -1040,6 +1153,7 @@ export class ZombieGateGame extends Component {
     }
     private onMouseDown(e: EventMouse) {
         if (e.getButton() !== 0) return;
+        this.audio.unlock();
         this.pointerDown = true;
         const p = this.pointerToCompose(e.getUILocation());
         this.setHover(p.x, p.y);
@@ -1083,6 +1197,7 @@ export class ZombieGateGame extends Component {
         this.tap(p.x, p.y);
     }
     private onKeyDown(e: EventKeyboard) {
+        this.audio.unlock();
         if (e.keyCode === KeyCode.KEY_P || e.keyCode === KeyCode.ESCAPE) {
             if (this.inCombat()) {
                 if (this.controlPopupOpen) { this.closeControlPopup(); return; }
@@ -1090,6 +1205,14 @@ export class ZombieGateGame extends Component {
                 return;
             }
             if (this.leaderboardOpen) { this.closeLeaderboard(); return; }
+            if (this.outCtrl.settingsOpen) {
+                this.outCtrl.settingsOpen = false;
+                this.outCtrl.resetConfirmPending = false;
+                this.renderDirty = true;
+                this.readyRendered = false;
+                this.syncOutOfMatchHitNodes();
+                return;
+            }
             if (this.outCtrl.page !== 'lobby' && this.outCtrl.page !== 'results') {
                 this.outCtrl.page = 'lobby';
                 this.outCtrl.resetConfirmPending = false;
@@ -1116,7 +1239,7 @@ export class ZombieGateGame extends Component {
             void this.toggleLeaderboard();
             return;
         }
-        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen) {
+        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen && !this.outCtrl.settingsOpen) {
             if (this.outCtrl.page === 'lobby') this.handleOutOfMatchAction('start-flow');
             else if (this.outCtrl.page === 'results') this.handleOutOfMatchAction('result-retry');
         }

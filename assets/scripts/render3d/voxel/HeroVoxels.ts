@@ -1,6 +1,6 @@
 import { VoxelGrid, fillEllipsoid, type VoxelGeometryData } from './VoxelGrid';
 
-export function buildFishGeometry(): VoxelGeometryData {
+export function buildFishGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Dark navy boots & short leg peeks (y = 0..4)
@@ -287,7 +287,7 @@ export function buildFishGeometry(): VoxelGeometryData {
     g.set(hx + 2, 26, hz - 3, '#8fa848');
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 
@@ -297,7 +297,7 @@ export function buildFishGeometry(): VoxelGeometryData {
  * cream snout with mustache & two buck teeth, cream belly with chest spot, and curled fluffy tail.
  * Front faces -Z, grounded at minPos.y = 0.
  */
-export function buildSquirrelGeometry(): VoxelGeometryData {
+export function buildSquirrelGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Plump rodent feet (y = 0..1)
@@ -473,7 +473,7 @@ export function buildSquirrelGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 
@@ -528,7 +528,7 @@ function sculptChibiHead(
  * white & silver layered ceremonial dress, curled dragon tail, and hovering pale-blue mini spirit.
  * Front faces -Z, grounded at minPos.y = 0.
  */
-export function buildDragonGeometry(): VoxelGeometryData {
+export function buildDragonGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Silver-white shoes & legs (y = 0..4)
@@ -672,7 +672,7 @@ export function buildDragonGeometry(): VoxelGeometryData {
     g.set(-9, 16, -2, '#3c4d73');
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -681,7 +681,7 @@ export function buildDragonGeometry(): VoxelGeometryData {
  * cream & olive scholar dress with rust-orange sash, holding an open spellbook in front.
  * Front faces -Z, grounded at minPos.y = 0.
  */
-export function buildBookGeometry(): VoxelGeometryData {
+export function buildBookGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Taupe scholar shoes & socks (y = 0..4)
@@ -799,7 +799,7 @@ export function buildBookGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -808,7 +808,7 @@ export function buildBookGeometry(): VoxelGeometryData {
  * heterochromia crimson & gold eyes, glowing cyan star hairpin, dark starlight dress & curled cat tail.
  * Front faces -Z, grounded at minPos.y = 0.
  */
-export function buildCatGeometry(): VoxelGeometryData {
+export function buildCatGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Dark boots & white-cuffed lilac socks (y = 0..4)
@@ -943,7 +943,7 @@ export function buildCatGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -952,7 +952,7 @@ export function buildCatGeometry(): VoxelGeometryData {
  * black-and-crimson gothic battle dress with gold trim, and a giant black-and-gold double battleaxe.
  * Front faces -Z, grounded at minPos.y = 0.
  */
-export function buildAxeGeometry(): VoxelGeometryData {
+export function buildAxeGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Black gothic boots with crimson trim (y = 0..4)
@@ -1091,27 +1091,27 @@ export function buildAxeGeometry(): VoxelGeometryData {
     g.set(axX - 1, 21, axZ - 1, '#ffd452', true);
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /** Build the 3D voxel model for any mascot hero id ('fish' | 'dragon' | 'book' | 'cat' | 'axe'). */
-export function buildHeroVoxelGeometry(heroId: string): VoxelGeometryData {
+export function buildHeroVoxelGeometry(heroId: string, resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     switch (heroId) {
         case 'dragon':
         case 'chatgpt-dragon':
-            return buildDragonGeometry();
+            return buildDragonGeometry(resolutionScale);
         case 'book':
         case 'claude-book':
-            return buildBookGeometry();
+            return buildBookGeometry(resolutionScale);
         case 'cat':
         case 'gemini-cat':
-            return buildCatGeometry();
+            return buildCatGeometry(resolutionScale);
         case 'axe':
         case 'grok-axe':
-            return buildAxeGeometry();
+            return buildAxeGeometry(resolutionScale);
         case 'fish':
         default:
-            return buildFishGeometry();
+            return buildFishGeometry(resolutionScale);
     }
 }
 

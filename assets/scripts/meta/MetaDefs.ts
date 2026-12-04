@@ -1,3 +1,4 @@
+import { stageHpMultiplier } from '../core/ZombieGateConfig';
 import type {
     AchievementDef, ArmoryWeaponDef, BlessingDef, BlessingId, HeatAffixDef, HeroDef,
     StageDef, StageThemeDef, TalentDef,
@@ -360,6 +361,7 @@ export function buildStageDef(id: number): StageDef {
     const baseDifficulty = Math.round(
         (0.80 + Math.min(n, 10) * 0.15 + Math.max(0, n - 10) * 0.09 + (isMilestone ? 0.08 : 0)) * 100,
     ) / 100;
+    const stageHpMul = stageHpMultiplier(stageId);
     const riceMul = Math.round((1.0 + n * 0.18 + (isMilestone ? 0.15 : 0)) * 100) / 100;
     const firstClearVisa = isMilestone ? 3 : 2;
     const repeatClearVisa = isMilestone ? 2 : 1;
@@ -376,6 +378,7 @@ export function buildStageDef(id: number): StageDef {
         fullTitle,
         duration,
         baseDifficulty,
+        stageHpMul,
         unlockVisa: 0,
         requiresStage: stageId > 1 ? stageId - 1 : undefined,
         riceMul,

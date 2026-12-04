@@ -173,5 +173,46 @@ test('greedy meshing, static bay/road merging, LOD models, and HUD frame signatu
     assert.ok(redraws < 55, `HUD should skip most unchanged frames over 120 ticks, redrew ${redraws}`);
 });
 
+test('voxel models support 1, 1/2, and 1/4 resolution downsampling with grounded bounds and shrinking complexity', () => {
+    const {
+        buildHeroVoxelGeometry, buildSquirrelGeometry, buildWeaponVoxelGeometry,
+    } = require('../assets/scripts/render3d/voxel/index.ts');
+
+    for (const heroId of ['fish', 'dragon', 'book', 'cat', 'axe']) {
+        const g1 = buildHeroVoxelGeometry(heroId, 1);
+        const g2 = buildHeroVoxelGeometry(heroId, 2);
+        const g4 = buildHeroVoxelGeometry(heroId, 4);
+        assert.ok(g1.voxelCount > g2.voxelCount && g2.voxelCount > g4.voxelCount, `${heroId} voxel count should shrink across 1 -> 1/2 -> 1/4`);
+        assert.ok(g1.faceCount > g2.faceCount && g2.faceCount > g4.faceCount, `${heroId} face count should shrink across 1 -> 1/2 -> 1/4`);
+        for (const [label, g] of [['1', g1], ['1/2', g2], ['1/4', g4]]) {
+            assert.ok(g.positions.length > 0 && g.positions.length / 3 < 65535, `${heroId}@${label} vertex count`);
+            assert.ok(Math.abs(g.minPos.y) < 1e-6, `${heroId}@${label} should ground at y=0, got ${g.minPos.y}`);
+            assert.ok(g.maxPos.y >= 1.1 && g.maxPos.y <= 1.85, `${heroId}@${label} height ${g.maxPos.y}`);
+        }
+    }
+
+    const sq1 = buildSquirrelGeometry(1);
+    const sq2 = buildSquirrelGeometry(2);
+    const sq4 = buildSquirrelGeometry(4);
+    assert.ok(sq1.voxelCount > sq2.voxelCount && sq2.voxelCount > sq4.voxelCount);
+    assert.ok(sq1.faceCount > sq2.faceCount && sq2.faceCount > sq4.faceCount);
+    for (const [label, g] of [['1', sq1], ['1/2', sq2], ['1/4', sq4]]) {
+        assert.ok(Math.abs(g.minPos.y) < 1e-6, `squirrel@${label} minY=${g.minPos.y}`);
+        assert.ok(g.maxPos.y >= 1.1 && g.maxPos.y <= 1.6, `squirrel@${label} maxY=${g.maxPos.y}`);
+    }
+
+    for (const weaponId of ['bushaoxin', 'shaoxin', 'hangbao', 'hongwen', 'dajieguo']) {
+        const w1 = buildWeaponVoxelGeometry(weaponId, 1);
+        const w2 = buildWeaponVoxelGeometry(weaponId, 2);
+        const w4 = buildWeaponVoxelGeometry(weaponId, 4);
+        assert.ok(w1.voxelCount > w2.voxelCount && w2.voxelCount > w4.voxelCount);
+        for (const [label, g] of [['1', w1], ['1/2', w2], ['1/4', w4]]) {
+            assert.ok(Math.abs(g.minPos.y) < 1e-6, `weapon ${weaponId}@${label} minY=${g.minPos.y}`);
+            assert.ok(g.positions.length > 0);
+        }
+    }
+});
+
+
 
 

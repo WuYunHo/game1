@@ -11,11 +11,12 @@ import {
 } from '../../../meta/index';
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
     lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, weaponShowcaseViewport,
+    text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function heroSubTabs(
     cmds: DrawCommand[],
@@ -24,6 +25,7 @@ export function heroSubTabs(
     meta: MetaSave,
     activeTab: 'roster' | 'talents',
     previewHeroId?: HeroId,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const deployed = getHeroDef(meta.selectedHero);
     const preview = getHeroDef(previewHeroId ?? meta.selectedHero);
@@ -35,9 +37,9 @@ export function heroSubTabs(
             ? `当前上阵：${deployed.name} · ${deployed.codename}（${lvTag}）`
             : `预览中：${preview.name}（${lvTag}） · 米饭升级 / 满级核心觉醒`)
         : `当前上阵：${deployed.name} · 米饭升级天赋，满级耗VISA核心觉醒并重置等级`;
-    stationHeader(cmds, '英雄主界面', subtitle, 138, 60);
+    stationHeader(cmds, '英雄主界面', subtitle, 138, 60, safe);
 
-    const tabY = 198;
+    const tabY = 198 + safe.top;
     const tabs: Array<['roster' | 'talents', string, string, OutOfMatchIconKind]> = [
         ['roster', 'hero-tab-roster', `英雄列表 (${HERO_DEFS.length})`, 'hero'],
         ['talents', 'hero-tab-talents', '营地天赋', 'talent'],
@@ -78,6 +80,7 @@ export function heroRosterPage(
     meta: MetaSave,
     state: OutOfMatchState,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const previewHero = getHeroDef(state.previewHeroId ?? meta.selectedHero);
     const isDeployed = previewHero.id === meta.selectedHero;
@@ -87,11 +90,11 @@ export function heroRosterPage(
     const heroAwCost = getHeroAwakenCost(meta, previewHero.id);
     const heroMaxed = heroUpCost === null;
     const live3d = state.hasLive3dBackdrop === true;
-    heroSubTabs(cmds, hits, hover, meta, 'roster', previewHero.id);
+    heroSubTabs(cmds, hits, hover, meta, 'roster', previewHero.id, safe);
 
     const overview = computeMetaOverview(meta, previewHero.id);
-    const m = heroDeckMetrics(h);
-    const vp = heroShowcaseViewport(h);
+    const m = heroDeckMetrics(h, safe);
+    const vp = heroShowcaseViewport(h, safe);
     const t = m.t;
 
     // Lobby-style floating corner badges in the open upper 3D showcase stage (non-clickable)
@@ -360,12 +363,13 @@ export function talentsPage(
     hover: { x: number; y: number } | null,
     meta: MetaSave,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    heroSubTabs(cmds, hits, hover, meta, 'talents');
+    heroSubTabs(cmds, hits, hover, meta, 'talents', undefined, safe);
     const overview = computeMetaOverview(meta);
-    const t = layoutT(h);
+    const t = layoutT(usableHeight(h, safe));
 
-    const sumY = 250;
+    const sumY = 250 + safe.top;
     framePlaque(cmds, 'tal-summary', 360, sumY, 648, 40, COLORS.readoutFill, COLORS.readoutBorder, COLORS.cyan, { raised: false });
     const stats: Array<[string, string, string]> = [
         ['开局', `${overview.initialUnits}人`, COLORS.cyanBright],
@@ -379,8 +383,8 @@ export function talentsPage(
         text(cmds, `tal-sum-${i}`, sx, sumY, `${lbl} ${val}`, 16, col);
     }
 
-    const respecY = h - Math.round(lerp(154, 168, t));
-    const gridTop = 280;
+    const respecY = h - safe.bottom - Math.round(lerp(154, 168, t));
+    const gridTop = 280 + safe.top;
     const gridBot = respecY - 38;
     const rowGap = Math.round(lerp(12, 20, t));
     const cardH = Math.min(206, Math.floor((gridBot - gridTop - rowGap * 2) / 3));

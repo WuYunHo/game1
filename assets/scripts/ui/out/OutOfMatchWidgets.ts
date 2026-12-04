@@ -10,6 +10,7 @@ import {
     OUT_UI, type HeroTab, type HeroViewportRect, type OutOfMatchHit,
     type OutOfMatchPage, type OutOfMatchState,
 } from './OutOfMatchTypes';
+import { getSafeAreaInsets, resolveSafeArea, type SafeAreaInsets } from '../SafeArea';
 
 export const COLORS = Object.freeze({
     black: '#090e14',
@@ -114,6 +115,10 @@ export function layoutT(h: number): number {
 
 export function extraH(h: number): number {
     return Math.max(0, h - 1280);
+}
+
+export function usableHeight(h: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()): number {
+    return Math.max(820, h - safe.top - safe.bottom);
 }
 
 export function isHot(hover: { x: number; y: number } | null, x: number, y: number, w: number, h: number): boolean {
@@ -437,10 +442,15 @@ export function button(
     }
 }
 
-export function lobbyDeckMetrics(playH: number, infoOpen: boolean) {
+export function lobbyDeckMetrics(
+    playH: number,
+    infoOpen: boolean,
+    safe?: Partial<SafeAreaInsets> | null,
+) {
     const h = Math.max(960, Math.round(playH));
-    const t = layoutT(h);
-    const navTop = h - 120;
+    const s = resolveSafeArea(safe, h);
+    const t = layoutT(usableHeight(h, s));
+    const navTop = h - s.bottom - 120;
     const ctaW = Math.round(lerp(484, 532, t));
     const ctaH = Math.round(lerp(76, 92, t));
     const ctaBotGap = Math.round(lerp(18, 24, t));
@@ -509,10 +519,11 @@ export function hasAffordableGoal(meta: MetaSave): boolean {
     return false;
 }
 
-export function heroDeckMetrics(playH: number) {
+export function heroDeckMetrics(playH: number, safe?: Partial<SafeAreaInsets> | null) {
     const h = Math.max(960, Math.round(playH));
-    const t = layoutT(h);
-    const navTop = h - 120;
+    const s = resolveSafeArea(safe, h);
+    const t = layoutT(usableHeight(h, s));
+    const navTop = h - s.bottom - 120;
     const rowGap = Math.round(lerp(10, 14, t));
     const cardH = Math.round(lerp(104, 152, t));
     const gridBot = navTop - Math.round(lerp(12, 18, t));
@@ -528,11 +539,13 @@ export function heroDeckMetrics(playH: number) {
 }
 
 /** Interactive full-width 3D voxel showcase viewport in the Hero Main Screen (lobby-style upper stage). */
-export function heroShowcaseViewport(playH = 1280): HeroViewportRect {
-    const { deckTop } = heroDeckMetrics(playH);
+export function heroShowcaseViewport(playH = 1280, safe?: Partial<SafeAreaInsets> | null): HeroViewportRect {
+    const h = Math.max(960, Math.round(playH));
+    const s = resolveSafeArea(safe, h);
+    const { deckTop } = heroDeckMetrics(h, s);
     const x0 = 36;
     const x1 = 684;
-    const y0 = 226;
+    const y0 = 226 + s.top;
     const y1 = deckTop - 4;
     return {
         x: (x0 + x1) * 0.5,
@@ -547,11 +560,13 @@ export function heroShowcaseViewport(playH = 1280): HeroViewportRect {
 }
 
 /** Interactive full-width 3D voxel showcase viewport in the Weapon Main Screen. */
-export function weaponShowcaseViewport(playH = 1280): HeroViewportRect {
-    const { deckTop } = heroDeckMetrics(playH);
+export function weaponShowcaseViewport(playH = 1280, safe?: Partial<SafeAreaInsets> | null): HeroViewportRect {
+    const h = Math.max(960, Math.round(playH));
+    const s = resolveSafeArea(safe, h);
+    const { deckTop } = heroDeckMetrics(h, s);
     const x0 = 36;
     const x1 = 684;
-    const y0 = 180;
+    const y0 = 180 + s.top;
     const y1 = deckTop - 4;
     return {
         x: (x0 + x1) * 0.5,
@@ -577,12 +592,20 @@ export function resolveHeroTab(page: OutOfMatchPage, heroTab?: HeroTab): 'roster
 }
 
 /** Iconic in-battle subway station signboard (`hudTitle` style, large high-contrast typography). */
-export function stationHeader(cmds: DrawCommand[], heading: string, sub: string, y = 144, h = 68) {
-    framePlaque(cmds, 'out-hdr', 360, y, 648, h, COLORS.navy, COLORS.gold, COLORS.brightGold, { rivets: true });
-    cmds.push({ id: 'out-hdr-lamp-l', kind: 'rect', x: 64, y, w: 12, h: 12, fill: COLORS.brightGold, radius: 0 });
-    cmds.push({ id: 'out-hdr-lamp-r', kind: 'rect', x: 656, y, w: 12, h: 12, fill: COLORS.brightGold, radius: 0 });
-    shadowText(cmds, 'out-title', 360, y - Math.round(h * 0.18), heading, h >= 64 ? 28 : 25, COLORS.ink);
-    text(cmds, 'out-sub', 360, y + Math.round(h * 0.26), sub, 14, COLORS.cyanBright);
+export function stationHeader(
+    cmds: DrawCommand[],
+    heading: string,
+    sub: string,
+    y = 144,
+    h = 68,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const cy = y + safe.top;
+    framePlaque(cmds, 'out-hdr', 360, cy, 648, h, COLORS.navy, COLORS.gold, COLORS.brightGold, { rivets: true });
+    cmds.push({ id: 'out-hdr-lamp-l', kind: 'rect', x: 64, y: cy, w: 12, h: 12, fill: COLORS.brightGold, radius: 0 });
+    cmds.push({ id: 'out-hdr-lamp-r', kind: 'rect', x: 656, y: cy, w: 12, h: 12, fill: COLORS.brightGold, radius: 0 });
+    shadowText(cmds, 'out-title', 360, cy - Math.round(h * 0.18), heading, h >= 64 ? 28 : 25, COLORS.ink);
+    text(cmds, 'out-sub', 360, cy + Math.round(h * 0.26), sub, 14, COLORS.cyanBright);
 }
 
 /**
@@ -591,7 +614,13 @@ export function stationHeader(cmds: DrawCommand[], heading: string, sub: string,
  *   and renders translucent deep-sea scrims behind sub-pages so the live 3D tunnel breathes underneath.
  * - Canvas Preview (`!hasLive3dBackdrop`): renders a rich 2D perspective deep-sea coral subway station.
  */
-export function drawBackdrop(cmds: DrawCommand[], state: OutOfMatchState, h: number, clock: number) {
+export function drawBackdrop(
+    cmds: DrawCommand[],
+    state: OutOfMatchState,
+    h: number,
+    clock: number,
+    safe: Readonly<SafeAreaInsets> = resolveSafeArea(state.safeArea, h),
+) {
     const page = state.page;
     const weaponScreen = isWeaponMainScreen(page, state.heroTab);
     const heroTab = resolveHeroTab(page, state.heroTab);
@@ -600,50 +629,56 @@ export function drawBackdrop(cmds: DrawCommand[], state: OutOfMatchState, h: num
     const equippedW = getArmoryDef(state.meta?.selectedWeapon ?? state.selectedWeaponTier);
     const previewW = getArmoryDef(state.previewWeaponId ?? state.meta?.selectedWeapon ?? state.selectedWeaponTier);
     const live3d = state.hasLive3dBackdrop === true;
-    const t = layoutT(h);
-    const eh = extraH(h);
+    const uh = usableHeight(h, safe);
+    const t = layoutT(uh);
+    const eh = extraH(uh);
+    const topOff = safe.top;
 
     if (live3d) {
         if (page === 'lobby') {
-            const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen));
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: 96, w: 720, h: 192, fill: COLORS.abyss, alpha: 0.74 });
+            const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
+            const topH = 192 + topOff;
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.74 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
                 x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.76,
             });
             cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: COLORS.cyan, alpha: 0.55 });
-            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (192 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 200), fill: COLORS.navy, alpha: 0.88 });
-            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (192 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 200), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
         } else if (heroTab === 'roster') {
-            const { deckTop } = heroDeckMetrics(h);
+            const { deckTop } = heroDeckMetrics(h, safe);
             const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: 113, w: 720, h: 226, fill: COLORS.abyss, alpha: 0.78 });
+            const topH = 226 + topOff;
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.78 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
                 x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.80,
             });
             cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: previewHero.accent, alpha: 0.65 });
-            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (226 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 234), fill: COLORS.navy, alpha: 0.88 });
-            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (226 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 234), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
         } else if (weaponScreen) {
-            const { deckTop } = heroDeckMetrics(h);
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: 90, w: 720, h: 180, fill: COLORS.abyss, alpha: 0.78 });
+            const { deckTop } = heroDeckMetrics(h, safe);
+            const topH = 180 + topOff;
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.78 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
                 x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.80,
             });
             cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: previewW.color, alpha: 0.65 });
-            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (180 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 188), fill: COLORS.navy, alpha: 0.88 });
-            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (180 + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - 188), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-l', kind: 'rect', x: 8, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
+            cmds.push({ id: 'live3d-rail-r', kind: 'rect', x: 712, y: (topH + deckTop) * 0.5, w: 6, h: Math.max(40, deckTop - topH - 8), fill: COLORS.navy, alpha: 0.88 });
         } else if (page === 'results') {
-            const winBot = Math.round(lerp(340, 536, t) + eh * 0.35);
+            const winBot = topOff + Math.round(lerp(340, 536, t) + eh * 0.35);
             const won = state.lastSettlement ? state.lastSettlement.won : state.result === 'won';
+            const topH = 188 + topOff;
             cmds.push({
                 id: 'live3d-top-scrim', kind: 'rect',
-                x: 360, y: 94, w: 720, h: 188, fill: won ? '#071b26' : '#1b0b12', alpha: 0.74,
+                x: 360, y: topH * 0.5, w: 720, h: topH, fill: won ? '#071b26' : '#1b0b12', alpha: 0.74,
             });
             const deckH = Math.max(120, h - winBot);
             cmds.push({
@@ -824,21 +859,23 @@ export function drawBackdrop(cmds: DrawCommand[], state: OutOfMatchState, h: num
         cmds.push({ id: 'out-dim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.64 });
     }
     if (page === 'lobby') {
-        const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen));
+        const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
         const deckH = Math.max(120, h - deckTop);
         cmds.push({ id: 'lobby-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.78 });
         cmds.push({ id: 'lobby-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: COLORS.cyan, alpha: 0.65 });
     } else if (heroTab === 'roster') {
-        const { deckTop } = heroDeckMetrics(h);
+        const { deckTop } = heroDeckMetrics(h, safe);
         const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
         const deckH = Math.max(120, h - deckTop);
-        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: 113, w: 720, h: 226, fill: COLORS.abyss, alpha: 0.70 });
+        const topH = 226 + topOff;
+        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.70 });
         cmds.push({ id: 'hero-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.80 });
         cmds.push({ id: 'hero-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: previewHero.accent, alpha: 0.75 });
     } else if (weaponScreen) {
-        const { deckTop } = heroDeckMetrics(h);
+        const { deckTop } = heroDeckMetrics(h, safe);
         const deckH = Math.max(120, h - deckTop);
-        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: 90, w: 720, h: 180, fill: COLORS.abyss, alpha: 0.72 });
+        const topH = 180 + topOff;
+        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.72 });
         cmds.push({ id: 'wp-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.80 });
         cmds.push({ id: 'wp-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 720, h: 3, fill: previewW.color, alpha: 0.75 });
     }
@@ -850,51 +887,61 @@ export function topBar(
     hover: { x: number; y: number } | null,
     meta: MetaSave,
     activePage: OutOfMatchPage,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+    settingsOpen = false,
 ) {
-    const y = OUT_UI.topBarY;
-    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y, w: 720, h: 100, fill: '#0a1622', alpha: 0.92 });
-    cmds.push({ id: 'top-bar-rail', kind: 'rect', x: 360, y: 98, w: 720, h: 3, fill: COLORS.gold });
+    const topOff = safe.top;
+    const leftShift = Math.max(0, safe.left - 14);
+    const rightShift = safe.right;
+    const y = OUT_UI.topBarY + topOff;
+    const bgH = 100 + topOff;
+    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y: bgH * 0.5, w: 720, h: bgH, fill: '#0a1622', alpha: 0.92 });
+    cmds.push({ id: 'top-bar-rail', kind: 'rect', x: 360, y: topOff + 98, w: 720, h: 3, fill: COLORS.gold });
 
     // Non-clickable recessed currency readouts
-    framePlaque(cmds, 'top-rice', 124, y, 204, 68, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
-    cmds.push({ id: 'top-rice-well', kind: 'rect', x: 48, y, w: 46, h: 46, fill: COLORS.well, radius: 0 });
-    pushIcon(cmds, 'top-rice-ico', 'rice', 48, y, COLORS.brightGold, 2.6);
-    text(cmds, 'top-rice-label', 148, y - 14, '米饭', 15, COLORS.gold);
-    shadowText(cmds, 'top-rice-val', 148, y + 13, String(meta.rice), 26, COLORS.brightGold);
+    const riceX = 124 + leftShift;
+    const visaX = 344 + leftShift;
+    framePlaque(cmds, 'top-rice', riceX, y, 204, 68, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
+    cmds.push({ id: 'top-rice-well', kind: 'rect', x: riceX - 76, y, w: 46, h: 46, fill: COLORS.well, radius: 0 });
+    pushIcon(cmds, 'top-rice-ico', 'rice', riceX - 76, y, COLORS.brightGold, 2.6);
+    text(cmds, 'top-rice-label', riceX + 24, y - 14, '米饭', 15, COLORS.gold);
+    shadowText(cmds, 'top-rice-val', riceX + 24, y + 13, String(meta.rice), 26, COLORS.brightGold);
 
-    framePlaque(cmds, 'top-visa', 344, y, 204, 68, COLORS.readoutFill, COLORS.cyan, COLORS.cyanBright, { raised: false });
-    cmds.push({ id: 'top-visa-well', kind: 'rect', x: 268, y, w: 46, h: 46, fill: COLORS.well, radius: 0 });
-    pushIcon(cmds, 'top-visa-ico', 'visa', 268, y, COLORS.cyanBright, 2.6);
-    text(cmds, 'top-visa-label', 368, y - 14, 'VISA核心', 15, COLORS.cyanBright);
-    shadowText(cmds, 'top-visa-val', 368, y + 13, String(meta.visaCores), 26, COLORS.ink);
+    framePlaque(cmds, 'top-visa', visaX, y, 204, 68, COLORS.readoutFill, COLORS.cyan, COLORS.cyanBright, { raised: false });
+    cmds.push({ id: 'top-visa-well', kind: 'rect', x: visaX - 76, y, w: 46, h: 46, fill: COLORS.well, radius: 0 });
+    pushIcon(cmds, 'top-visa-ico', 'visa', visaX - 76, y, COLORS.cyanBright, 2.6);
+    text(cmds, 'top-visa-label', visaX + 24, y - 14, 'VISA核心', 15, COLORS.cyanBright);
+    shadowText(cmds, 'top-visa-val', visaX + 24, y + 13, String(meta.visaCores), 26, COLORS.ink);
 
     // Tactile raised 3D square utility buttons with clear labels
-    const lbHot = isHot(hover, 568, y, 66, 66);
+    const lbX = 568 - rightShift;
+    const lbHot = isHot(hover, lbX, y, 66, 66);
     framePlaque(
-        cmds, 'top-lb', 568, lbHot ? y - 1 : y,
+        cmds, 'top-lb', lbX, lbHot ? y - 1 : y,
         lbHot ? 68 : 66, lbHot ? 68 : 66,
         lbHot ? COLORS.btnHover : COLORS.btnFill,
         lbHot ? COLORS.brightGold : COLORS.gold,
         lbHot ? COLORS.ctaHi : COLORS.brightGold,
         { raised: true, lip: COLORS.btnLip, lipHeight: 4 },
     );
-    pushIcon(cmds, 'top-lb-ico', 'trophy', 568, y - 10, lbHot ? COLORS.brightGold : COLORS.ink, 2.3);
-    text(cmds, 'top-lb-txt', 568, y + 19, '排行', 14, lbHot ? COLORS.brightGold : COLORS.ink);
-    hits.push({ id: 'leaderboard', x0: 532, x1: 604, y0: 14, y1: 88 });
+    pushIcon(cmds, 'top-lb-ico', 'trophy', lbX, y - 10, lbHot ? COLORS.brightGold : COLORS.ink, 2.3);
+    text(cmds, 'top-lb-txt', lbX, y + 19, '排行', 14, lbHot ? COLORS.brightGold : COLORS.ink);
+    hits.push({ id: 'leaderboard', x0: lbX - 36, x1: lbX + 36, y0: 14 + topOff, y1: 88 + topOff });
 
-    const setHot = isHot(hover, 654, y, 66, 66);
-    const setActive = activePage === 'settings';
+    const setX = 654 - rightShift;
+    const setHot = isHot(hover, setX, y, 66, 66);
+    const setActive = activePage === 'settings' || settingsOpen;
     framePlaque(
-        cmds, 'top-set', 654, setHot ? y - 1 : y,
+        cmds, 'top-set', setX, setHot ? y - 1 : y,
         setHot || setActive ? 68 : 66, setHot || setActive ? 68 : 66,
         setActive ? COLORS.activeFill : setHot ? COLORS.btnHover : COLORS.btnFill,
         setActive || setHot ? COLORS.brightGold : COLORS.btnBorder,
         setActive || setHot ? COLORS.ctaHi : COLORS.btnHi,
         { raised: true, lip: setActive ? COLORS.activeLip : COLORS.btnLip, lipHeight: 4 },
     );
-    pushIcon(cmds, 'top-set-ico', 'gear', 654, y - 10, setActive || setHot ? COLORS.brightGold : COLORS.ink, 2.3);
-    text(cmds, 'top-set-txt', 654, y + 19, '设置', 14, setActive || setHot ? COLORS.brightGold : COLORS.ink);
-    hits.push({ id: 'settings', x0: 618, x1: 690, y0: 14, y1: 88 });
+    pushIcon(cmds, 'top-set-ico', 'gear', setX, y - 10, setActive || setHot ? COLORS.brightGold : COLORS.ink, 2.3);
+    text(cmds, 'top-set-txt', setX, y + 19, '设置', 14, setActive || setHot ? COLORS.brightGold : COLORS.ink);
+    hits.push({ id: 'settings', x0: setX - 36, x1: setX + 36, y0: 14 + topOff, y1: 88 + topOff });
 }
 
 export function bottomNav(
@@ -904,12 +951,16 @@ export function bottomNav(
     activePage: OutOfMatchPage,
     heroTab: HeroTab | undefined,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     if (activePage === 'blessing' || activePage === 'results') return;
-    const dockY = h - 60;
-    cmds.push({ id: 'nav-dock-bg', kind: 'rect', x: 360, y: dockY, w: 720, h: 120, fill: '#0a1622', alpha: 0.96 });
-    cmds.push({ id: 'nav-dock-rail', kind: 'rect', x: 360, y: h - 120, w: 720, h: 4, fill: COLORS.gold });
-    cmds.push({ id: 'nav-dock-edge', kind: 'rect', x: 360, y: h - 117, w: 720, h: 3, fill: COLORS.black });
+    const botOff = safe.bottom;
+    const navTop = h - botOff - 120;
+    const dockY = h - botOff - 60;
+    const bgH = 120 + botOff;
+    cmds.push({ id: 'nav-dock-bg', kind: 'rect', x: 360, y: navTop + bgH * 0.5, w: 720, h: bgH, fill: '#0a1622', alpha: 0.96 });
+    cmds.push({ id: 'nav-dock-rail', kind: 'rect', x: 360, y: navTop, w: 720, h: 4, fill: COLORS.gold });
+    cmds.push({ id: 'nav-dock-edge', kind: 'rect', x: 360, y: navTop + 3, w: 720, h: 3, fill: COLORS.black });
 
     const weaponScreen = isWeaponMainScreen(activePage, heroTab);
     const tabs: Array<[OutOfMatchPage, string, OutOfMatchIconKind]> = [
@@ -920,22 +971,32 @@ export function bottomNav(
         ['archive', '成就', 'medal'],
     ];
 
+    const minX = Math.max(22, safe.left + 4);
+    const maxX = Math.min(698, 720 - safe.right - 4);
+    const spanW = maxX - minX;
+    const useCompactX = safe.left > 18 || safe.right > 18;
+    const navW = useCompactX ? Math.min(OUT_UI.navW, Math.floor((spanW - 32) / tabs.length)) : OUT_UI.navW;
+    const stepX = useCompactX
+        ? (spanW - navW) / Math.max(1, tabs.length - 1)
+        : 138;
+    const firstX = useCompactX ? minX + navW * 0.5 : 84;
+
     for (let i = 0; i < tabs.length; i++) {
         const [page, label, icon] = tabs[i];
-        const x = 84 + i * 138;
+        const x = Math.round(firstX + i * stepX);
         const active = page === 'weapons'
             ? weaponScreen
             : page === 'heroes'
                 ? (!weaponScreen && (activePage === 'heroes' || activePage === 'talents'))
                 : activePage === page;
-        const hot = isHot(hover, x, dockY, OUT_UI.navW, OUT_UI.navH);
+        const hot = isHot(hover, x, dockY, navW, OUT_UI.navH);
         const cy = active ? dockY - 5 : dockY;
         framePlaque(
             cmds,
             `nav-${page}`,
             x,
             cy,
-            OUT_UI.navW,
+            navW,
             OUT_UI.navH,
             active ? COLORS.activeFill : hot ? COLORS.btnHover : COLORS.btnFill,
             active ? COLORS.brightGold : hot ? COLORS.cyanBright : COLORS.btnBorder,
@@ -953,12 +1014,12 @@ export function bottomNav(
         );
         shadowText(cmds, `nav-${page}-txt`, x, cy + 22, label, 18, active ? COLORS.brightGold : COLORS.ink);
         if (active) {
-            cmds.push({ id: `nav-${page}-bar`, kind: 'rect', x, y: cy + 38, w: 78, h: 4, fill: COLORS.brightGold, radius: 0 });
+            cmds.push({ id: `nav-${page}-bar`, kind: 'rect', x, y: cy + 38, w: Math.min(78, navW - 24), h: 4, fill: COLORS.brightGold, radius: 0 });
         }
         hits.push({
             id: page,
-            x0: x - OUT_UI.navW * 0.5 - 2,
-            x1: x + OUT_UI.navW * 0.5 + 2,
+            x0: x - navW * 0.5 - 2,
+            x1: x + navW * 0.5 + 2,
             y0: dockY - OUT_UI.navH * 0.5 - 4,
             y1: dockY + OUT_UI.navH * 0.5 + 4,
         });

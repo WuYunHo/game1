@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>深海地铁 · 轻度肉鸽预览</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d1c24;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
@@ -34,21 +34,59 @@ const {
   computeNextGoalHint,
   colFromX,
   hitMovePad,
+  skillButtonHit,
+  AudioFeedback,
   controlIconHit,
   pauseIconHit,
   controlOptionHit,
   controlCloseHit,
+  CONTROL_MODE_KEY,
+  DEFAULT_CONTROL_MODE,
+  PIXEL_QUALITY_KEY,
+  nextPixelQuality,
+  normalizePixelQuality,
+  pixelQualityScale,
   leaderboardButtonHit,
   leaderboardCloseHit,
+  computeMobileSafeAreaInsets,
+  setSafeAreaInsets,
 } = ZombieGate;
 
 const PLAY_H = 1280;
-const CONTROL_KEY = 'deepsea_control_mode';
+
+function syncPreviewSafeArea() {
+  if (typeof computeMobileSafeAreaInsets !== 'function' || typeof setSafeAreaInsets !== 'function') return;
+  try {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;'
+      + 'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);'
+      + 'padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);';
+    document.body.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const top = parseFloat(cs.paddingTop) || 0;
+    const bottom = parseFloat(cs.paddingBottom) || 0;
+    const left = parseFloat(cs.paddingLeft) || 0;
+    const right = parseFloat(cs.paddingRight) || 0;
+    document.body.removeChild(probe);
+    const rect = canvas.getBoundingClientRect();
+    const insets = computeMobileSafeAreaInsets({
+      playW: 720,
+      playH: PLAY_H,
+      cssInsets: { top, bottom, left, right, viewportW: rect.width || window.innerWidth, viewportH: rect.height || window.innerHeight },
+    });
+    setSafeAreaInsets(insets, PLAY_H);
+  } catch { /* ignore */ }
+}
+window.addEventListener('resize', syncPreviewSafeArea);
+const CONTROL_KEY = CONTROL_MODE_KEY || 'deepsea_control_mode';
+const QUALITY_KEY = PIXEL_QUALITY_KEY || 'deepsea_pixel_quality';
 const model = new ZombieGateModel();
 const meta = new MetaProgressService();
 const outCtrl = new OutOfMatchController(meta, 8);
+const audio = new AudioFeedback();
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+syncPreviewSafeArea();
 const images = {};
 const voxelCache = new Map();
 const keys = new Set();
@@ -66,7 +104,11 @@ let lastPhase = model.phase;
 let leaderboardOpen = false;
 let controlPopupOpen = false;
 let paused = false;
-let controlMode = localStorage.getItem(CONTROL_KEY) === 'gesture' ? 'gesture' : 'buttons';
+let controlMode = (() => {
+  const saved = localStorage.getItem(CONTROL_KEY);
+  return saved === 'buttons' || saved === 'gesture' ? saved : DEFAULT_CONTROL_MODE;
+})();
+let pixelQuality = normalizePixelQuality(localStorage.getItem(QUALITY_KEY));
 
 Promise.all([
   'fish', 'chatgpt-dragon', 'claude-book', 'gemini-cat', 'grok-axe',
@@ -88,7 +130,7 @@ function inCombat() {
 }
 
 function outOfMatchState() {
-  return outCtrl.toViewState(model, { controlMode });
+  return outCtrl.toViewState(model, { controlMode, pixelQuality });
 }
 
 function leaderboardRows() {
@@ -106,6 +148,8 @@ function startRogueliteRun(blessingId) {
 
 function handleOutOfMatchAction(id) {
   if (!ready || inCombat()) return;
+  audio.unlock();
+  audio.playUiClick();
   outCtrl.handleAction(id, {
     onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
     onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
@@ -113,6 +157,11 @@ function handleOutOfMatchAction(id) {
       controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
       localStorage.setItem(CONTROL_KEY, controlMode);
       return controlMode;
+    },
+    onCyclePixelQuality: () => {
+      pixelQuality = nextPixelQuality(pixelQuality);
+      localStorage.setItem(QUALITY_KEY, pixelQuality);
+      return pixelQuality;
     },
   });
 }
@@ -185,6 +234,15 @@ function handleTap(p) {
     if (hitBox(p, controlIconHit())) { controlPopupOpen = !controlPopupOpen; return; }
     if (hitBox(p, pauseIconHit())) { paused = !paused; return; }
     if (hitBox(p, leaderboardButtonHit())) { leaderboardOpen = !leaderboardOpen; return; }
+    if (model.phase === 'playing') {
+      const skillIds = ['focus', 'shield', 'wave'];
+      for (let i = 0; i < 3; i++) {
+        if (hitBox(p, skillButtonHit(i, PLAY_H))) {
+          model.triggerSkill(skillIds[i]);
+          return;
+        }
+      }
+    }
     return;
   }
   const hits = outOfMatchHitTargets(outOfMatchState(), PLAY_H);
@@ -230,13 +288,15 @@ function buildCachedVoxelQuads(cacheKey, geo) {
 }
 
 function getHeroVoxelMesh(heroId) {
-  const key = 'hero:' + heroId;
-  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildHeroVoxelGeometry(heroId));
+  const scale = pixelQualityScale(pixelQuality);
+  const key = 'hero:' + heroId + '@' + scale;
+  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildHeroVoxelGeometry(heroId, scale));
 }
 
 function getWeaponVoxelMesh(weaponId) {
-  const key = 'weapon:' + weaponId;
-  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildWeaponVoxelGeometry(weaponId));
+  const scale = pixelQualityScale(pixelQuality);
+  const key = 'weapon:' + weaponId + '@' + scale;
+  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildWeaponVoxelGeometry(weaponId, scale));
 }
 
 function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
@@ -331,7 +391,7 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
 }
 
 function inShowcasePreviewViewport(p) {
-  if (inCombat() || leaderboardOpen) return false;
+  if (inCombat() || leaderboardOpen || outCtrl.settingsOpen) return false;
   if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
     const vp = heroShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
@@ -344,6 +404,7 @@ function inShowcasePreviewViewport(p) {
 }
 
 canvas.addEventListener('pointerdown', e => {
+  audio.unlock();
   down = true; canvas.setPointerCapture(e.pointerId); canvas.focus();
   const p = point(e); hover = p;
   if (inShowcasePreviewViewport(p)) {
@@ -402,8 +463,14 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', () => { down = false; padPointer = false; previewDragging = false; previewDragMoved = false; canvas.style.cursor = 'default'; });
 
 window.addEventListener('keydown', e => {
-  if (['ArrowLeft', 'ArrowRight', ' ', 'Enter', 'a', 'd', 'A', 'D', 'p', 'P', 'Escape', 't', 'T'].includes(e.key)) {
+  audio.unlock();
+  if (['ArrowLeft', 'ArrowRight', ' ', 'Enter', 'a', 'd', 'A', 'D', 'p', 'P', 'Escape', 't', 'T', '1', '2', '3', 'j', 'k', 'l', 'J', 'K', 'L'].includes(e.key)) {
     e.preventDefault();
+  }
+  if (inCombat() && !paused && !controlPopupOpen && !leaderboardOpen && model.phase === 'playing') {
+    if (e.key === '1' || e.key === 'j' || e.key === 'J') { model.triggerSkill('focus'); return; }
+    if (e.key === '2' || e.key === 'k' || e.key === 'K') { model.triggerSkill('shield'); return; }
+    if (e.key === '3' || e.key === 'l' || e.key === 'L') { model.triggerSkill('wave'); return; }
   }
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
     if (inCombat()) {
@@ -411,6 +478,9 @@ window.addEventListener('keydown', e => {
       else paused = !paused;
     } else if (leaderboardOpen) {
       leaderboardOpen = false;
+    } else if (outCtrl.settingsOpen) {
+      outCtrl.settingsOpen = false;
+      outCtrl.resetConfirmPending = false;
     } else if (outCtrl.page !== 'lobby' && outCtrl.page !== 'results') {
       outCtrl.page = 'lobby';
       outCtrl.resetConfirmPending = false;
@@ -423,7 +493,7 @@ window.addEventListener('keydown', e => {
     leaderboardOpen = !leaderboardOpen;
     return;
   }
-  if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen) {
+  if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen && !outCtrl.settingsOpen) {
     if (outCtrl.page === 'lobby') handleOutOfMatchAction('start-flow');
     else if (outCtrl.page === 'results') handleOutOfMatchAction('result-retry');
     return;
@@ -446,7 +516,10 @@ function frame(t) {
     model.shiftLane(right ? 1 : -1);
     laneCool = 0.16;
   }
-  if (!frozen) model.tick(dt);
+  if (!frozen) {
+    model.tick(dt);
+    audio.consume(model.drainSfxEvents());
+  }
 
   if (model.phase !== lastPhase) {
     if (model.phase === 'won' || model.phase === 'lost') {
@@ -459,6 +532,11 @@ function frame(t) {
   }
 
   ctx.clearRect(0, 0, 720, PLAY_H);
+  const shakePx = inCombat() ? Math.max(model.impact * 7, model.cameraShake * 9) : 0;
+  const shakeDx = shakePx > 0.2 ? Math.sin(model.clock * 52) * shakePx : 0;
+  const shakeDy = shakePx > 0.2 ? Math.cos(model.clock * 61) * shakePx * 0.7 : 0;
+  ctx.save();
+  if (shakeDx !== 0 || shakeDy !== 0) ctx.translate(shakeDx, shakeDy);
   let commands;
   if (inCombat()) {
     commands = composeZombieGate(
@@ -475,7 +553,8 @@ function frame(t) {
     }
   }
   commands.forEach(draw);
-  if (!inCombat() && !leaderboardOpen) {
+  ctx.restore();
+  if (!inCombat() && !leaderboardOpen && !outCtrl.settingsOpen) {
     if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
       const heroDef = getHeroDef(outCtrl.previewHeroId);
       drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), heroShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false);

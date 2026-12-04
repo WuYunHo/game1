@@ -1,4 +1,6 @@
 import type { BlessingDef, HeroId, MetaSave, RunSettlement, WeaponId } from '../../meta/index';
+import type { ControlMode, PixelQuality } from '../combat/CombatHudUi';
+import type { SafeAreaInsets } from '../SafeArea';
 
 /** Pages outside a running match. Stateless composer shared by Cocos and Canvas preview. */
 export type OutOfMatchPage =
@@ -40,13 +42,18 @@ export type OutOfMatchState = {
     kills?: number;
     peakUnits?: number;
     elapsed?: number;
-    controlMode?: 'buttons' | 'gesture';
+    controlMode?: ControlMode;
+    pixelQuality?: PixelQuality;
+    /** Whether the floating settings modal is currently open over the active page. */
+    settingsOpen?: boolean;
     resetConfirmPending?: boolean;
     toast?: string;
     /** True in Cocos runtime when CombatTrack3D renders a live 3D voxel backdrop behind UI. */
     hasLive3dBackdrop?: boolean;
     /** Optional monotonic animation clock (seconds) for gentle ambient glow in 2D preview. */
     clock?: number;
+    /** Optional per-frame safe-area override (defaults to global SafeArea insets). */
+    safeArea?: Partial<SafeAreaInsets>;
 };
 
 export type OutOfMatchHit = {

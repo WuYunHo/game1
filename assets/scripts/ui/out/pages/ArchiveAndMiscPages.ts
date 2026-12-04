@@ -1,5 +1,8 @@
 import type { DrawCommand } from '../../combat/ZombieGatePresentation';
 import {
+    DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY, controlModeLabel, pixelQualityLabel,
+} from '../../combat/CombatHudUi';
+import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
     HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
     computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
@@ -10,11 +13,12 @@ import {
 } from '../../../meta/index';
 import { OUT_UI, type ArchiveTab, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
     lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, weaponShowcaseViewport,
+    text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function archivePage(
     cmds: DrawCommand[],
@@ -23,19 +27,21 @@ export function archivePage(
     meta: MetaSave,
     tab: ArchiveTab,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    stationHeader(cmds, '深海里程碑与祝福池', '达成里程碑自动发奖 · 用 VISA核心解锁稀有祝福');
-    const t = layoutT(h);
+    stationHeader(cmds, '深海里程碑与祝福池', '达成里程碑自动发奖 · 用 VISA核心解锁稀有祝福', 144, 68, safe);
+    const t = layoutT(usableHeight(h, safe));
 
-    const tabY = 204;
+    const tabY = 204 + safe.top;
     button(cmds, hits, hover, 'archive-tab-ach', 148, tabY, `里程碑 (${meta.achievements.length}/${ACHIEVEMENT_DEFS.length})`, 202, 48, tab === 'ach' ? COLORS.activeFill : COLORS.btnFill, tab === 'ach' ? COLORS.brightGold : COLORS.btnBorder, 17, { pad: 2, rivets: false });
     button(cmds, hits, hover, 'archive-tab-bless', 360, tabY, `祝福池 (${meta.unlockedBlessings.length}/${BLESSING_DEFS.length})`, 202, 48, tab === 'bless' ? COLORS.activeFill : COLORS.btnFill, tab === 'bless' ? COLORS.brightGold : COLORS.btnBorder, 17, { pad: 2, rivets: false });
     button(cmds, hits, hover, 'help', 572, tabY, '新手指南', 202, 48, COLORS.btnFill, COLORS.btnBorder, 17, { pad: 2, rivets: false });
 
-    const footY = h - Math.round(lerp(150, 160, t));
-    const gridTop = 242;
+    const footY = h - safe.bottom - Math.round(lerp(150, 160, t));
+    const gridTop = 242 + safe.top;
     const gridBot = footY - 36;
-    const cardH = Math.round(lerp(112, 172, t));
+    const maxCardH = Math.max(88, Math.floor((gridBot - gridTop - 24) / 4));
+    const cardH = Math.min(Math.round(lerp(112, 172, t)), maxCardH);
     const step = Math.round((gridBot - gridTop - cardH) / 3);
     const row0Y = Math.round(gridTop + cardH * 0.5);
 
@@ -127,6 +133,7 @@ export function resultsPage(
     meta: MetaSave,
     state: OutOfMatchState,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const settlement = state.lastSettlement;
     const won = settlement ? settlement.won : state.result === 'won';
@@ -137,11 +144,11 @@ export function resultsPage(
     const kills = state.kills ?? 0;
     const peak = state.peakUnits ?? 0;
     const elapsed = Math.floor(state.elapsed ?? 0);
-    const t = layoutT(h);
+    const t = layoutT(usableHeight(h, safe));
 
-    stationHeader(cmds, won ? '前线守住 · 胜利凯旋！' : '小队覆灭 · 撤离返航', `${hero.name} · ${stageName} · 祝福：${blessingName}`);
+    stationHeader(cmds, won ? '前线守住 · 胜利凯旋！' : '小队覆灭 · 撤离返航', `${hero.name} · ${stageName} · 祝福：${blessingName}`, 144, 68, safe);
 
-    const subBtnY = h - Math.round(lerp(50, 74, t));
+    const subBtnY = h - safe.bottom - Math.round(lerp(50, 74, t));
     const retryY = subBtnY - Math.round(lerp(86, 100, t));
     const goalY = retryY - Math.round(lerp(76, 88, t));
     const ecoH = Math.round(lerp(196, 228, t));
@@ -261,26 +268,174 @@ export function resultsPage(
     button(cmds, hits, hover, 'result-home', 524, subBtnY, '返回大厅', 306, Math.round(lerp(56, 64, t)), COLORS.btnFill, COLORS.btnBorder, 20, { icon: 'station', iconColor: COLORS.ink, pad: 3 });
 }
 
+export function settingsModal(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    state: OutOfMatchState,
+    h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const quality = state.pixelQuality ?? DEFAULT_PIXEL_QUALITY;
+    const controlMode = state.controlMode ?? DEFAULT_CONTROL_MODE;
+    const uh = usableHeight(h, safe);
+    const panelW = Math.min(620, 720 - safe.left - safe.right - 24);
+    const panelH = 596;
+    const minY = safe.top + Math.ceil(panelH * 0.5) + 12;
+    const maxY = h - safe.bottom - Math.ceil(panelH * 0.5) - 12;
+    const rawY = Math.round(safe.top + uh * 0.5);
+    const cy = minY <= maxY ? Math.max(minY, Math.min(maxY, rawY)) : Math.round(h * 0.5);
+    const cx = 360;
+    const rowW = panelW - 56;
+    const leftX = cx - rowW * 0.5;
+    const iconX = leftX + 42;
+    const labelX = leftX + 206;
+    const valW = Math.min(188, Math.round(rowW * 0.34));
+    const valX = cx + rowW * 0.5 - valW * 0.5 - 16;
+
+    cmds.push({
+        id: 'set-modal-scrim',
+        kind: 'rect',
+        x: 360,
+        y: h * 0.5,
+        w: 720,
+        h,
+        fill: COLORS.abyss,
+        alpha: 0.62,
+        radius: 0,
+    });
+    framePlaque(
+        cmds,
+        'set-modal-panel',
+        cx,
+        cy,
+        panelW,
+        panelH,
+        COLORS.navy,
+        COLORS.gold,
+        COLORS.brightGold,
+        { alpha: 0.98, raised: false, rivets: true },
+    );
+    cmds.push({ id: 'set-modal-lamp-l', kind: 'rect', x: cx - panelW * 0.5 + 34, y: cy - 238, w: 10, h: 10, fill: COLORS.brightGold, radius: 0 });
+    cmds.push({ id: 'set-modal-lamp-r', kind: 'rect', x: cx + panelW * 0.5 - 34, y: cy - 238, w: 10, h: 10, fill: COLORS.brightGold, radius: 0 });
+    shadowText(cmds, 'set-modal-title', cx, cy - 244, '系统设置', 30, COLORS.ink);
+    text(cmds, 'set-modal-sub', cx, cy - 204, '调整游戏内像素画质与操作模式', 15, COLORS.cyanBright);
+
+    const rows: Array<{
+        id: string;
+        y: number;
+        h: number;
+        title: string;
+        sub: string;
+        value: string;
+        icon: OutOfMatchIconKind;
+        iconColor: string;
+        warn?: boolean;
+    }> = [
+        {
+            id: 'setting-quality',
+            y: cy - 118,
+            h: 96,
+            title: '画质',
+            sub: '像素分辨率 · 1 / 1/2 / 1/4',
+            value: pixelQualityLabel(quality),
+            icon: 'blessing',
+            iconColor: COLORS.brightGold,
+        },
+        {
+            id: 'setting-0',
+            y: cy - 4,
+            h: 96,
+            title: '操作模式',
+            sub: controlMode === 'gesture' ? '手指左右拖动 · 跟指换道' : '屏幕左右按键 · 点击换道',
+            value: controlModeLabel(controlMode),
+            icon: 'gear',
+            iconColor: COLORS.cyanBright,
+        },
+        {
+            id: 'setting-reset',
+            y: cy + 102,
+            h: 76,
+            title: '局外存档',
+            sub: state.resetConfirmPending ? '再次点击确认清空全部进度！' : '清空米饭 / 核心 / 天赋进度',
+            value: state.resetConfirmPending ? '确认清空' : '重置存档',
+            icon: 'skull',
+            iconColor: state.resetConfirmPending ? COLORS.badBright : COLORS.muted,
+            warn: Boolean(state.resetConfirmPending),
+        },
+    ];
+
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const hot = isHot(hover, cx, r.y, rowW, r.h);
+        const drawY = hot ? r.y - 1 : r.y;
+        framePlaque(
+            cmds,
+            `set-modal-row-${i}`,
+            cx,
+            drawY,
+            hot ? rowW + 4 : rowW,
+            r.h,
+            r.warn ? COLORS.badFill : hot ? COLORS.btnHover : COLORS.btnFill,
+            r.warn ? COLORS.badBorder : hot ? COLORS.brightGold : COLORS.btnBorder,
+            r.warn ? COLORS.badHi : hot ? COLORS.ctaHi : COLORS.btnHi,
+            { raised: true, lip: r.warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
+        );
+        cmds.push({ id: `set-modal-well-${i}`, kind: 'rect', x: iconX, y: drawY, w: 48, h: 48, fill: COLORS.well, radius: 0 });
+        pushIcon(cmds, `set-modal-ico-${i}`, r.icon, iconX, drawY, r.iconColor, 2.5);
+        shadowText(cmds, `set-modal-lbl-${i}`, labelX, drawY - 14, r.title, 22, COLORS.ink);
+        text(cmds, `set-modal-sub-${i}`, labelX, drawY + 16, r.sub, 14, r.warn ? COLORS.badBright : COLORS.muted);
+        cmds.push({ id: `set-modal-valbg-${i}`, kind: 'rect', x: valX, y: drawY, w: valW, h: 44, fill: COLORS.well, radius: 0 });
+        text(cmds, `set-modal-val-${i}`, valX, drawY, `${r.value} ▸`, 17, r.warn ? COLORS.badBright : COLORS.brightGold);
+        hits.push({
+            id: r.id,
+            x0: cx - rowW * 0.5 - 2,
+            x1: cx + rowW * 0.5 + 2,
+            y0: r.y - r.h * 0.5 - 2,
+            y1: r.y + r.h * 0.5 + 2,
+        });
+    }
+
+    button(
+        cmds,
+        hits,
+        hover,
+        'settings-close',
+        cx,
+        cy + 216,
+        '关闭设置',
+        300,
+        68,
+        COLORS.ctaFill,
+        COLORS.ctaBorder,
+        22,
+        { icon: 'check', iconColor: COLORS.ctaHi, hi: COLORS.ctaHi, lip: COLORS.ctaLip, pad: 2 },
+    );
+}
+
 export function settingsPage(
     cmds: DrawCommand[],
     hits: OutOfMatchHit[],
     hover: { x: number; y: number } | null,
     state: OutOfMatchState,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    stationHeader(cmds, '系统设置', '操控方式与本地深海肉鸽存档管理');
-    const t = layoutT(h);
+    const quality = state.pixelQuality ?? DEFAULT_PIXEL_QUALITY;
+    const controlMode = state.controlMode ?? DEFAULT_CONTROL_MODE;
+    stationHeader(cmds, '系统设置', '像素画质、操作模式与本地深海肉鸽存档管理', 144, 68, safe);
+    const t = layoutT(usableHeight(h, safe));
 
     const rows: Array<{ label: string; value: string; hitId: string | null; icon: OutOfMatchIconKind }> = [
-        { label: '操控方式（点击切换）', value: state.controlMode === 'gesture' ? '手势拖动' : '按钮换道', hitId: 'setting-0', icon: 'gear' },
+        { label: '画质（像素分辨率）', value: pixelQualityLabel(quality), hitId: 'setting-quality', icon: 'blessing' },
+        { label: '操作模式（点击切换）', value: controlModeLabel(controlMode), hitId: 'setting-0', icon: 'gear' },
         { label: '键盘换道', value: '← → / A D', hitId: null, icon: 'map' },
-        { label: '局内暂停 / 排行榜', value: 'P / Esc · T', hitId: null, icon: 'trophy' },
         { label: '局外肉鸽存档', value: state.resetConfirmPending ? '再次点击确认清空！' : '清空米饭/核心/天赋', hitId: 'setting-reset', icon: 'skull' },
     ];
 
     const rowH = Math.round(lerp(78, 98, t));
     const step = Math.round(lerp(96, 126, t));
-    const row0Y = Math.round(lerp(248, 286, t));
+    const row0Y = safe.top + Math.round(lerp(248, 286, t));
 
     for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
@@ -312,7 +467,7 @@ export function settingsPage(
         }
     }
 
-    const closeY = h - Math.round(lerp(166, 190, t));
+    const closeY = h - safe.bottom - Math.round(lerp(166, 190, t));
     button(cmds, hits, hover, 'settings-close', 360, closeY, '返回大厅', 320, 66, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
 }
 
@@ -321,9 +476,10 @@ export function helpPage(
     hits: OutOfMatchHit[],
     hover: { x: number; y: number } | null,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    stationHeader(cmds, '深海远征指南', '四步掌握三车道战斗与肉鸽外循环');
-    const t = layoutT(h);
+    stationHeader(cmds, '深海远征指南', '四步掌握三车道战斗与肉鸽外循环', 144, 68, safe);
+    const t = layoutT(usableHeight(h, safe));
 
     const cards: Array<[string, string, string, OutOfMatchIconKind, string]> = [
         ['01', '三道自动射', '左右换道选门增减人数，打碎武器箱升级枪械', 'gun1', COLORS.cyanBright],
@@ -334,7 +490,7 @@ export function helpPage(
 
     const cardH = Math.round(lerp(92, 126, t));
     const step = Math.round(lerp(108, 148, t));
-    const card0Y = Math.round(lerp(246, 286, t));
+    const card0Y = safe.top + Math.round(lerp(246, 286, t));
 
     for (let i = 0; i < cards.length; i++) {
         const [num, heading, copy, icon, accent] = cards[i];
@@ -347,7 +503,7 @@ export function helpPage(
         text(cmds, `hlp-copy-${i}`, 402, y + 18, copy, 15, COLORS.muted);
     }
 
-    const closeY = h - Math.round(lerp(166, 190, t));
+    const closeY = h - safe.bottom - Math.round(lerp(166, 190, t));
     button(cmds, hits, hover, 'help-close', 360, closeY, '返回大厅', 320, 64, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
 }
 

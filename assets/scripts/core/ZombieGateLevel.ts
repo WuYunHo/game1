@@ -1,18 +1,28 @@
 /** Static early-combat level: crates + generated gate/enemy curves driven by BATTLE_CONFIG. */
 import {
-    BATTLE_CONFIG, resolveGateDef,
+    BATTLE_CONFIG, resolveEnemyDef, resolveGateDef,
     type EnemyKind, type GateDef, type GateDefId, type GatePairRule, type WeaponCrateDefId,
 } from './ZombieGateConfig';
 
 export type { EnemyKind };
+
+export type GateRowBlocker = {
+    lane: number;
+    kind: EnemyKind;
+    touchCost?: number;
+};
 
 export type GateRowBlueprint = {
     row: number;
     /** The two door defs. Placement lanes are separate. */
     left: GateDefId;
     right: GateDefId;
-    /** Exactly two distinct lanes in 0..2. The missing lane is empty. */
+    /** Exactly two distinct lanes in 0..2. The missing lane is empty unless `blocker` is set. */
     lanes: [number, number];
+    /** Whether the row's gates can be upgraded by shooting (defaults to BATTLE_CONFIG.gates.shootable.enabled). */
+    shootable?: boolean;
+    /** Optional lane-locked strong monster guarding the 3rd lane on forced-choice rows. */
+    blocker?: GateRowBlocker;
 };
 
 export type WeaponCrateBlueprint = {
@@ -199,8 +209,9 @@ function buildPack(
 
         const spawn: EnemySpawn = { lane, kind };
         if (stack > 0) {
-            spawn.dy = (stack % 2 === 0 ? 1 : -1) * (0.2 + rand() * 0.16);
-            spawn.dx = (rand() - 0.5) * 0.34;
+            const tier = Math.ceil(stack / 2);
+            spawn.dy = (stack % 2 === 0 ? 1 : -1) * (0.22 + (tier - 1) * 0.34 + rand() * 0.14);
+            spawn.dx = (rand() - 0.5) * 0.42;
         } else if (rand() < 0.25) {
             spawn.dx = (rand() - 0.5) * 0.16;
         }
@@ -286,10 +297,18 @@ function applyGateToUnits(units: number, def: GateDef): number {
     return Math.max(0, Math.floor(units / Math.max(1, def.value)));
 }
 
-function bestUnitsAfter(units: number, left: GateDefId, right: GateDefId): number {
+function bestUnitsAfter(
+    units: number,
+    left: GateDefId,
+    right: GateDefId,
+    blocker?: Pick<GateRowBlocker, 'kind' | 'touchCost'>,
+): number {
     const a = applyGateToUnits(units, resolveGateDef(left));
     const b = applyGateToUnits(units, resolveGateDef(right));
-    return Math.max(a, b);
+    if (!blocker) return Math.max(a, b);
+    const cost = blocker.touchCost ?? resolveEnemyDef(blocker.kind).attackPower;
+    const c = Math.max(0, units - cost);
+    return Math.max(a, b, c);
 }
 
 function assignGateLanes(rand: () => number): [number, number] {
@@ -310,6 +329,7 @@ function matchesGateRule(
     units: number,
 ): boolean {
     if (rule.firstRowOnly && index !== 0) return false;
+    if (rule.minProgress !== undefined && t < rule.minProgress) return false;
     if (rule.maxProgress !== undefined && t >= rule.maxProgress) return false;
     if (rule.maxUnits !== undefined && units > rule.maxUnits) return false;
     if (rule.minUnits !== undefined && units < rule.minUnits) return false;
@@ -318,7 +338,8 @@ function matchesGateRule(
 }
 
 /**
- * Pick a left/right pair that never soft-locks a careful player, driven by BATTLE_CONFIG.gates.pairRules.
+ * Pick a left/right pair (plus optional 3rd-lane blocker on forced-choice rows)
+ * that never soft-locks a careful player, driven by BATTLE_CONFIG.gates.pairRules.
  */
 function pickGatePair(
     index: number,
@@ -326,17 +347,36 @@ function pickGatePair(
     difficulty: number,
     units: number,
     rand: () => number,
-): { left: GateDefId; right: GateDefId } {
+): {
+    left: GateDefId;
+    right: GateDefId;
+    forcedChoice: boolean;
+    blockerKind?: EnemyKind;
+    blockerTouchCost?: number;
+    shootable?: boolean;
+} {
     const gateCfg = BATTLE_CONFIG.gates;
     const matched = gateCfg.pairRules.find(rule => matchesGateRule(rule, index, t, difficulty, units));
     const chosenPair = matched ? matched.pair : gateCfg.fallbackPair;
     let { left, right } = swapSides(chosenPair[0], chosenPair[1], rand);
+    const forcedChoice = Boolean(matched?.forcedChoice);
+    const blockerMeta = forcedChoice
+        ? { kind: matched?.blockerKind ?? ('guardian' as EnemyKind), touchCost: matched?.blockerTouchCost }
+        : undefined;
 
-    // Safety net: if even the better door would wipe the squad, force a growth door.
-    if (bestUnitsAfter(units, left, right) < 1) {
+    // Safety net: if all available lanes (including any 3rd-lane blocker) would wipe the squad, force a growth door.
+    if (bestUnitsAfter(units, left, right, blockerMeta) < 1) {
         ({ left, right } = swapSides('add1', units <= 2 ? 'sub1' : 'sub2', rand));
+        return { left, right, forcedChoice: false };
     }
-    return { left, right };
+    return {
+        left,
+        right,
+        forcedChoice,
+        blockerKind: blockerMeta?.kind,
+        blockerTouchCost: blockerMeta?.touchCost,
+        shootable: matched?.shootable,
+    };
 }
 
 /** Build gate rows from the same difficulty timeline as enemies. */
@@ -351,9 +391,22 @@ export function generateGateRows(opts: GateGenOpts = {}): GateRowBlueprint[] {
     for (let i = 0; i < stamps.length; i++) {
         const t = stamps[i];
         const row = Math.round(t * length * 10) / 10;
-        const pair = pickGatePair(i, t, difficulty, units, rand);
-        rows.push({ row, left: pair.left, right: pair.right, lanes: assignGateLanes(rand) });
-        units = bestUnitsAfter(units, pair.left, pair.right);
+        const picked = pickGatePair(i, t, difficulty, units, rand);
+        const lanes = assignGateLanes(rand);
+        const missingLane = [0, 1, 2].find(l => l !== lanes[0] && l !== lanes[1]) ?? 2;
+        const blocker: GateRowBlocker | undefined = picked.forcedChoice && picked.blockerKind
+            ? { lane: missingLane, kind: picked.blockerKind, touchCost: picked.blockerTouchCost }
+            : undefined;
+        const bp: GateRowBlueprint = {
+            row,
+            left: picked.left,
+            right: picked.right,
+            lanes,
+            ...(picked.shootable !== undefined ? { shootable: picked.shootable } : {}),
+            ...(blocker ? { blocker } : {}),
+        };
+        rows.push(bp);
+        units = bestUnitsAfter(units, picked.left, picked.right, blocker);
     }
     return rows;
 }
@@ -365,17 +418,19 @@ export function evaluateGatePlan(
     let units: number = startUnits;
     let minUnits = units;
     let doubleBad = 0;
+    let forcedChoiceRows = 0;
     let growthDoors: number = 0;
     for (const row of rows) {
         const L = resolveGateDef(row.left);
         const R = resolveGateDef(row.right);
         if (!L.good && !R.good) doubleBad += 1;
+        if (row.blocker && !L.good && !R.good) forcedChoiceRows += 1;
         if (L.good) growthDoors += 1;
         if (R.good) growthDoors += 1;
-        units = bestUnitsAfter(units, row.left, row.right);
+        units = bestUnitsAfter(units, row.left, row.right, row.blocker);
         minUnits = Math.min(minUnits, units);
     }
-    return { finalUnits: units, minUnits, doubleBad, growthDoors, gates: rows.length };
+    return { finalUnits: units, minUnits, doubleBad, forcedChoiceRows, growthDoors, gates: rows.length };
 }
 
 /**
@@ -391,9 +446,10 @@ export function generateWeaponCrateRows(opts: { combatLength?: number; gateRows?
         if (spec.preferOppositeGoodGate && gateRows.length > 0) {
             let nearest: GateRowBlueprint | null = null;
             let bestDist = Infinity;
+            const maxGateDist = Math.max(1, length) * 0.10;
             for (const g of gateRows) {
                 const d = Math.abs(g.row - row);
-                if (d < bestDist && d <= 14) {
+                if (d < bestDist && d <= maxGateDist) {
                     bestDist = d;
                     nearest = g;
                 }

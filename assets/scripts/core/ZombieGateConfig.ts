@@ -22,12 +22,28 @@ export const GATE_DEFS: Record<string, GateDef> = Object.freeze({
     add3: { id: 'add3', kind: 'add', value: 3, label: '+3', good: true },
     add4: { id: 'add4', kind: 'add', value: 4, label: '+4', good: true },
     add5: { id: 'add5', kind: 'add', value: 5, label: '+5', good: true },
+    add6: { id: 'add6', kind: 'add', value: 6, label: '+6', good: true },
+    add8: { id: 'add8', kind: 'add', value: 8, label: '+8', good: true },
+    add10: { id: 'add10', kind: 'add', value: 10, label: '+10', good: true },
+    add12: { id: 'add12', kind: 'add', value: 12, label: '+12', good: true },
     sub1: { id: 'sub1', kind: 'sub', value: 1, label: '−1', good: false },
     sub2: { id: 'sub2', kind: 'sub', value: 2, label: '−2', good: false },
     sub3: { id: 'sub3', kind: 'sub', value: 3, label: '−3', good: false },
+    sub4: { id: 'sub4', kind: 'sub', value: 4, label: '−4', good: false },
     sub5: { id: 'sub5', kind: 'sub', value: 5, label: '−5', good: false },
+    sub6: { id: 'sub6', kind: 'sub', value: 6, label: '−6', good: false },
+    sub8: { id: 'sub8', kind: 'sub', value: 8, label: '−8', good: false },
+    sub10: { id: 'sub10', kind: 'sub', value: 10, label: '−10', good: false },
+    sub12: { id: 'sub12', kind: 'sub', value: 12, label: '−12', good: false },
+    sub15: { id: 'sub15', kind: 'sub', value: 15, label: '−15', good: false },
+    sub18: { id: 'sub18', kind: 'sub', value: 18, label: '−18', good: false },
+    sub20: { id: 'sub20', kind: 'sub', value: 20, label: '−20', good: false },
     mul2: { id: 'mul2', kind: 'mul', value: 2, label: '×2', good: true },
     div2: { id: 'div2', kind: 'div', value: 2, label: '÷2', good: false },
+    div3: { id: 'div3', kind: 'div', value: 3, label: '÷3', good: false },
+    div4: { id: 'div4', kind: 'div', value: 4, label: '÷4', good: false },
+    div5: { id: 'div5', kind: 'div', value: 5, label: '÷5', good: false },
+    div6: { id: 'div6', kind: 'div', value: 6, label: '÷6', good: false },
 });
 
 export type GateDefId = keyof typeof GATE_DEFS;
@@ -70,7 +86,7 @@ export const WEAPON_CRATE_DEFAULT: WeaponCrateDef = Object.freeze({
 
 export const WEAPON_CRATE_DEFS: Record<string, WeaponCrateDef> = Object.freeze({
     dual: { tier: 1, hp: 20 },
-    assault: { tier: 2, hp: 32 },
+    assault: { tier: 2, hp: 36 },
 });
 
 export type WeaponCrateDefId = keyof typeof WEAPON_CRATE_DEFS;
@@ -81,7 +97,7 @@ export function resolveWeaponCrateDef(id: string): WeaponCrateDef {
     return def;
 }
 
-export type EnemyKind = 'normal' | 'tank' | 'rusher' | 'spitter' | 'elite';
+export type EnemyKind = 'normal' | 'tank' | 'rusher' | 'spitter' | 'elite' | 'guardian';
 export type EnemyAttackMode = 'contact_chase' | 'contact_hold' | 'dash_charge' | 'ranged_spit';
 
 export type EnemyDef = {
@@ -132,11 +148,11 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = Object.freeze({
         name: '飞飞鼠',
         hp: 1,
         attackMode: 'contact_chase',
-        attackPower: 1,
-        touchCost: 1,
+        attackPower: 0.5,
+        touchCost: 0.5,
         speed: 1.65,
         waveChargeReward: 1,
-        aggroRange: 7.2,
+        aggroRange: 9.4,
         chaseLaneInterval: 0.55,
         score: 20,
         idleHop: true,
@@ -146,13 +162,13 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = Object.freeze({
     tank: Object.freeze({
         kind: 'tank',
         name: '厚皮鼠',
-        hp: 6,
+        hp: 8,
         attackMode: 'contact_chase',
-        attackPower: 3,
-        touchCost: 3,
+        attackPower: 1.5,
+        touchCost: 1.5,
         speed: 1.20,
         waveChargeReward: 2,
-        aggroRange: 7.4,
+        aggroRange: 9.8,
         chaseLaneInterval: 0.62,
         score: 40,
         idleHop: false,
@@ -162,15 +178,15 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = Object.freeze({
     rusher: Object.freeze({
         kind: 'rusher',
         name: '红眼冲锋鼠',
-        hp: 3,
+        hp: 5,
         attackMode: 'dash_charge',
-        attackPower: 2,
-        touchCost: 2,
+        attackPower: 1,
+        touchCost: 1,
         speed: 1.55,
-        dashSpeed: 5.4,
-        chargeWindup: 0.72,
+        dashSpeed: 6.2,
+        chargeWindup: 0.58,
         waveChargeReward: 1,
-        aggroRange: 8.6,
+        aggroRange: 11.4,
         chaseLaneInterval: 0.55,
         score: 35,
         idleHop: true,
@@ -180,16 +196,16 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = Object.freeze({
     spitter: Object.freeze({
         kind: 'spitter',
         name: '酸液远程鼠',
-        hp: 3,
+        hp: 4,
         attackMode: 'ranged_spit',
-        attackPower: 1,
-        touchCost: 1,
+        attackPower: 0.5,
+        touchCost: 0.5,
         speed: 0.65,
         fireInterval: 1.85,
-        projectileSpeed: 3.4,
+        projectileSpeed: 4.5,
         projectileColor: '#8ef056',
         waveChargeReward: 1,
-        aggroRange: 9.0,
+        aggroRange: 14.3,
         chaseLaneInterval: 0.95,
         score: 35,
         idleHop: false,
@@ -199,19 +215,36 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = Object.freeze({
     elite: Object.freeze({
         kind: 'elite',
         name: '深海鼠王',
-        hp: 26,
+        hp: 44,
         attackMode: 'contact_chase',
-        attackPower: 4,
-        touchCost: 4,
+        attackPower: 2,
+        touchCost: 2,
         speed: 1.20,
         killRewardUnits: 2,
         waveChargeReward: 4,
-        aggroRange: 10.0,
+        aggroRange: 12.2,
         chaseLaneInterval: 0.68,
         score: 120,
         idleHop: false,
         tint: '#ffd65a',
         scale: 1.65,
+    }),
+    guardian: Object.freeze({
+        kind: 'guardian',
+        name: '镇闸巨鼠',
+        hp: 1800,
+        attackMode: 'contact_hold',
+        attackPower: 10,
+        touchCost: 10,
+        speed: 0,
+        killRewardUnits: 0,
+        waveChargeReward: 4,
+        aggroRange: 11.5,
+        chaseLaneInterval: 99,
+        score: 150,
+        idleHop: false,
+        tint: '#ff4d6d',
+        scale: 1.85,
     }),
 });
 
@@ -223,10 +256,15 @@ export function resolveEnemyDef(kind: EnemyKind): EnemyDef {
 
 export type GatePairRule = {
     firstRowOnly?: boolean;
+    minProgress?: number;
     maxProgress?: number;
     maxUnits?: number;
     minUnits?: number;
     minDifficulty?: number;
+    forcedChoice?: boolean;
+    blockerKind?: EnemyKind;
+    blockerTouchCost?: number;
+    shootable?: boolean;
     pair: readonly [GateDefId, GateDefId];
 };
 
@@ -327,6 +365,8 @@ export type EnemyWaveConfig = {
 };
 
 export type CombatTuningConfig = {
+    /** Base weapon fire range in world rows (single source of truth shared with MetaLogic). */
+    fireRange: number;
     /** Damage multiplier when shooting enemies in an adjacent lane (|lane - playerCol| === 1). */
     offLaneDamageMul: number;
     /** Max lane distance from playerCol to target enemies (1 = own + adjacent; 0 = own lane only). */
@@ -412,45 +452,79 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
     pacing: Object.freeze({
         leadIn: 6,
         tailOut: 8,
-        forwardSpeed: 1.70,
-        maxForwardSpeed: 2.85,
+        forwardSpeed: 2.30,
+        maxForwardSpeed: 3.70,
         defaultDuration: 72,
-        defaultCombatLength: 149.8,
+        defaultCombatLength: 202.0,
         introDuration: 0.7,
     }),
     combat: Object.freeze({
+        fireRange: 9.5,
         offLaneDamageMul: 0.55,
         maxEnemyAimLaneOffset: 1,
         offLaneRangeMul: 0.72,
     }),
     gates: Object.freeze({
-        stamps: Object.freeze([0.018, 0.14, 0.26, 0.38, 0.50, 0.62, 0.74, 0.86]),
+        stamps: Object.freeze([0.018, 0.14, 0.26, 0.38, 0.50, 0.62, 0.74, 0.88]),
         pairRules: Object.freeze([
             Object.freeze({ firstRowOnly: true, pair: Object.freeze(['add1', 'sub1'] as const) }),
-            Object.freeze({ maxUnits: 1, pair: Object.freeze(['add2', 'sub1'] as const) }),
-            Object.freeze({ maxUnits: 2, pair: Object.freeze(['add2', 'sub1'] as const) }),
-            Object.freeze({ maxProgress: 0.28, pair: Object.freeze(['add1', 'sub1'] as const) }),
-            Object.freeze({ maxProgress: 0.45, minDifficulty: 1.15, pair: Object.freeze(['add1', 'sub1'] as const) }),
-            Object.freeze({ maxProgress: 0.45, pair: Object.freeze(['add2', 'sub1'] as const) }),
-            Object.freeze({ maxProgress: 0.62, minDifficulty: 1.15, minUnits: 4, pair: Object.freeze(['add1', 'sub2'] as const) }),
-            Object.freeze({ maxProgress: 0.62, pair: Object.freeze(['add2', 'sub2'] as const) }),
-            Object.freeze({ maxProgress: 0.78, minUnits: 5, pair: Object.freeze(['add1', 'div2'] as const) }),
-            Object.freeze({ maxProgress: 0.78, pair: Object.freeze(['add2', 'sub2'] as const) }),
-            Object.freeze({ minDifficulty: 1.25, minUnits: 8, pair: Object.freeze(['sub2', 'div2'] as const) }),
-            Object.freeze({ minUnits: 5, pair: Object.freeze(['add1', 'div2'] as const) }),
+            Object.freeze({ maxProgress: 0.20, minDifficulty: 1.70, pair: Object.freeze(['add10', 'sub4'] as const) }),
+            Object.freeze({ maxProgress: 0.20, minDifficulty: 1.35, pair: Object.freeze(['add8', 'sub4'] as const) }),
+            Object.freeze({ maxProgress: 0.20, pair: Object.freeze(['add6', 'sub3'] as const) }),
+            Object.freeze({
+                minProgress: 0.22, maxProgress: 0.34, minDifficulty: 1.35, minUnits: 8,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 7, shootable: false,
+                pair: Object.freeze(['sub8', 'div3'] as const),
+            }),
+            Object.freeze({
+                minProgress: 0.22, maxProgress: 0.34,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 6, shootable: false,
+                pair: Object.freeze(['sub6', 'div3'] as const),
+            }),
+            Object.freeze({ maxProgress: 0.45, minDifficulty: 1.35, pair: Object.freeze(['add12', 'sub6'] as const) }),
+            Object.freeze({ maxProgress: 0.45, pair: Object.freeze(['add10', 'sub5'] as const) }),
+            Object.freeze({
+                minProgress: 0.46, maxProgress: 0.58, minDifficulty: 1.35, minUnits: 12,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 11, shootable: false,
+                pair: Object.freeze(['sub12', 'div4'] as const),
+            }),
+            Object.freeze({
+                minProgress: 0.46, maxProgress: 0.58,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 10, shootable: false,
+                pair: Object.freeze(['sub10', 'div4'] as const),
+            }),
+            Object.freeze({ maxProgress: 0.70, minDifficulty: 1.70, minUnits: 8, pair: Object.freeze(['mul2', 'sub8'] as const) }),
+            Object.freeze({ maxProgress: 0.70, pair: Object.freeze(['add12', 'sub8'] as const) }),
+            Object.freeze({ maxProgress: 0.82, minDifficulty: 1.70, minUnits: 14, pair: Object.freeze(['mul2', 'sub12'] as const) }),
+            Object.freeze({ maxProgress: 0.82, pair: Object.freeze(['add12', 'sub10'] as const) }),
+            Object.freeze({
+                minProgress: 0.82, minUnits: 18,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 16, shootable: false,
+                pair: Object.freeze(['sub20', 'div6'] as const),
+            }),
+            Object.freeze({
+                minProgress: 0.82, minUnits: 12,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 14, shootable: false,
+                pair: Object.freeze(['sub16', 'div5'] as const),
+            }),
+            Object.freeze({
+                minProgress: 0.82,
+                forcedChoice: true, blockerKind: 'guardian', blockerTouchCost: 12, shootable: false,
+                pair: Object.freeze(['sub15', 'div5'] as const),
+            }),
         ]),
-        fallbackPair: Object.freeze(['add1', 'sub2'] as const),
+        fallbackPair: Object.freeze(['add1', 'sub3'] as const),
         shootable: Object.freeze({
             enabled: true,
-            hitsPerStep: 10,
+            hitsPerStep: 18,
             maxUpgrades: 3,
             promoteToMulAt: 5,
-            maxSquadDamageScale: 3,
+            maxSquadDamageScale: 2,
         }),
     }),
     weapons: WEAPON_DEFS,
     weaponCrates: Object.freeze([
-        Object.freeze({ progress: 0.055, lane: 0, crate: 'dual' }),
+        Object.freeze({ progress: 0.042, lane: 0, crate: 'dual' }),
         Object.freeze({
             progress: 0.27, lane: 2, crate: 'dual',
             preferOppositeGoodGate: true, guardKind: 'rusher', guardLeadRows: 1.8,
@@ -460,31 +534,31 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
             preferOppositeGoodGate: true, guardKind: 'tank', guardLeadRows: 1.9,
         }),
         Object.freeze({
-            progress: 0.78, lane: 2, crate: 'assault',
+            progress: 0.80, lane: 2, crate: 'assault',
             preferOppositeGoodGate: true, guardKind: 'tank', guardLeadRows: 1.9,
         }),
     ]),
     enemies: Object.freeze({
         difficulty: 1.0,
-        combatLength: 149.8,
+        combatLength: 202.0,
         firstEnemyOffset: 4.2,
-        rowStep: 5.4,
+        rowStep: 6.6,
         stepJitterMin: 0.84,
         stepJitterSpan: 0.36,
         earlyGapThreshold1: 0.24,
         earlyGapMul1: 1.45,
         earlyGapThreshold2: 0.42,
         earlyGapMul2: 1.15,
-        maxPack: 10,
+        maxPack: 20,
         earlyCapProgress1: 0.18,
-        earlyCapBase1: 2.0,
+        earlyCapBase1: 4.0,
         earlyCapProgress2: 0.35,
-        earlyCapBase2: 4.0,
+        earlyCapBase2: 8.0,
         densityWarmStart: 0.07,
         densityWarmSpan: 0.32,
         densityRiseSpan: 0.78,
-        densityMinPeak: 1.3,
-        densityPeakSpan: 5.2,
+        densityMinPeak: 2.6,
+        densityPeakSpan: 10.4,
         densityEarlyFloor: 0.25,
         densityTaperStart: 0.95,
         densityTaperDrop: 0,
@@ -516,7 +590,7 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
         spitterChanceCap: 0.22,
         eliteStamps: Object.freeze([0.46, 0.86]),
         hpScaleStart: 1.0,
-        hpScaleEnd: 2.25,
+        hpScaleEnd: 7.4,
         hpDifficultyWeight: 0.55,
         seed: 20260326,
         gateSeed: 20260327,
@@ -565,19 +639,30 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
     }),
 });
 
+export function stageHpMultiplier(stageId: number): number {
+    const s = Math.max(1, Math.floor(Number.isFinite(stageId) ? stageId : 1));
+    const n = s - 1;
+    const chapter = Math.floor(n / 5);
+    const milestone = s % 5 === 0 ? 0.44 : 0;
+    return Math.round((1 + n * 0.34 + n * n * 0.003 + chapter * 0.30 + milestone) * 100) / 100;
+}
+
 export function enemyHpAt(
     kind: EnemyKind,
     progress: number,
     difficulty: number = BATTLE_CONFIG.enemies.difficulty,
+    stageHpMul: number = 1,
 ): number {
     const base = resolveEnemyDef(kind).hp;
     const cfg = BATTLE_CONFIG.enemies;
     const p = Math.max(0, Math.min(1, progress));
-    // Keep very opening vanguard at base HP; scale smoothly upward from progress 0.12 -> 1.0.
-    const ramp = p <= 0.12 ? 0 : (p - 0.12) / 0.88;
+    // Keep very opening vanguard at base HP; scale progressively upward from progress 0.12 -> 1.0.
+    const t = p <= 0.12 ? 0 : (p - 0.12) / 0.88;
+    const ramp = 0.34 * t + 0.66 * Math.pow(t, 1.40);
     const progMul = cfg.hpScaleStart + (cfg.hpScaleEnd - cfg.hpScaleStart) * ramp;
     const diffMul = Math.max(0.75, 1 + (difficulty - 1) * cfg.hpDifficultyWeight);
-    return Math.max(base, Math.round(base * progMul * diffMul));
+    const stageMul = Math.max(0.5, Number.isFinite(stageHpMul) ? stageHpMul : 1);
+    return Math.max(base, Math.round(base * progMul * diffMul * stageMul));
 }
 
 export function forwardSpeedAt(progress: number): number {

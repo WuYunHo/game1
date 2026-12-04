@@ -112,6 +112,7 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
     const pages = [
         { page: 'lobby' },
         { page: 'lobby', lobbyInfoOpen: true },
+        { page: 'lobby', settingsOpen: true },
         { page: 'lobby', meta: { ...meta, rice: 100 } },
         { page: 'lobby', meta: maxedMeta },
         { page: 'heroes', heroTab: 'roster' },
@@ -464,4 +465,210 @@ test('OutOfMatchController and UI expose awakening buttons and execute awakening
     assert.equal(svc.getState().weaponAwakenings.bushaoxin, 1);
     assert.equal(svc.getState().weaponLevels.bushaoxin, 1);
 });
+
+test('mobile safe area adapts in-game and out-of-match buttons across notch, capsule, and home-indicator profiles', () => {
+    const {
+        computeMobileSafeAreaInsets, getSafeAreaInsets, setSafeAreaInsets, ZERO_SAFE_AREA,
+    } = require('../assets/scripts/ui/SafeArea.ts');
+    const {
+        controlIconHit, pauseIconHit, controlCloseHit,
+    } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+    const { leaderboardButtonHit, leaderboardCloseHit } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
+    const { movePadHit } = require('../assets/scripts/ui/combat/MovePadUi.ts');
+    const { skillButtonHit, combatHudFrameSignature, setPlayHeight } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
+    const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { createDefaultMetaSave, rollBlessingOffer } = require('../assets/scripts/meta/index.ts');
+
+    // 1. iPhone 14 Pro in WeChat Mini Game (393x852 logical -> 720x1561 design, Dynamic Island + capsule + home bar)
+    const wxPro = computeMobileSafeAreaInsets({
+        playW: 720,
+        playH: 1561,
+        wxWindowInfo: {
+            screenWidth: 393,
+            screenHeight: 852,
+            statusBarHeight: 59,
+            safeArea: { top: 59, bottom: 818, left: 0, right: 393, width: 393, height: 759 },
+        },
+        wxMenuButton: { top: 54, bottom: 86, left: 299, right: 386, width: 87, height: 32 },
+    });
+    assert.ok(wxPro.top >= 165, `expected top inset to clear WeChat capsule, got ${wxPro.top}`);
+    assert.ok(wxPro.bottom >= 60, `expected bottom inset to clear home indicator, got ${wxPro.bottom}`);
+    assert.equal(wxPro.left, 0);
+    assert.equal(wxPro.right, 0);
+
+    // 2. Cocos sys.getSafeAreaRect() conversion (bottom-left Y-up -> top-left Y-down)
+    const cocosInsets = computeMobileSafeAreaInsets({
+        playW: 720,
+        playH: 1560,
+        visibleSize: { width: 720, height: 1560 },
+        cocosSafeRect: { x: 16, y: 64, width: 688, height: 1388 },
+    });
+    assert.deepEqual(cocosInsets, { top: 108, bottom: 64, left: 16, right: 16 });
+
+    // 3. In-game buttons stay strictly inside safe area and never overlap
+    const profiles = [
+        { name: 'iphone14pro-wx', playH: 1561, safe: wxPro },
+        { name: 'iphoneSE-wx', playH: 1280, safe: { top: 118, bottom: 0, left: 0, right: 0 } },
+        { name: 'short-notched', playH: 1040, safe: { top: 96, bottom: 56, left: 12, right: 12 } },
+    ];
+    try {
+        const m = play();
+        for (const p of profiles) {
+            setPlayHeight(p.playH);
+            const applied = setSafeAreaInsets(p.safe, p.playH);
+            const sig = combatHudFrameSignature(m, { left: false, right: false }, { controlMode: 'buttons', controlPopupOpen: false, paused: false }, p.playH);
+            assert.ok(sig.includes(`|${applied.top}|${applied.bottom}|`), `HUD signature should include safe area for ${p.name}`);
+
+            const combatButtons = [
+                { id: 'pause', ...pauseIconHit() },
+                { id: 'control', ...controlIconHit() },
+                { id: 'lb', ...leaderboardButtonHit() },
+                { id: 'moveL', ...movePadHit('left', p.playH) },
+                { id: 'moveR', ...movePadHit('right', p.playH) },
+                { id: 'skill0', ...skillButtonHit(0, p.playH) },
+                { id: 'skill1', ...skillButtonHit(1, p.playH) },
+                { id: 'skill2', ...skillButtonHit(2, p.playH) },
+            ];
+            for (const b of combatButtons) {
+                assert.ok(
+                    b.y0 >= applied.top && b.y1 <= p.playH - applied.bottom
+                    && b.x0 >= applied.left && b.x1 <= 720 - applied.right,
+                    `in-game button ${b.id} violated safe area on ${p.name}: ${JSON.stringify(b)} vs ${JSON.stringify(applied)}`,
+                );
+            }
+            for (let i = 0; i < combatButtons.length; i++) {
+                for (let j = i + 1; j < combatButtons.length; j++) {
+                    const a = combatButtons[i];
+                    const b = combatButtons[j];
+                    const overlap = a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+                    assert.equal(overlap, false, `in-game overlap ${a.id} vs ${b.id} on ${p.name}`);
+                }
+            }
+            const ctrlClose = controlCloseHit(p.playH);
+            const lbClose = leaderboardCloseHit(p.playH);
+            assert.ok(ctrlClose.y1 <= p.playH - applied.bottom && ctrlClose.y0 >= applied.top);
+            assert.ok(lbClose.y1 <= p.playH - applied.bottom && lbClose.y0 >= applied.top);
+        }
+
+        // 4. Out-of-match buttons across all pages stay inside safe area and never overlap
+        const meta = createDefaultMetaSave();
+        const offer = rollBlessingOffer(meta);
+        const pages = [
+            { page: 'lobby' },
+            { page: 'lobby', lobbyInfoOpen: true },
+            { page: 'lobby', settingsOpen: true },
+            { page: 'heroes', heroTab: 'roster' },
+            { page: 'heroes', heroTab: 'talents' },
+            { page: 'weapons' },
+            { page: 'blessing', blessingOffer: offer },
+            { page: 'stages', stagePage: 0 },
+            { page: 'archive', archiveTab: 'ach' },
+            { page: 'archive', archiveTab: 'bless' },
+            { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72 },
+            { page: 'settings' },
+            { page: 'help' },
+        ];
+        for (const p of profiles) {
+            const applied = setSafeAreaInsets(p.safe, p.playH);
+            for (const pg of pages) {
+                const state = { meta, hasLive3dBackdrop: true, clock: 1.0, ...pg };
+                const cmds = composeOutOfMatchUi(state, null, p.playH);
+                assert.equal(new Set(cmds.map(c => c.id)).size, cmds.length, `duplicate ids on ${pg.page} (${p.name})`);
+                const hits = outOfMatchHitTargets(state, p.playH);
+                for (let i = 0; i < hits.length; i++) {
+                    const a = hits[i];
+                    assert.ok(
+                        a.y0 >= applied.top && a.y1 <= p.playH - applied.bottom
+                        && a.x0 >= applied.left && a.x1 <= 720 - applied.right,
+                        `out-of-match button ${a.id} violated safe area on ${pg.page} (${p.name}): ${JSON.stringify(a)} vs ${JSON.stringify(applied)}`,
+                    );
+                    for (let j = i + 1; j < hits.length; j++) {
+                        const b = hits[j];
+                        const overlap = a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+                        assert.equal(overlap, false, `out-of-match overlap ${a.id} vs ${b.id} on ${pg.page} (${p.name})`);
+                    }
+                }
+            }
+        }
+    } finally {
+        setSafeAreaInsets(ZERO_SAFE_AREA);
+        setPlayHeight(1280);
+    }
+    assert.deepEqual(getSafeAreaInsets(), ZERO_SAFE_AREA);
+});
+
+test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gesture/buttons control mode with new defaults', () => {
+    const {
+        DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY, nextPixelQuality, normalizePixelQuality,
+    } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+
+    assert.equal(DEFAULT_CONTROL_MODE, 'gesture');
+    assert.equal(DEFAULT_PIXEL_QUALITY, '1');
+    assert.equal(normalizePixelQuality('invalid'), '1');
+    assert.equal(normalizePixelQuality('1/2'), '1/2');
+    assert.equal(normalizePixelQuality('1/4'), '1/4');
+
+    const svc = new MetaProgressService(createMemoryStorageAdapter());
+    const ctrl = new OutOfMatchController(svc);
+    const model = new ZombieGateModel();
+    let controlMode = DEFAULT_CONTROL_MODE;
+    let pixelQuality = DEFAULT_PIXEL_QUALITY;
+
+    const hooks = {
+        onToggleControlMode: () => {
+            controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
+            return controlMode;
+        },
+        onCyclePixelQuality: () => {
+            pixelQuality = nextPixelQuality(pixelQuality);
+            return pixelQuality;
+        },
+    };
+
+    // Clicking settings from lobby opens the floating modal without leaving lobby
+    ctrl.handleAction('settings', hooks);
+    assert.equal(ctrl.page, 'lobby');
+    assert.equal(ctrl.settingsOpen, true);
+
+    const modalState = ctrl.toViewState(model, { controlMode, pixelQuality });
+    const modalHits = outOfMatchHitTargets(modalState, 1280).map(h => h.id).sort();
+    assert.deepEqual(modalHits, ['setting-0', 'setting-quality', 'setting-reset', 'settings-close']);
+
+    const initialCmds = composeOutOfMatchUi(modalState, null, 1280);
+    assert.ok(initialCmds.some(c => c.id === 'set-modal-val-0' && String(c.text).includes('1 分辨率')));
+    assert.ok(initialCmds.some(c => c.id === 'set-modal-val-1' && String(c.text).includes('手势操作')));
+
+    // Cycle pixel quality: 1 -> 1/2 -> 1/4 -> 1
+    ctrl.handleAction('setting-quality', hooks);
+    assert.equal(pixelQuality, '1/2');
+    const halfCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode, pixelQuality }), null, 1280);
+    assert.ok(halfCmds.some(c => c.id === 'set-modal-val-0' && String(c.text).includes('1/2 分辨率')));
+
+    ctrl.handleAction('setting-quality', hooks);
+    assert.equal(pixelQuality, '1/4');
+    const quarterCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode, pixelQuality }), null, 1280);
+    assert.ok(quarterCmds.some(c => c.id === 'set-modal-val-0' && String(c.text).includes('1/4 分辨率')));
+
+    ctrl.handleAction('setting-quality', hooks);
+    assert.equal(pixelQuality, '1');
+
+    // Toggle control mode: gesture -> buttons -> gesture
+    ctrl.handleAction('setting-0', hooks);
+    assert.equal(controlMode, 'buttons');
+    const btnCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode, pixelQuality }), null, 1280);
+    assert.ok(btnCmds.some(c => c.id === 'set-modal-val-1' && String(c.text).includes('按键操作')));
+
+    ctrl.handleAction('setting-0', hooks);
+    assert.equal(controlMode, 'gesture');
+
+    // Close modal returns to lobby interaction
+    ctrl.handleAction('settings-close', hooks);
+    assert.equal(ctrl.settingsOpen, false);
+    assert.equal(ctrl.page, 'lobby');
+});
+
+
 

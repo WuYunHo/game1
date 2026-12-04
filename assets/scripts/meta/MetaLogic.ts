@@ -1,3 +1,4 @@
+import { BATTLE_CONFIG } from '../core/ZombieGateConfig';
 import type { RunModifiers } from '../core/ZombieGateModel';
 import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
@@ -284,7 +285,7 @@ export function computeMetaOverview(
         * (weaponDef.intervalMul ?? 1)
         * wLvMuls.intMul
         * wAwBonuses.intMul;
-    const rawRange = 6.0
+    const rawRange = BATTLE_CONFIG.combat.fireRange
         + talentBonuses.fireRangeDelta
         + heroBonuses.fireRangeDelta
         + (weaponDef.fireRangeDelta ?? 0)
@@ -317,6 +318,8 @@ export function buildRunConfigFromMeta(
     const heroBonuses = getHeroTotalBonuses(save, heroDef.id);
     const talentBonuses = getTalentTotalBonuses(save);
     const weaponDef = getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
+    const wLv = getWeaponLevel(save, weaponDef.id);
+    const wLvMuls = getWeaponLevelMuls(wLv);
     const wAwBonuses = getWeaponAwakenBonuses(getWeaponAwakenLevel(save, weaponDef.id));
     const blessing = blessingId ? getBlessingDef(blessingId) : null;
     const overview = computeMetaOverview(save);
@@ -324,7 +327,11 @@ export function buildRunConfigFromMeta(
     let initialUnits = overview.initialUnits;
     let maxUnits = overview.maxUnits;
     let damageMul = overview.damageMul;
-    let intervalMul = overview.intervalMul;
+    let intervalMul = talentBonuses.intervalMul
+        * heroBonuses.intervalMul
+        * (weaponDef.intervalMul ?? 1)
+        * wLvMuls.intMul
+        * wAwBonuses.intMul;
     let difficulty = overview.difficulty;
     let goodGateBonus = heroBonuses.goodGateBonus;
     let badGatePenalty = 0;
@@ -352,6 +359,18 @@ export function buildRunConfigFromMeta(
         badGatePenalty += blessing.badGatePenalty ?? 0;
         difficulty += blessing.difficultyDelta ?? 0;
         ricePct += blessing.riceBonusPct ?? 0;
+    }
+
+    // Convert excess fire-rate speedup below the 0.40 floor into bonus damage so awakenings never waste stats.
+    const rawIntervalMul = intervalMul;
+    if (rawIntervalMul < 0.40) {
+        damageMul *= 0.40 / Math.max(0.08, rawIntervalMul);
+    }
+
+    let firstCrateHp: number | undefined;
+    if (stageDef.id === 1) {
+        initialUnits = Math.max(2, initialUnits);
+        firstCrateHp = 10;
     }
 
     const stageSeed = getStageSeed(stageDef.id);
@@ -386,11 +405,13 @@ export function buildRunConfigFromMeta(
             initialUnits,
             maxUnits,
             startingWeaponTier: 0,
+            firstCrateHp,
             damageMul: Math.round(damageMul * 1000) / 1000,
             intervalMul: Math.max(0.40, Math.round(intervalMul * 1000) / 1000),
             fireRangeBonus,
             difficulty: Math.round(difficulty * 1000) / 1000,
             stageDifficulty: stageDef.baseDifficulty,
+            stageHpMul: stageDef.stageHpMul,
             duration: stageDef.duration,
             enemySeed,
             gateSeed,

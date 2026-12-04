@@ -2,6 +2,8 @@
  * Shared WeChat friend-board layout (Soul Knight chrome).
  * Used by ZombieGate presentation and mirrored in openDataContext.
  */
+import { getSafeAreaInsets, type SafeAreaInsets } from '../SafeArea';
+
 export type LeaderboardRowView = {
     name: string;
     /** Highest cleared stage count (also mirrored in clearedStages). */
@@ -46,20 +48,31 @@ export const LB_UI = Object.freeze({
     closeH: 72,
 });
 
-export function leaderboardButtonHit(cx = LB_UI.buttonX, cy = LB_UI.buttonY) {
-    // Generous pad — top-right HUD is easy to miss on tall FIXED_WIDTH previews.
+export function leaderboardButtonHit(
+    cx?: number,
+    cy?: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    // Generous pad — top HUD is easy to miss on tall FIXED_WIDTH previews.
+    const x = cx ?? (LB_UI.buttonX + safe.left);
+    const y = cy ?? (LB_UI.buttonY + safe.top);
     const pad = 14;
     const hw = LB_UI.buttonW * 0.5 + pad;
     const hh = LB_UI.buttonH * 0.5 + pad;
-    return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh, cx, cy };
+    return { x0: x - hw, x1: x + hw, y0: y - hh, y1: y + hh, cx: x, cy: y };
 }
 
-export function leaderboardPanelCenter(playH: number) {
-    return { x: 360, y: Math.round(playH * 0.48) };
+export function leaderboardPanelCenter(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()) {
+    const safeH = Math.max(LB_UI.panelH + 24, playH - safe.top - safe.bottom);
+    const minY = safe.top + Math.ceil(LB_UI.panelH * 0.5) + 12;
+    const maxY = playH - safe.bottom - Math.ceil(LB_UI.panelH * 0.5) - 12;
+    const rawY = Math.round(safe.top + safeH * 0.48);
+    const y = minY <= maxY ? Math.max(minY, Math.min(maxY, rawY)) : Math.round(playH * 0.5);
+    return { x: 360, y };
 }
 
-export function leaderboardCloseHit(playH: number) {
-    const { x, y } = leaderboardPanelCenter(playH);
+export function leaderboardCloseHit(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()) {
+    const { x, y } = leaderboardPanelCenter(playH, safe);
     const cy = y + LB_UI.closeOffsetY;
     const hw = LB_UI.closeW * 0.5;
     const hh = LB_UI.closeH * 0.5;

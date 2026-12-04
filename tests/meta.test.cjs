@@ -124,6 +124,13 @@ test('infinite stages auto-unlock sequentially for free, stay within 1-2 min, an
     }
     assert.notEqual(getStageDef(1).themeName, getStageDef(6).themeName);
     assert.ok(getStageDef(10).baseDifficulty > getStageDef(1).baseDifficulty);
+    assert.ok(
+        getStageDef(15).stageHpMul > getStageDef(10).stageHpMul
+        && getStageDef(10).stageHpMul > getStageDef(6).stageHpMul
+        && getStageDef(6).stageHpMul > getStageDef(5).stageHpMul
+        && getStageDef(5).stageHpMul > getStageDef(1).stageHpMul,
+        'stageHpMul must strictly increase across stages and chapters',
+    );
 
     // 2. Sequential unlock: cannot enter stage 2 before clearing stage 1; clearing stage 1 auto-unlocks & selects stage 2 for free
     let save = createDefaultMetaSave();
@@ -456,5 +463,44 @@ test('hero leveling with rice and hero awakening with VISA cores reset level, gr
     const svcReload = new MetaProgressService(mem);
     assert.equal(svcReload.getState().heroAwakenings.fish, 1);
     assert.equal(svcReload.getState().heroLevels.fish, 1);
+});
+
+test('Stage 1 onboarding guarantees 2 starting units and 10-HP first crate, and interval floor overflow converts to damage', () => {
+    const {
+        createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
+        awakenMetaTalent, selectMetaHero, unlockMetaWeapon, TALENT_DEFS,
+    } = require('../assets/scripts/meta/index.ts');
+
+    // 1. Fresh Stage 1 run starts with >=2 units and 10-HP first crate
+    const fresh = createDefaultMetaSave();
+    const s1Cfg = buildRunConfigFromMeta(fresh, null);
+    assert.ok(s1Cfg.runMods.initialUnits >= 2);
+    assert.equal(s1Cfg.runMods.firstCrateHp, 10);
+    const m1 = new ZombieGateModel();
+    m1.start(s1Cfg.stage, { skipIntro: true, runMods: s1Cfg.runMods });
+    assert.ok(m1.unitCount >= 2);
+    assert.equal(m1.weaponCrates[0].maxHp, 10);
+
+    // Stage 2 does not override firstCrateHp
+    const s2Save = { ...fresh, highestClearedStage: 1, selectedStage: 2 };
+    const s2Cfg = buildRunConfigFromMeta(s2Save, null);
+    assert.equal(s2Cfg.runMods.firstCrateHp, undefined);
+
+    // 2. Excess intervalMul < 0.40 converts into damageMul while keeping intervalMul >= 0.40
+    let fastSave = { ...fresh, rice: 50000, visaCores: 500 };
+    fastSave = selectMetaHero(fastSave, 'cat').save; // intervalMul 0.86
+    fastSave = unlockMetaWeapon(fastSave, 'hongwen').save; // intervalMul 0.72
+    const frDef = TALENT_DEFS.find(t => t.id === 'fire_rate');
+    for (let aw = 0; aw < 7; aw++) {
+        for (let lv = 0; lv < frDef.maxLevel; lv++) {
+            fastSave = upgradeMetaTalent(fastSave, 'fire_rate').save;
+        }
+        fastSave = awakenMetaTalent(fastSave, 'fire_rate').save;
+    }
+    const cfgNoBless = buildRunConfigFromMeta(fastSave, null);
+    const cfgFastBless = buildRunConfigFromMeta(fastSave, 'overclock_gun'); // * 0.78
+    assert.equal(cfgNoBless.runMods.intervalMul, 0.40);
+    assert.equal(cfgFastBless.runMods.intervalMul, 0.40);
+    assert.ok(cfgFastBless.runMods.damageMul > cfgNoBless.runMods.damageMul * 1.2, 'excess fire-rate speedup should convert to damage');
 });
 

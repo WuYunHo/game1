@@ -9,6 +9,7 @@ import {
     isWeaponUnlocked, type MetaSave,
 } from '../../../meta/index';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
@@ -22,6 +23,7 @@ export function weaponsPage(
     meta: MetaSave,
     state: OutOfMatchState,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const deployedWeapon = getArmoryDef(meta.selectedWeapon);
     const previewWeapon = getArmoryDef(state.previewWeaponId ?? meta.selectedWeapon);
@@ -38,11 +40,11 @@ export function weaponsPage(
     const subtitle = isEquipped
         ? `当前装备：${deployedWeapon.name} · ${deployedWeapon.codename}（${lvTag}）`
         : `预览中：${previewWeapon.name} · 核心解锁 / 米饭强化 / 满级核心觉醒`;
-    stationHeader(cmds, '武器主界面', subtitle, 136, 58);
+    stationHeader(cmds, '武器主界面', subtitle, 136, 58, safe);
 
     const overview = computeMetaOverview(meta, undefined, previewWeapon.id);
-    const m = heroDeckMetrics(h);
-    const vp = weaponShowcaseViewport(h);
+    const m = heroDeckMetrics(h, safe);
+    const vp = weaponShowcaseViewport(h, safe);
     const t = m.t;
 
     // Floating corner status badges in the open upper 3D showcase stage (recessed, non-clickable)

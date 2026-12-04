@@ -9,11 +9,12 @@ import {
     type BlessingDef, type MetaSave,
 } from '../../../meta/index';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
     lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, weaponShowcaseViewport,
+    text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function blessingPage(
     cmds: DrawCommand[],
@@ -22,15 +23,20 @@ export function blessingPage(
     meta: MetaSave,
     offer: BlessingDef[],
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    stationHeader(cmds, '出发祝福 · 三选一', '肉鸽构筑先导：选一项祝福带入本局（收益与代价并存）');
+    stationHeader(cmds, '出发祝福 · 三选一', '肉鸽构筑先导：选一项祝福带入本局（收益与代价并存）', 144, 68, safe);
 
-    const t = layoutT(h);
-    const backY = h - Math.round(lerp(44, 62, t));
+    const t = layoutT(usableHeight(h, safe));
+    const backY = h - safe.bottom - Math.round(lerp(44, 62, t));
     const actionY = backY - Math.round(lerp(68, 86, t));
-    const cardH = Math.round(lerp(166, 216, t));
-    const step = Math.round(lerp(186, 246, t));
-    const firstY = Math.round((184 + (actionY - 46) - step * 2) * 0.5);
+    const topLimit = 184 + safe.top;
+    const availH = Math.max(420, (actionY - 46) - topLimit);
+    const maxCardH = Math.max(124, Math.floor((availH - 28) / 3));
+    const cardH = Math.min(Math.round(lerp(166, 216, t)), maxCardH);
+    const maxStep = Math.floor((availH - cardH) / 2);
+    const step = Math.max(cardH + 10, Math.min(Math.round(lerp(186, 246, t)), maxStep));
+    const firstY = Math.round((topLimit + (actionY - 46) - step * 2) * 0.5);
 
     for (let i = 0; i < 3; i++) {
         const b = offer[i];

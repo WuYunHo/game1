@@ -1,7 +1,7 @@
 /** Canvas/Cocos-agnostic draw commands for the grid early-combat mode. */
 import { BATTLE_CONFIG, resolveEnemyDef } from '../../core/ZombieGateConfig';
 import {
-    ZombieGateModel, ZG_RULES, WEAPONS,
+    ZombieGateModel, ZG_RULES, WEAPONS, evalShotPhase,
     type BurstPixel, type GateEntity, type EnemyEntity, type EnemyProjectile,
     type WeaponCrateEntity, type Feedback, type ShotEvent,
 } from '../../core/ZombieGateModel';
@@ -11,18 +11,22 @@ import {
 } from './LeaderboardUi';
 import { MOVE_PAD, hitMovePad, movePadCenters, movePadHit } from './MovePadUi';
 import {
-    COMBAT_HUD, controlCloseHit, controlIconHit, controlOptionHit, controlPopupCenter,
-    pauseIconHit, type ControlMode,
+    COMBAT_HUD, DEFAULT_CONTROL_MODE, controlCloseHit, controlIconHit, controlOptionHit,
+    controlPopupCenter, pauseIconHit, type ControlMode,
 } from './CombatHudUi';
 import {
     COMBAT_HUD_ICON_CELL, COMBAT_HUD_ICON_GRID, combatHudIconPixels,
     type CombatHudIconKind,
 } from './CombatHudIcons';
+import {
+    getSafeAreaInsets, setSafeAreaInsets, type SafeAreaInsets,
+} from '../SafeArea';
 
-export type { LeaderboardRowView, ControlMode };
+export type { LeaderboardRowView, ControlMode, SafeAreaInsets };
 export {
     leaderboardButtonHit, leaderboardCloseHit, hitMovePad, movePadHit,
     controlIconHit, pauseIconHit, controlOptionHit, controlCloseHit,
+    getSafeAreaInsets, setSafeAreaInsets,
 };
 
 export type DrawCommand = {
@@ -161,8 +165,9 @@ function buildFloorTiles(floorSnap: number): DrawCommand[] {
 }
 
 /** Start-button hit box in top-left UI coords (y grows downward). */
-export function startButtonHit(): { x0: number; x1: number; y0: number; y1: number; cx: number; cy: number } {
-    const cy = Math.round(H * 0.668);
+export function startButtonHit(safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()): { x0: number; x1: number; y0: number; y1: number; cx: number; cy: number } {
+    const safeH = Math.max(400, H - safe.top - safe.bottom);
+    const cy = Math.round(safe.top + safeH * 0.668);
     return { x0: 180, x1: 540, y0: cy - 43, y1: cy + 43, cx: W / 2, cy };
 }
 
@@ -174,11 +179,19 @@ export const SKILL_BAR = Object.freeze({
     cardH: 136,
 });
 
-export function skillButtonHit(index: 0 | 1 | 2, playH = H) {
-    const cx = SKILL_BAR.x0 + index * SKILL_BAR.stepX;
-    const cy = playH - SKILL_BAR.bottomInset;
+export function skillButtonHit(
+    index: 0 | 1 | 2,
+    playH = H,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
     const hw = SKILL_BAR.cardW * 0.5;
     const hh = SKILL_BAR.cardH * 0.5;
+    // Shift left slightly only if right safe-area inset would clip the rightmost card.
+    const maxRight = W - safe.right - 12;
+    const rawRightEdge = SKILL_BAR.x0 + 2 * SKILL_BAR.stepX + hw;
+    const rightOverflow = Math.max(0, rawRightEdge - maxRight);
+    const cx = SKILL_BAR.x0 + index * SKILL_BAR.stepX - rightOverflow;
+    const cy = playH - safe.bottom - SKILL_BAR.bottomInset;
     return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh, cx, cy };
 }
 
@@ -204,7 +217,7 @@ export function composeZombieGate(
     leaderboard: LeaderboardViewState = { open: false, rows: [] },
     movePad: MovePadViewState = { left: false, right: false },
     combatHud: CombatHudViewState = {
-        controlMode: 'buttons', controlPopupOpen: false, paused: false,
+        controlMode: DEFAULT_CONTROL_MODE, controlPopupOpen: false, paused: false,
     },
     options: { hideWorld?: boolean } = {},
 ): DrawCommand[] {
@@ -256,10 +269,19 @@ export function composeZombieGate(
         }
 
         drawSquad(cmds, model, cameraY);
+        drawWorldParticles(cmds, model, cameraY);
         for (const f of model.feedback) drawFeedback(cmds, f, cameraY);
     }
 
     drawHud(cmds, model, hover, leaderboard.open, movePad, combatHud);
+
+    if (model.feverActive && model.phase === 'playing') {
+        const pulse = 0.16 + Math.abs(Math.sin(model.clock * 8)) * 0.16;
+        cmds.push(
+            { id: 'fever-edge-l', kind: 'rect', x: 7, y: H * 0.5, w: 14, h: H, fill: '#ffe566', alpha: pulse, radius: 0 },
+            { id: 'fever-edge-r', kind: 'rect', x: W - 7, y: H * 0.5, w: 14, h: H, fill: '#ffe566', alpha: pulse, radius: 0 },
+        );
+    }
 
     if (model.impact > 0) {
         cmds.push({
@@ -451,15 +473,17 @@ function drawEnemy(cmds: DrawCommand[], enemy: EnemyEntity, cameraY: number) {
     const y = Math.round(worldToScreenY(enemy.y + (enemy.bobY ?? 0), cameraY));
     if (y < -60 || y > H + 60) return;
     const def = resolveEnemyDef(enemy.kind);
-    const size = enemy.kind === 'elite'
-        ? Math.round(TANK_DRAW_PX * 1.18)
-        : enemy.kind === 'tank' ? TANK_DRAW_PX : ENEMY_DRAW_PX;
+    const size = enemy.kind === 'guardian'
+        ? Math.round(TANK_DRAW_PX * 1.28)
+        : enemy.kind === 'elite'
+            ? Math.round(TANK_DRAW_PX * 1.18)
+            : enemy.kind === 'tank' ? TANK_DRAW_PX : ENEMY_DRAW_PX;
     const barW = Math.max(20, size - 4);
-    if (enemy.kind === 'elite') {
+    if (enemy.kind === 'elite' || enemy.kind === 'guardian') {
         cmds.push({
             id: `enemy-aura-${enemy.id}`, kind: 'ellipse',
             x, y: y + size * 0.25, w: size * 1.15, h: size * 0.45,
-            fill: '#ffd65a', alpha: 0.45,
+            fill: enemy.kind === 'guardian' ? '#ff4d6d' : '#ffd65a', alpha: 0.45,
         });
     } else if (enemy.dashState === 'windup' || enemy.dashState === 'dashing') {
         cmds.push({
@@ -468,9 +492,12 @@ function drawEnemy(cmds: DrawCommand[], enemy: EnemyEntity, cameraY: number) {
             fill: '#ff4848', alpha: enemy.dashState === 'windup' ? 0.28 : 0.16, radius: 0,
         });
     }
+    const hitSquash = enemy.hitFlash > 0.04 ? Math.min(1, enemy.hitFlash / 0.12) : 0;
+    const drawW = Math.round(size * (1 + hitSquash * 0.14));
+    const drawH = Math.round(size * (1 - hitSquash * 0.10));
     cmds.push({
         id: `enemy-${enemy.id}`, kind: 'image',
-        x, y, w: size, h: size, asset: 'squirrel',
+        x, y, w: drawW, h: drawH, asset: 'squirrel',
     });
     if (enemy.kind !== 'normal' && enemy.kind !== 'tank') {
         cmds.push({
@@ -487,15 +514,15 @@ function drawEnemy(cmds: DrawCommand[], enemy: EnemyEntity, cameraY: number) {
         });
     }
     if (enemy.state === 'chase') {
-        const warnText = enemy.dashState === 'windup' ? '冲!' : enemy.kind === 'elite' ? '王' : '!';
+        const warnText = enemy.dashState === 'windup' ? '冲!' : enemy.kind === 'guardian' ? '守' : enemy.kind === 'elite' ? '王' : '!';
         cmds.push({
             id: `aggro-${enemy.id}`, kind: 'text',
             x, y: y - size * 0.55, text: warnText, size: 20, bold: true,
-            fill: enemy.kind === 'elite' ? '#ffe566' : '#ff6b6b',
+            fill: enemy.kind === 'guardian' ? '#ff4d6d' : enemy.kind === 'elite' ? '#ffe566' : '#ff6b6b',
         });
     }
     // Skip full HP bars on normals — saves dozens of Graphics nodes per frame.
-    if (enemy.kind === 'tank' || enemy.kind === 'elite' || enemy.hp < enemy.maxHp) {
+    if (enemy.kind === 'tank' || enemy.kind === 'elite' || enemy.kind === 'guardian' || enemy.hp < enemy.maxHp) {
         const ratio = Math.max(0, enemy.hp / enemy.maxHp);
         cmds.push({
             id: `hpbg-${enemy.id}`, kind: 'rect',
@@ -505,7 +532,7 @@ function drawEnemy(cmds: DrawCommand[], enemy: EnemyEntity, cameraY: number) {
             cmds.push({
                 id: `hp-${enemy.id}`, kind: 'rect',
                 x: x - barW * 0.5 + (barW * ratio) * 0.5, y: y + size * 0.58, w: barW * ratio, h: 5,
-                fill: enemy.kind === 'elite' ? '#ffd65a' : ratio < 0.35 ? '#ff5050' : '#ff9a4d', radius: 0,
+                fill: enemy.kind === 'guardian' ? '#ff4d6d' : enemy.kind === 'elite' ? '#ffd65a' : ratio < 0.35 ? '#ff5050' : '#ff9a4d', radius: 0,
             });
         }
     }
@@ -527,21 +554,79 @@ function drawEnemyProjectile(cmds: DrawCommand[], proj: EnemyProjectile, cameraY
 
 function drawShot(cmds: DrawCommand[], shot: ShotEvent, cameraY: number, model: ZombieGateModel) {
     const weapon = WEAPONS[shot.tier] ?? WEAPONS[0];
-    const shotColor = model.weaponColor || weapon.color;
-    const t = shot.life / shot.maxLife;
-    cmds.push({
-        id: `shot-${shot.id}`, kind: 'line',
-        x: laneToX(shot.fromCol), y: worldToScreenY(shot.fromY, cameraY),
-        x2: laneToX(shot.toCol), y2: worldToScreenY(shot.toY, cameraY),
-        stroke: shotColor, line: weapon.beam,
-        alpha: 0.35 + t * 0.65,
-    });
-    // Impact spark at target.
+    const shotColor = shot.fever ? '#ffe566' : (model.weaponColor || weapon.color);
+    const shotPhase = evalShotPhase(shot);
+    const lanePx = W / ZG_RULES.laneCount;
+    const x1 = laneToX(shot.fromCol) + (shot.fromOffsetX ?? 0) * lanePx * 0.44;
+    const y1 = worldToScreenY(shot.fromY, cameraY);
+    const x2 = laneToX(shot.toCol) + (shot.toOffsetX ?? 0) * lanePx * 0.36;
+    const y2 = worldToScreenY(shot.toY, cameraY);
+    const beamW = weapon.beam + (shot.fever ? 2.5 : 0);
+    if (shotPhase.phase === 'travel') {
+        const t = 1 - shotPhase.travelProgress * 0.4;
+        const bx = x1 + (x2 - x1) * shotPhase.travelProgress;
+        const by = y1 + (y2 - y1) * shotPhase.travelProgress;
+        cmds.push({
+            id: `shot-${shot.id}`, kind: 'line',
+            x: x1, y: y1,
+            x2: bx, y2: by,
+            stroke: shotColor, line: beamW,
+            alpha: 0.4 + t * 0.6,
+        });
+        if (shot.tier >= 1 || shot.fever) {
+            cmds.push({
+                id: `shot-core-${shot.id}`, kind: 'line',
+                x: x1, y: y1,
+                x2: bx, y2: by,
+                stroke: '#ffffff', line: Math.max(1, beamW * 0.42),
+                alpha: 0.35 + t * 0.55,
+            });
+        }
+        return;
+    }
+    // Impact spark bursts only after the projectile arrives at target.
+    const spT = shotPhase.sparkProgress;
+    const sparkSize = (12 + shot.tier * 6 + (shot.fever ? 6 : 0)) * (1.15 - spT * 0.75);
     cmds.push({
         id: `spark-${shot.id}`, kind: 'ellipse',
-        x: laneToX(shot.toCol), y: worldToScreenY(shot.toY, cameraY),
-        w: 10 + shot.tier * 6, h: 10 + shot.tier * 6,
-        fill: shotColor, alpha: t * 0.8,
+        x: x2, y: y2,
+        w: sparkSize, h: sparkSize,
+        fill: shotColor, alpha: Math.max(0, 1 - spT * 0.9),
+    });
+}
+
+function drawWorldParticles(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number) {
+    if (model.particles.length === 0) return;
+    const lanePx = W / ZG_RULES.laneCount;
+    const graphicsCommands: DrawCommand[] = [];
+    for (let i = 0; i < model.particles.length; i++) {
+        const p = model.particles[i];
+        const t = Math.max(0, Math.min(1, p.life / p.maxLife));
+        const px = laneToX(p.col) + p.ox * lanePx * 0.48;
+        const py = worldToScreenY(p.y, cameraY) - p.h * 22;
+        if (py < -40 || py > H + 40) continue;
+        const s = Math.max(3, Math.round((6 + p.size * 4) * (0.45 + t * 0.65)));
+        graphicsCommands.push({
+            id: `wp-${p.id}`,
+            kind: 'rect',
+            x: px,
+            y: py,
+            w: s,
+            h: s,
+            fill: p.color,
+            alpha: Math.min(1, t * 1.5),
+            radius: 0,
+        });
+    }
+    if (graphicsCommands.length === 0) return;
+    cmds.push({
+        id: 'worldParticles',
+        kind: 'graphicsBatch',
+        x: W / 2,
+        y: H / 2,
+        w: W,
+        h: H,
+        graphicsCommands,
     });
 }
 
@@ -718,21 +803,24 @@ function drawHud(
     movePad: MovePadViewState,
     combatHud: CombatHudViewState,
 ) {
+    const safe = getSafeAreaInsets();
+    const topOff = safe.top;
+    const leftOff = safe.left;
     const inCombat = model.phase === 'playing' || model.phase === 'intro';
-    pushPixelPlaque(cmds, 'hudUnits', 96, 48, 164, 68, '#16324a', '#e2b657');
+    pushPixelPlaque(cmds, 'hudUnits', 96 + leftOff, 48 + topOff, 164, 68, '#16324a', '#e2b657');
     cmds.push({
         id: 'hudUnitsMark', kind: 'text',
-        x: 52, y: 48, text: '鱼', size: 22, bold: true, fill: '#7fd0ff',
+        x: 52 + leftOff, y: 48 + topOff, text: '鱼', size: 22, bold: true, fill: '#7fd0ff',
     });
-    pushHudText(cmds, 'hudUnitsLabel', 118, 34, '鱼小队', 15, '#d6e8f4');
-    pushHudText(cmds, 'hudUnitsText', 118, 60, `${model.unitCount}`, 26, '#fff6e8');
+    pushHudText(cmds, 'hudUnitsLabel', 118 + leftOff, 34 + topOff, '鱼小队', 15, '#d6e8f4');
+    pushHudText(cmds, 'hudUnitsText', 118 + leftOff, 60 + topOff, `${model.unitCount}`, 26, '#fff6e8');
 
-    pushPixelPlaque(cmds, 'hudTitle', 372, 36, 430, 48, '#10283c', '#e2b657');
-    pushHudText(cmds, 'hudTitleText', 372, 36, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 16, '#fff6e8');
+    pushPixelPlaque(cmds, 'hudTitle', 372, 36 + topOff, 430, 48, '#10283c', '#e2b657');
+    pushHudText(cmds, 'hudTitleText', 372, 36 + topOff, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 16, '#fff6e8');
 
-    drawStationRail(cmds, model);
+    drawStationRail(cmds, model, topOff);
 
-    const boardBtn = leaderboardButtonHit();
+    const boardBtn = leaderboardButtonHit(undefined, undefined, safe);
     const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
         && hover.y >= boardBtn.y0 && hover.y <= boardBtn.y1);
     pushPixelPlaque(
@@ -751,25 +839,25 @@ function drawHud(
         drawCombatUtilityIcons(cmds, hover, combatHud);
         const spdMul = model.speedMultiplier;
         const spdColor = spdMul >= 1.5 ? '#ff9a4d' : spdMul >= 1.25 ? '#ffe566' : '#7fd0e0';
-        pushPixelPlaque(cmds, 'hudSpeed', 88, 108, 132, 34, '#10283c', spdColor);
-        pushHudText(cmds, 'hudSpeedText', 88, 108, `速度 ×${spdMul.toFixed(1)}`, 15, spdColor);
+        pushPixelPlaque(cmds, 'hudSpeed', 88 + leftOff, 108 + topOff, 132, 34, '#10283c', spdColor);
+        pushHudText(cmds, 'hudSpeedText', 88 + leftOff, 108 + topOff, `速度 ×${spdMul.toFixed(1)}`, 15, spdColor);
 
         if (model.feverActive || model.combo >= 3) {
             const comboText = model.feverActive
                 ? `狂热射速 ${model.feverTimer.toFixed(1)}s`
                 : `连击 ×${model.combo}`;
             pushPixelPlaque(
-                cmds, 'hudCombo', 196, 150, 224, 34,
+                cmds, 'hudCombo', 196 + leftOff, 150 + topOff, 224, 34,
                 model.feverActive ? '#7a2f12' : '#16324a',
                 model.feverActive ? '#ffe566' : '#7fd0e0',
             );
-            pushHudText(cmds, 'hudComboText', 196, 150, comboText, 16, '#fff6e8');
+            pushHudText(cmds, 'hudComboText', 196 + leftOff, 150 + topOff, comboText, 16, '#fff6e8');
         }
 
         const alertText = combatAlertText(model);
         if (alertText) {
-            pushPixelPlaque(cmds, 'hudAlert', 196, 196, 248, 52, '#8e2430', '#ffd0a8');
-            pushHudText(cmds, 'hudAlertText', 196, 196, alertText, 20, '#fff6e8');
+            pushPixelPlaque(cmds, 'hudAlert', 196 + leftOff, 196 + topOff, 248, 52, '#8e2430', '#ffd0a8');
+            pushHudText(cmds, 'hudAlertText', 196 + leftOff, 196 + topOff, alertText, 20, '#fff6e8');
         }
         drawSkillBar(cmds, model, hover);
     }
@@ -791,6 +879,7 @@ function combatAlertText(model: ZombieGateModel): string | null {
         const e = model.enemies[i];
         if (e.state === 'dead') continue;
         const ahead = e.y - playerY;
+        if (e.kind === 'guardian' && ahead > 0 && ahead < 11) return '镇闸巨鼠阻路！';
         if (e.kind === 'elite' && ahead > 0 && ahead < 11) return '鼠王突袭！';
         if (e.dashState === 'windup') hasWindup = true;
         if (!hasRaid && e.hp > 0 && ahead > 0 && ahead < raidRange) hasRaid = true;
@@ -824,8 +913,10 @@ export function combatHudFrameSignature(
     const sState = model.shieldTimer > 0 ? `a${model.shieldTimer.toFixed(1)}` : model.shieldCooldown > 0 ? `c${Math.ceil(model.shieldCooldown)}` : 'r';
     const feverKey = model.feverActive ? `f${model.feverTimer.toFixed(1)}` : model.combo >= 3 ? `c${model.combo}` : '';
     const alert = combatAlertText(model) ?? '';
+    const safe = getSafeAreaInsets();
     return [
-        playH, model.phase, model.stage, model.unitCount, model.weaponTier,
+        playH, safe.top, safe.bottom, safe.left, safe.right,
+        model.phase, model.stage, model.unitCount, model.weaponTier,
         model.score, model.kills, model.speedMultiplier.toFixed(1),
         railPx, feverKey, alert,
         fState, Math.round(Math.max(0, Math.min(1, fRatio)) * barW),
@@ -837,9 +928,9 @@ export function combatHudFrameSignature(
 }
 
 /** 起点 — 1 — 2 — 3 — 终点, filled by elapsed time. */
-function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel) {
+function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel, topOff = 0) {
     const labels = ['起点', '1', '2', '3', '终点'];
-    const y = 108;
+    const y = 108 + topOff;
     const x0 = 188;
     const x1 = 548;
     const progress = Math.min(1, model.elapsed / Math.max(1, model.duration));
@@ -868,19 +959,21 @@ function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel) {
 
 /** Bottom weapon card plus the three active skill plaques. */
 function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: number; y: number } | null) {
-    const y = H - SKILL_BAR.bottomInset;
+    const safe = getSafeAreaInsets();
+    const y = H - safe.bottom - SKILL_BAR.bottomInset;
+    const weaponX = Math.max(112, 88 + safe.left + 24);
     const weapon = model.weapon;
     const weaponTitle = model.weaponTier === 0 ? '水炮枪' : weapon.name;
-    pushPixelPlaque(cmds, 'hudWeapon', 112, y, 176, 136, '#10283c', '#e2b657');
+    pushPixelPlaque(cmds, 'hudWeapon', weaponX, y, 176, 136, '#10283c', '#e2b657');
     cmds.push({
         id: 'hudWeaponTag', kind: 'text',
-        x: 112, y: y - 42, text: '当前武器', size: 13, bold: true, fill: '#d6e8f4',
+        x: weaponX, y: y - 42, text: '当前武器', size: 13, bold: true, fill: '#d6e8f4',
     });
-    pushHudText(cmds, 'hudWeaponName', 112, y - 8, weaponTitle, 22, '#fff6e8');
-    pushHudText(cmds, 'hudWeaponLv', 112, y + 24, `LV.${model.weaponTier + 1}`, 16, '#e2b657');
+    pushHudText(cmds, 'hudWeaponName', weaponX, y - 8, weaponTitle, 22, '#fff6e8');
+    pushHudText(cmds, 'hudWeaponLv', weaponX, y + 24, `LV.${model.weaponTier + 1}`, 16, '#e2b657');
     cmds.push({
         id: 'hudScoreText', kind: 'text',
-        x: 112, y: y + 48, text: `得分 ${model.score} · 击破 ${model.kills}`, size: 12, bold: true, fill: '#9ec0d4',
+        x: weaponX, y: y + 48, text: `得分 ${model.score} · 击破 ${model.kills}`, size: 12, bold: true, fill: '#9ec0d4',
     });
 
     const waveMax = BATTLE_CONFIG.skills.wave.maxCharge;
@@ -1162,8 +1255,8 @@ function drawControlPopup(
         text: '选择局内换道方式', size: 17, bold: true, fill: '#8a9aa4',
     });
 
-    drawControlOption(cmds, 0, 'buttons', '按钮换道', '右侧换道键 · 按住连跳一格', mode === 'buttons', hover);
-    drawControlOption(cmds, 1, 'gesture', '手势拖动', '手指左右滑动 · 跟指换格', mode === 'gesture', hover);
+    drawControlOption(cmds, 0, 'buttons', '按键操作', '右侧换道键 · 按住连跳一格', mode === 'buttons', hover);
+    drawControlOption(cmds, 1, 'gesture', '手势操作', '手指左右滑动 · 跟指换格', mode === 'gesture', hover);
 
     const close = controlCloseHit(H);
     const closeHot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1

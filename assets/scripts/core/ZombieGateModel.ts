@@ -5,7 +5,7 @@
 import {
     BATTLE_CONFIG, ENEMY_DEFS, WEAPON_CRATE_DEFAULT, WEAPON_DEFS,
     computeCombatLength, computeFinishRow, enemyHpAt, forwardSpeedAt, resolveEnemyDef, resolveGateDef,
-    resolveWeaponCrateDef, type EnemyAttackMode, type EnemyKind, type GateKind, type WeaponDef,
+    resolveWeaponCrateDef, stageHpMultiplier, type EnemyAttackMode, type EnemyKind, type GateKind, type WeaponDef,
 } from './ZombieGateConfig';
 import {
     ENEMY_GEN, LEVEL_LEAD_IN, generateEnemyRows, generateGateRows, generateWeaponCrateRows,
@@ -33,6 +33,7 @@ export type RunModifiers = {
     initialUnits?: number;
     maxUnits?: number;
     startingWeaponTier?: number;
+    firstCrateHp?: number;
     damageMul?: number;
     intervalMul?: number;
     fireRangeBonus?: number;
@@ -40,6 +41,8 @@ export type RunModifiers = {
     difficulty?: number;
     /** Fixed stage base difficulty used for deterministic full-server map layout generation. */
     stageDifficulty?: number;
+    /** Static cross-stage / cross-chapter HP multiplier (independent of spawn density & squad size). */
+    stageHpMul?: number;
     duration?: number;
     enemySeed?: number;
     gateSeed?: number;
@@ -161,8 +164,127 @@ export type ShotEvent = {
     toY: number;
     life: number;
     maxLife: number;
+    /** Flight duration (seconds) before the 3D bolt reaches the target and bursts into a spark. */
+    travelTime: number;
     tier: number;
     damage: number;
+    fromOffsetX?: number;
+    toOffsetX?: number;
+    fever?: boolean;
+    crit?: boolean;
+};
+
+export type ShotVisualPhase = {
+    phase: 'travel' | 'impact';
+    /** 0..1 progress along bolt flight path. */
+    travelProgress: number;
+    /** 0..1 progress of impact spark after bolt arrival (0 while flying). */
+    sparkProgress: number;
+};
+
+/** Evaluate whether a shot is still flying or has arrived and should burst its impact spark. */
+export function evalShotPhase(
+    shot: Pick<ShotEvent, 'life' | 'maxLife' | 'travelTime'>,
+): ShotVisualPhase {
+    const maxLife = Math.max(1e-4, shot.maxLife);
+    const travel = Math.max(0.01, Math.min(maxLife * 0.9, shot.travelTime ?? maxLife * 0.55));
+    const elapsed = Math.max(0, Math.min(maxLife, maxLife - shot.life));
+    if (elapsed < travel) {
+        return {
+            phase: 'travel',
+            travelProgress: Math.max(0, Math.min(1, elapsed / travel)),
+            sparkProgress: 0,
+        };
+    }
+    const sparkDur = Math.max(1e-4, maxLife - travel);
+    return {
+        phase: 'impact',
+        travelProgress: 1,
+        sparkProgress: Math.max(0, Math.min(1, (elapsed - travel) / sparkDur)),
+    };
+}
+
+export type EnemyDeathFx = {
+    id: number;
+    kind: EnemyKind;
+    lane: number;
+    ox: number;
+    y: number;
+    /** Lateral drift velocity (lane widths/sec) matching random backward fall angle. */
+    vx: number;
+    /** Backward knockback velocity (world rows/sec, positive = away from player). */
+    vy: number;
+    /** Random backward fall yaw angle in degrees ([-42, +42]). */
+    fallAngleDeg: number;
+    /** Random body twist/roll in degrees ([-24, +24]). */
+    fallRollDeg: number;
+    life: number;
+    maxLife: number;
+    /** Becomes true when the falling body slams the track and collapses into voxel debris. */
+    collapsed: boolean;
+};
+
+export type VoxelDebris = {
+    id: number;
+    col: number;
+    ox: number;
+    y: number;
+    h: number;
+    vx: number;
+    vy: number;
+    vh: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    vrx: number;
+    vry: number;
+    vrz: number;
+    size: number;
+    color: string;
+    life: number;
+    maxLife: number;
+    gravity: number;
+};
+
+export type WorldParticle = {
+    id: number;
+    col: number;
+    ox: number;
+    y: number;
+    h: number;
+    vx: number;
+    vy: number;
+    vh: number;
+    size: number;
+    color: string;
+    life: number;
+    maxLife: number;
+    gravity: number;
+};
+
+export type CombatSfxType =
+    | 'shot'
+    | 'hit'
+    | 'kill'
+    | 'crate_break'
+    | 'gate_hit'
+    | 'gate_upgrade'
+    | 'gate_good'
+    | 'gate_bad'
+    | 'hurt'
+    | 'skill_focus'
+    | 'skill_shield'
+    | 'skill_wave'
+    | 'fever'
+    | 'win'
+    | 'lose';
+
+export type CombatSfxEvent = {
+    type: CombatSfxType;
+    tier?: number;
+    intensity?: number;
+    combo?: number;
+    chargeRatio?: number;
 };
 
 export type MuzzleFlash = {
@@ -192,8 +314,8 @@ export const ZG_RULES = Object.freeze({
     duration: BATTLE_CONFIG.pacing.defaultDuration,
     forwardSpeed: BATTLE_CONFIG.pacing.forwardSpeed,
     introDuration: BATTLE_CONFIG.pacing.introDuration,
-    aggroRange: 6.5,
-    fireRange: 6.0,
+    aggroRange: ENEMY_DEFS.normal.aggroRange,
+    fireRange: BATTLE_CONFIG.combat.fireRange,
     frontEpsilon: 0.2,
     maxWeaponTier: WEAPON_DEFS.length - 1,
     chaseLaneInterval: 0.55,
@@ -271,6 +393,9 @@ export class ZombieGateModel {
     playerY = 0;
     fireCooldown = 0;
     impact = 0;
+    cameraShake = 0;
+    squadPopTimer = 0;
+    damageRemainder = 0;
     hitGraceTimer = 0;
     bonusDistance = 0;
     focusCooldown = 0;
@@ -289,6 +414,9 @@ export class ZombieGateModel {
     feedback: Feedback[] = [];
     shots: ShotEvent[] = [];
     muzzles: MuzzleFlash[] = [];
+    particles: WorldParticle[] = [];
+    deadEnemies: EnemyDeathFx[] = [];
+    voxelDebris: VoxelDebris[] = [];
     /** Start-dialog shatter shards (only during intro). */
     burstPixels: BurstPixel[] = [];
     introT = 0;
@@ -303,6 +431,7 @@ export class ZombieGateModel {
     private nextId = 1;
     private nextBurstId = 1;
     private volleyHitCounts = new Map<number, number>();
+    private pendingSfx: CombatSfxEvent[] = [];
 
     get maxUnits(): number {
         return Math.max(10, Math.round(this.runMods.maxUnits ?? ZG_RULES.maxUnits));
@@ -401,6 +530,9 @@ export class ZombieGateModel {
         this.playerY = 0;
         this.fireCooldown = 0.25;
         this.impact = 0;
+        this.cameraShake = 0;
+        this.squadPopTimer = 0;
+        this.damageRemainder = 0;
         this.hitGraceTimer = 0;
         this.bonusDistance = 0;
         this.focusCooldown = 0;
@@ -415,6 +547,10 @@ export class ZombieGateModel {
         this.feedback = [];
         this.shots = [];
         this.muzzles = [];
+        this.particles = [];
+        this.deadEnemies = [];
+        this.voxelDebris = [];
+        this.pendingSfx = [];
         this.burstPixels = [];
         this.introT = 0;
         this.nextId = 1;
@@ -432,6 +568,165 @@ export class ZombieGateModel {
         this.introT = ZG_RULES.introDuration;
     }
 
+    drainSfxEvents(): CombatSfxEvent[] {
+        if (this.pendingSfx.length === 0) return [];
+        const out = this.pendingSfx.slice();
+        this.pendingSfx.length = 0;
+        return out;
+    }
+
+    private pushSfx(ev: CombatSfxEvent) {
+        if (ev.type === 'hit') {
+            for (let i = 0; i < this.pendingSfx.length; i++) {
+                if (this.pendingSfx[i].type === 'hit') return;
+            }
+        }
+        if (this.pendingSfx.length >= 32) return;
+        this.pendingSfx.push(ev);
+    }
+
+    private addShake(amount: number) {
+        this.cameraShake = Math.min(1, Math.max(this.cameraShake, amount));
+    }
+
+    private enemyVoxelPalette(kind: EnemyKind): readonly string[] {
+        // Base squirrel voxel tones (fur grey/brown + cream belly) blended with enemy-kind accents
+        if (kind === 'guardian') return ['#ff4d6d', '#ffd65a', '#4a2535', '#f5e6d8', '#85807d'];
+        if (kind === 'elite') return ['#ffd65a', '#f5e6d8', '#85807d', '#ff9a4d', '#666260'];
+        if (kind === 'tank') return ['#c5d3e3', '#85807d', '#666260', '#a89e97', '#f5e6d8'];
+        if (kind === 'rusher') return ['#ff6666', '#85807d', '#f5e6d8', '#666260', '#ff9a4d'];
+        if (kind === 'spitter') return ['#8ef056', '#85807d', '#f5e6d8', '#666260', '#d8ffb0'];
+        return ['#85807d', '#666260', '#f5e6d8', '#a89e97', '#5e5857'];
+    }
+
+    private spawnEnemyDeathFx(target: EnemyEntity) {
+        const cap = 28;
+        if (this.deadEnemies.length >= cap) {
+            this.deadEnemies.shift();
+        }
+        const fallAngleDeg = (Math.random() * 2 - 1) * 42;
+        const fallRollDeg = (Math.random() * 2 - 1) * 24;
+        const rad = (fallAngleDeg * Math.PI) / 180;
+        const isBoss = target.kind === 'elite' || target.kind === 'guardian';
+        const baseKnock = isBoss ? 1.8 : target.kind === 'tank' ? 2.1 : 2.75;
+        const knock = baseKnock * (0.85 + Math.random() * 0.35);
+        const maxLife = isBoss ? 0.80 : target.kind === 'tank' ? 0.68 : 0.58;
+        const fx: EnemyDeathFx = {
+            id: this.nextBurstId++,
+            kind: target.kind,
+            lane: target.displayLane ?? target.lane,
+            ox: target.ox ?? 0,
+            y: target.y,
+            vx: Math.sin(rad) * knock * 0.24,
+            vy: Math.cos(rad) * knock,
+            fallAngleDeg,
+            fallRollDeg,
+            life: maxLife,
+            maxLife,
+            collapsed: false,
+        };
+        this.deadEnemies.push(fx);
+        // Immediate small spray of voxel chips knocked off on the killing blow
+        const chipCount = isBoss ? 6 : target.kind === 'tank' ? 4 : 3;
+        this.spawnVoxelDebris(
+            fx.lane,
+            fx.ox,
+            fx.y,
+            chipCount,
+            this.enemyVoxelPalette(target.kind),
+            fallAngleDeg,
+            isBoss ? 1.35 : target.kind === 'tank' ? 1.15 : 0.95,
+            true,
+        );
+    }
+
+    private spawnVoxelDebris(
+        col: number,
+        baseOx: number,
+        baseY: number,
+        count: number,
+        colors: readonly string[],
+        fallAngleDeg: number,
+        scaleMul = 1,
+        initialChip = false,
+    ) {
+        const cap = 200;
+        const room = cap - this.voxelDebris.length;
+        if (room < count) {
+            this.voxelDebris.splice(0, Math.min(this.voxelDebris.length, count - room));
+        }
+        const rad = (fallAngleDeg * Math.PI) / 180;
+        const sinA = Math.sin(rad);
+        const cosA = Math.cos(rad);
+        for (let i = 0; i < count && this.voxelDebris.length < cap; i++) {
+            // Distribute cubes along the fallen body footprint when collapsing, or around chest on initial chip
+            const bodyAlong = initialChip ? Math.random() * 0.15 : Math.random() * 0.52 * scaleMul;
+            const bodySide = (Math.random() - 0.5) * 0.24 * scaleMul;
+            const ang = Math.random() * Math.PI * 2;
+            const spread = (initialChip ? 1.8 : 1.35) * (0.45 + Math.random() * 0.85);
+            const life = (initialChip ? 0.52 : 0.65) + Math.random() * 0.35;
+            const size = (0.11 + Math.random() * 0.09) * Math.min(1.4, 0.75 + scaleMul * 0.28);
+            this.voxelDebris.push({
+                id: this.nextBurstId++,
+                col,
+                ox: baseOx + sinA * bodyAlong * 0.45 + bodySide,
+                y: baseY + cosA * bodyAlong,
+                h: initialChip ? 0.45 + Math.random() * 0.45 : 0.16 + Math.random() * 0.32,
+                vx: Math.cos(ang) * spread * 0.32 + sinA * (initialChip ? 0.45 : 0.22),
+                vy: Math.sin(ang) * spread * 0.45 + cosA * (initialChip ? 1.25 : 0.55),
+                vh: initialChip ? 2.2 + Math.random() * 2.2 : 1.2 + Math.random() * 2.0,
+                rx: Math.random() * 360,
+                ry: Math.random() * 360,
+                rz: Math.random() * 360,
+                vrx: (Math.random() * 2 - 1) * 540,
+                vry: (Math.random() * 2 - 1) * 540,
+                vrz: (Math.random() * 2 - 1) * 540,
+                size,
+                color: colors[i % colors.length],
+                life,
+                maxLife: life,
+                gravity: 9.2,
+            });
+        }
+    }
+
+    private spawnBurst(
+        col: number,
+        y: number,
+        count: number,
+        colors: readonly string[],
+        speed = 2.4,
+        size = 1,
+        startH = 0.65,
+    ) {
+        const cap = 120;
+        const room = cap - this.particles.length;
+        const n = Math.max(0, Math.min(count, room > 0 ? room : count));
+        if (room <= 0 && n > 0) {
+            this.particles.splice(0, Math.min(this.particles.length, count));
+        }
+        for (let i = 0; i < count && this.particles.length < cap; i++) {
+            const ang = (Math.PI * 2 * (i + Math.random() * 0.65)) / Math.max(1, count);
+            const spd = speed * (0.5 + Math.random() * 0.75);
+            const life = 0.28 + Math.random() * 0.28;
+            this.particles.push({
+                id: this.nextBurstId++,
+                col,
+                ox: (Math.random() - 0.5) * 0.22,
+                y: y + (Math.random() - 0.5) * 0.16,
+                h: startH + Math.random() * 0.25,
+                vx: Math.cos(ang) * spd * 0.48,
+                vy: Math.sin(ang) * spd * 0.55,
+                vh: 1.6 + Math.random() * 2.2,
+                size: size * (0.75 + Math.random() * 0.55),
+                color: colors[i % colors.length],
+                life,
+                maxLife: life,
+                gravity: 6.5,
+            });
+        }
+    }
+
     canUseSkill(skill: SkillId): boolean {
         if (this.phase !== 'playing') return false;
         if (skill === 'focus') return this.focusCooldown <= 0 && this.focusTimer <= 0;
@@ -446,6 +741,9 @@ export class ZombieGateModel {
             this.focusTimer = cfg.duration;
             this.focusCooldown = cfg.cooldown;
             this.fireCooldown = Math.min(this.fireCooldown, 0.02);
+            this.addShake(0.22);
+            this.spawnBurst(this.playerCol, this.playerY + 0.3, 10, ['#ffe566', '#ff9a4d', '#ffffff'], 2.2, 1.0, 0.5);
+            this.pushSfx({ type: 'skill_focus' });
             this.notify('集火过载！', true, this.playerCol, this.playerY + 0.5, 'gate');
             return true;
         }
@@ -453,12 +751,17 @@ export class ZombieGateModel {
             const cfg = BATTLE_CONFIG.skills.shield;
             this.shieldTimer = cfg.duration;
             this.shieldCooldown = cfg.cooldown;
+            this.addShake(0.18);
+            this.spawnBurst(this.playerCol, this.playerY + 0.3, 10, ['#64f5ec', '#9dfffa', '#ffffff'], 2.0, 1.0, 0.5);
+            this.pushSfx({ type: 'skill_shield' });
             this.notify('护盾冲刺！', true, this.playerCol, this.playerY + 0.5, 'gate');
             return true;
         }
         const cfg = BATTLE_CONFIG.skills.wave;
         this.waveFxTimer = cfg.fxDuration;
         this.impact = 0.6;
+        this.addShake(0.55);
+        this.pushSfx({ type: 'skill_wave' });
         this.enemyProjectiles = this.enemyProjectiles.filter(
             p => p.y < this.playerY - 1 || p.y > this.playerY + cfg.range,
         );
@@ -507,6 +810,8 @@ export class ZombieGateModel {
         dt = Math.max(0, Math.min(dt, 0.05));
         this.clock += dt;
         this.impact = Math.max(0, this.impact - dt * 3);
+        this.cameraShake = Math.max(0, this.cameraShake - dt * 2.8);
+        this.squadPopTimer = Math.max(0, this.squadPopTimer - dt);
         this.easeDisplayLanes(dt);
         this.decayFx(dt);
         if (this.phase === 'intro') {
@@ -536,6 +841,7 @@ export class ZombieGateModel {
         }
 
         this.resolveGates();
+        if (this.unitCount <= 0) return;
         this.updateAggroAndChase(dt);
         this.updateEnemyProjectiles(dt);
         this.fireCooldown -= dt;
@@ -545,12 +851,15 @@ export class ZombieGateModel {
         if (this.unitCount <= 0) {
             this.unitCount = 0;
             this.phase = 'lost';
+            this.pushSfx({ type: 'lose' });
             this.notify('鱼群覆灭…', false, this.playerCol, this.playerY, 'info');
             return;
         }
         if (this.elapsed >= this.duration) {
             this.phase = 'won';
             this.score += this.unitCount * 20 + this.weaponTier * 50;
+            this.spawnBurst(this.playerCol, this.playerY + 0.5, 18, ['#ffe566', '#9dffb0', '#64f5ec', '#ffffff'], 2.8, 1.2, 0.8);
+            this.pushSfx({ type: 'win' });
             this.notify('前线守住！', true, this.playerCol, this.playerY, 'info');
         }
     }
@@ -610,6 +919,7 @@ export class ZombieGateModel {
             const right = resolveGateDef(g.right);
             const row = g.row + lead;
             const lanes = g.lanes;
+            const rowShootable = g.shootable ?? shootCfg.enabled;
             const placed = [
                 { def: left, lane: lanes[0], side: 'left' as const },
                 { def: right, lane: lanes[1], side: 'right' as const },
@@ -620,21 +930,37 @@ export class ZombieGateModel {
                     defId: item.def.id, kind: item.def.kind, value: item.def.value,
                     label: item.def.label, good: item.def.good, resolved: false, resolveFlash: 0,
                     charge: 0, chargeStep: shootCfg.hitsPerStep, upgrades: 0, hitFlash: 0,
-                    shootable: shootCfg.enabled,
+                    shootable: rowShootable,
                 });
+            }
+            if (g.blocker) {
+                const prog = Math.max(0, Math.min(1, g.row / Math.max(1, combatLength)));
+                this.spawnEnemy(
+                    g.blocker.lane,
+                    row,
+                    g.blocker.kind,
+                    0,
+                    prog,
+                    combatDifficulty,
+                    g.blocker.touchCost,
+                );
             }
         }
         const crateRows = generateWeaponCrateRows({ combatLength, gateRows });
-        for (const crate of crateRows) {
+        for (let idx = 0; idx < crateRows.length; idx++) {
+            const crate = crateRows[idx];
             const def = resolveWeaponCrateDef(crate.crate);
             const lane = ((crate.lane % ZG_RULES.laneCount) + ZG_RULES.laneCount) % ZG_RULES.laneCount;
             const crateY = crate.row + lead;
+            const crateHp = idx === 0 && (this.runMods.firstCrateHp ?? 0) > 0
+                ? Math.max(1, Math.round(this.runMods.firstCrateHp!))
+                : def.hp;
             this.weaponCrates.push({
                 id: this.nextId++,
                 lane,
                 y: crateY,
-                hp: def.hp,
-                maxHp: def.hp,
+                hp: crateHp,
+                maxHp: crateHp,
                 tier: def.tier,
                 hitFlash: 0,
                 claimed: false,
@@ -669,10 +995,13 @@ export class ZombieGateModel {
         ox: number,
         progress = 0,
         difficulty: number = ZG_RULES.enemyDifficulty,
+        touchCostOverride?: number,
     ) {
         const stats = resolveEnemyDef(kind);
-        const hp = enemyHpAt(kind, progress, difficulty)
+        const stageHpMul = this.runMods.stageHpMul ?? stageHpMultiplier(this.stage);
+        const hp = enemyHpAt(kind, progress, difficulty, stageHpMul)
             + (kind === 'tank' ? Math.max(0, Math.round(this.runMods.tankBonusHp ?? 0)) : 0);
+        const power = touchCostOverride ?? stats.attackPower;
         const clampedLane = Math.max(0, Math.min(ZG_RULES.laneCount - 1, lane));
         const id = this.nextId++;
         this.enemies.push({
@@ -692,8 +1021,8 @@ export class ZombieGateModel {
             hp,
             maxHp: hp,
             attackMode: stats.attackMode,
-            attackPower: stats.attackPower,
-            touchCost: stats.attackPower,
+            attackPower: power,
+            touchCost: power,
             speed: stats.speed,
             state: 'idle',
             kind,
@@ -701,7 +1030,7 @@ export class ZombieGateModel {
             hitFlash: 0,
             dashState: 'none',
             windupTimer: 0,
-            spitCooldown: 0.95,
+            spitCooldown: 0.62,
         });
     }
 
@@ -720,10 +1049,16 @@ export class ZombieGateModel {
                 g.resolveFlash = 0.35;
             }
             if (!chosen) continue;
+            // Player committed to one of the row's gates; clear any lane-3 guardian anchored to this row
+            // so shifting lanes right after the gate (e.g. toward an upcoming weapon crate) never double-punishes.
+            this.enemies = this.enemies.filter(
+                e => !(e.kind === 'guardian' && Math.abs(e.y - row) < 0.25),
+            );
             this.applyGate(chosen);
             if (this.unitCount <= 0) {
                 this.unitCount = 0;
                 this.phase = 'lost';
+                this.pushSfx({ type: 'lose' });
                 this.notify('门后无人…', false, this.playerCol, row, 'info');
                 return;
             }
@@ -747,8 +1082,23 @@ export class ZombieGateModel {
         if (delta > 0) {
             this.score += delta * 10;
             this.addWaveCharge(1);
-            this.notify(gate.kind === 'mul' ? `人数×${gate.value}！` : `+${delta} 伙伴！`, true, this.playerCol, gate.row, 'gate');
+            this.squadPopTimer = 0.36;
+            const isMul = gate.kind === 'mul';
+            this.spawnBurst(
+                this.playerCol,
+                gate.row,
+                isMul ? 16 : 10,
+                isMul ? ['#45b8ff', '#ffe566', '#ffffff'] : ['#3cf0ae', '#9dffb0', '#ffffff'],
+                isMul ? 2.8 : 2.1,
+                isMul ? 1.15 : 0.95,
+                0.55,
+            );
+            if (isMul) this.addShake(0.30);
+            this.pushSfx({ type: 'gate_good', intensity: isMul ? 2 : 1 });
+            this.notify(isMul ? `人数×${gate.value}！` : `+${delta} 伙伴！`, true, this.playerCol, gate.row, 'gate');
         } else if (delta < 0) {
+            this.addShake(0.25);
+            this.pushSfx({ type: 'gate_bad' });
             this.notify(gate.kind === 'div' ? `人数÷${gate.value}！` : `−${-delta} 伙伴`, false, this.playerCol, gate.row, 'gate');
         } else {
             this.notify(gate.good ? '人数已满！' : '无人可减', gate.good, this.playerCol, gate.row, 'gate');
@@ -850,6 +1200,15 @@ export class ZombieGateModel {
         }
     }
 
+    private applyIncomingDamage(rawDamage: number): number {
+        const total = this.damageRemainder + Math.max(0, rawDamage);
+        const whole = Math.floor(total + 1e-6);
+        this.damageRemainder = Math.max(0, Math.round((total - whole) * 100) / 100);
+        const lost = Math.min(this.unitCount, whole);
+        this.unitCount -= lost;
+        return lost;
+    }
+
     private updateEnemyProjectiles(dt: number) {
         if (this.enemyProjectiles.length === 0) return;
         let write = 0;
@@ -866,12 +1225,20 @@ export class ZombieGateModel {
                 if (this.shieldTimer > 0) {
                     this.notify('护盾格挡！', true, this.playerCol, this.playerY, 'gate');
                 } else if (this.hitGraceTimer <= 0) {
-                    const lost = Math.min(this.unitCount, p.damage);
-                    this.unitCount -= lost;
-                    this.impact = 0.85;
-                    this.hitGraceTimer = 0.30;
-                    this.resetCombo();
-                    this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
+                    const lost = this.applyIncomingDamage(p.damage);
+                    if (lost > 0) {
+                        this.impact = 0.85;
+                        this.addShake(0.35);
+                        this.hitGraceTimer = 0.30;
+                        this.resetCombo();
+                        this.pushSfx({ type: 'hurt' });
+                        this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
+                    } else {
+                        this.impact = Math.max(this.impact, 0.35);
+                        this.addShake(0.16);
+                        this.hitGraceTimer = 0.25;
+                        this.notify('擦伤！', false, this.playerCol, this.playerY, 'info');
+                    }
                 }
             }
         }
@@ -987,16 +1354,20 @@ export class ZombieGateModel {
         const inRange = this.collectFireTargets();
         if (inRange.length === 0) return;
 
+        const isHyper = this.feverTimer > 0 || this.focusTimer > 0;
         this.muzzles.push({
             id: this.nextId++,
             col: this.displayCol,
             y: this.playerY + 0.35,
-            life: 0.08,
-            maxLife: 0.08,
+            life: 0.09,
+            maxLife: 0.09,
             tier: this.weaponTier,
         });
+        this.pushSfx({ type: 'shot', tier: this.weaponTier, intensity: isHyper ? 1.3 : 1 });
 
         const guns = Math.max(1, Math.min(this.unitCount, 16));
+        // Surplus squad members beyond 16 visual guns convert into squad synergy bonus damage.
+        const squadSynergyMul = this.unitCount > 16 ? 1 + (this.unitCount - 16) * 0.04 : 1;
         const baseHitsPerTarget = Math.max(1, weapon.pellets);
         // More squad units scale single-target focus fire smoothly (1x -> 2x -> 3x) after spreading hits across packs.
         const squadFocusFactor = Math.min(3, Math.ceil(Math.sqrt(guns)));
@@ -1005,9 +1376,14 @@ export class ZombieGateModel {
         hitCounts.clear();
         let bulletsLeft = guns * weapon.pellets;
         let guard = 0;
+        let shotSeq = 0;
         let anyEnemyDead = false;
         let anyCrateClaimed = false;
+        let maxGateChargeRatio = -1;
         const shootCfg = BATTLE_CONFIG.gates.shootable;
+        const visualSlots = Math.max(1, Math.min(this.unitCount, 9));
+        const originOffsetX = [0, -0.34, 0.34, -0.52, 0.02, 0.52, -0.26, 0.28, -0.60];
+        const originOffsetY = [0.35, -0.05, -0.05, -0.38, -0.35, -0.38, -0.68, -0.68, -0.62];
         const isTargetAlive = (t: FireTarget) => {
             if (t.kind === 'gate') {
                 const g = t.ref;
@@ -1017,7 +1393,7 @@ export class ZombieGateModel {
                 ? t.ref.state !== 'dead' && t.ref.hp > 0
                 : !t.ref.claimed && t.ref.hp > 0;
         };
-        while (bulletsLeft > 0 && guard++ < 96) {
+        while (bulletsLeft > 0 && guard++ < 128) {
             // Pass 1: spread up to weapon.pellets per target across all targets in range.
             let target: FireTarget | undefined;
             for (let i = 0; i < inRange.length; i++) {
@@ -1044,31 +1420,55 @@ export class ZombieGateModel {
                 }
             }
             if (!target) break;
-            hitCounts.set(target.ref.id, (hitCounts.get(target.ref.id) ?? 0) + 1);
+            const prevHits = hitCounts.get(target.ref.id) ?? 0;
+            hitCounts.set(target.ref.id, prevHits + 1);
             bulletsLeft -= 1;
+
+            const slotIdx = shotSeq % visualSlots;
+            const fromOffsetX = originOffsetX[slotIdx] ?? 0;
+            const fromY = this.playerY + (originOffsetY[slotIdx] ?? 0.35);
+            const fanDenom = Math.max(1, weapon.pellets - 1);
+            const fanOffset = weapon.pellets > 1
+                ? ((prevHits % weapon.pellets) / fanDenom - 0.5) * 0.36
+                : ((shotSeq % 3) - 1) * 0.06;
+            shotSeq++;
 
             const toCol = target.kind === 'enemy'
                 ? target.ref.displayLane
                 : target.ref.lane;
+            const toOffsetX = target.kind === 'enemy'
+                ? (target.ref.ox ?? 0) * 0.45 + fanOffset
+                : fanOffset;
             const toY = target.kind === 'gate' ? target.ref.row : target.ref.y;
             // Enemies in adjacent lanes take reduced cross-lane damage; crates take squad volley; gates scale to cap.
+            const rawEnemyDmg = target.kind === 'enemy'
+                ? (target.ref.lane === this.playerCol
+                    ? weapon.damage * squadSynergyMul
+                    : Math.max(0.5, Math.round(weapon.damage * squadSynergyMul * BATTLE_CONFIG.combat.offLaneDamageMul * 10) / 10))
+                : 0;
             const hitDamage = target.kind === 'crate'
                 ? Math.max(1, this.unitCount) * weapon.damage
                 : target.kind === 'gate'
                     ? Math.max(1, Math.min(this.unitCount, shootCfg.maxSquadDamageScale)) * weapon.damage
-                    : target.ref.lane === this.playerCol
-                        ? weapon.damage
-                        : Math.max(0.5, Math.round(weapon.damage * BATTLE_CONFIG.combat.offLaneDamageMul * 10) / 10);
+                    : Math.round(rawEnemyDmg * 10) / 10;
+            const travelTime = Math.round(Math.max(0.055, Math.min(0.12, Math.abs(toY - fromY) * 0.022)) * 1000) / 1000;
+            const sparkTime = 0.09;
+            const maxLife = Math.round((travelTime + sparkTime) * 1000) / 1000;
             this.shots.push({
                 id: this.nextId++,
                 fromCol: this.displayCol,
                 toCol,
-                fromY: this.playerY + 0.35,
+                fromY,
                 toY,
-                life: 0.14,
-                maxLife: 0.14,
+                life: maxLife,
+                maxLife,
+                travelTime,
                 tier: this.weaponTier,
                 damage: hitDamage,
+                fromOffsetX,
+                toOffsetX,
+                fever: isHyper,
+                crit: hitDamage >= 2 || isHyper,
             });
 
             if (target.kind === 'enemy') {
@@ -1078,8 +1478,16 @@ export class ZombieGateModel {
                 this.damageCrate(target.ref, hitDamage);
                 if (target.ref.claimed) anyCrateClaimed = true;
             } else {
-                this.damageGate(target.ref, hitDamage);
+                const upgraded = this.damageGate(target.ref, hitDamage);
+                if (!upgraded && !target.ref.resolved) {
+                    const step = target.ref.chargeStep ?? shootCfg.hitsPerStep;
+                    const ratio = Math.min(1, (target.ref.charge ?? 0) / Math.max(1, step));
+                    if (ratio > maxGateChargeRatio) maxGateChargeRatio = ratio;
+                }
             }
+        }
+        if (maxGateChargeRatio >= 0) {
+            this.pushSfx({ type: 'gate_hit', chargeRatio: maxGateChargeRatio });
         }
         if (anyEnemyDead) {
             let write = 0;
@@ -1104,19 +1512,52 @@ export class ZombieGateModel {
         const col = target.lane;
         const dmgText = Number.isInteger(damage) ? String(damage) : damage.toFixed(1);
         this.notify(`-${dmgText}`, false, col, target.y + 0.15, 'damage');
+        if (target.hp > 1e-6) {
+            this.pushSfx({ type: 'hit' });
+            if (target.kind === 'tank' || target.kind === 'elite' || target.kind === 'guardian') {
+                this.spawnBurst(col, target.y, 2, ['#ffe566', '#ffffff'], 1.5, 0.7, 0.7);
+            }
+            return;
+        }
         if (target.hp <= 1e-6) {
             target.hp = 0;
             target.state = 'dead';
+            this.spawnEnemyDeathFx(target);
             const def = resolveEnemyDef(target.kind);
             this.kills += 1;
             const feverCfg = BATTLE_CONFIG.fever;
             const scoreGain = Math.round(def.score * (this.feverTimer > 0 ? feverCfg.scoreMul : 1));
             this.score += scoreGain;
 
+            const isBoss = target.kind === 'elite' || target.kind === 'guardian';
+            const burstColors = target.kind === 'guardian'
+                ? ['#ff4d6d', '#ffd65a', '#ffffff', '#ff9a4d']
+                : target.kind === 'elite'
+                    ? ['#ffd65a', '#ffe566', '#ffffff', '#ff9a4d']
+                    : target.kind === 'tank'
+                        ? ['#c5d3e3', '#ff9a4d', '#ffffff']
+                        : target.kind === 'rusher'
+                            ? ['#ff6666', '#ffe566', '#ffffff']
+                            : target.kind === 'spitter'
+                                ? ['#8ef056', '#d8ffb0', '#ffffff']
+                                : ['#ffe566', '#ff9a4d', '#ffffff'];
+            const burstCount = isBoss ? 18 : target.kind === 'tank' ? 12 : target.kind === 'normal' ? 6 : 8;
+            this.spawnBurst(col, target.y, burstCount, burstColors, isBoss ? 3.2 : 2.3, isBoss ? 1.35 : 0.95);
+            if (isBoss) this.addShake(0.55);
+            else if (target.kind === 'tank') this.addShake(0.26);
+
             this.combo += 1;
             this.comboTimer = feverCfg.comboWindow;
+            this.pushSfx({
+                type: 'kill',
+                intensity: isBoss ? 3 : target.kind === 'tank' ? 2 : 1,
+                combo: this.combo,
+            });
             if (this.combo >= feverCfg.triggerCombo && this.feverTimer <= 0) {
                 this.feverTimer = feverCfg.duration;
+                this.addShake(0.32);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 14, ['#ffe566', '#ff9a4d', '#ffffff'], 2.6, 1.15, 0.5);
+                this.pushSfx({ type: 'fever' });
                 this.notify('连杀狂热！射速UP', true, this.playerCol, this.playerY + 0.8, 'gate');
             } else if (this.feverTimer > 0) {
                 this.feverTimer = Math.max(this.feverTimer, feverCfg.duration * 0.65);
@@ -1133,16 +1574,19 @@ export class ZombieGateModel {
             if (def.killRewardUnits && def.killRewardUnits > 0) {
                 this.unitCount = Math.min(this.maxUnits, this.unitCount + def.killRewardUnits);
                 this.peakUnits = Math.max(this.peakUnits, this.unitCount);
-                this.notify(`击破鼠王！+${def.killRewardUnits}伙伴`, true, col, target.y, 'gate');
+                this.notify(
+                    target.kind === 'guardian' ? `击破巨鼠！+${def.killRewardUnits}伙伴` : `击破鼠王！+${def.killRewardUnits}伙伴`,
+                    true, col, target.y, 'gate',
+                );
             } else {
                 this.notify(target.kind === 'tank' ? '击破厚皮！' : '击破！', true, col, target.y, 'info');
             }
         }
     }
 
-    private damageGate(gate: GateEntity, damage: number) {
+    private damageGate(gate: GateEntity, damage: number): boolean {
         const shootCfg = BATTLE_CONFIG.gates.shootable;
-        if (gate.resolved || gate.kind === 'mul' || (gate.upgrades ?? 0) >= shootCfg.maxUpgrades) return;
+        if (gate.shootable === false || gate.resolved || gate.kind === 'mul' || (gate.upgrades ?? 0) >= shootCfg.maxUpgrades) return false;
         gate.hitFlash = 0.14;
         gate.charge = (gate.charge ?? 0) + damage;
         const step = gate.chargeStep ?? shootCfg.hitsPerStep;
@@ -1152,9 +1596,14 @@ export class ZombieGateModel {
             gate.upgrades = (gate.upgrades ?? 0) + 1;
             upgraded = true;
             if (gate.kind === 'div') {
-                gate.kind = 'sub';
-                gate.value = 2;
-                gate.good = false;
+                if (gate.value > 2) {
+                    gate.value = Math.max(2, gate.value - 2);
+                    gate.good = false;
+                } else {
+                    gate.kind = 'sub';
+                    gate.value = 3;
+                    gate.good = false;
+                }
             } else if (gate.kind === 'sub') {
                 if (gate.value > 1) {
                     gate.value -= 1;
@@ -1165,11 +1614,11 @@ export class ZombieGateModel {
                     gate.good = true;
                 }
             } else if (gate.kind === 'add') {
-                if (gate.value < shootCfg.promoteToMulAt) {
-                    gate.value += 1;
-                } else {
+                if (gate.value === shootCfg.promoteToMulAt) {
                     gate.kind = 'mul';
                     gate.value = 2;
+                } else {
+                    gate.value += 1;
                 }
                 gate.good = true;
             }
@@ -1178,8 +1627,21 @@ export class ZombieGateModel {
         }
         if (upgraded) {
             this.addWaveCharge(1);
+            this.addShake(0.20);
+            const isMul = gate.kind === 'mul';
+            this.spawnBurst(
+                gate.lane,
+                gate.row,
+                isMul ? 12 : 8,
+                isMul ? ['#45b8ff', '#ffe566', '#ffffff'] : ['#9dffb0', '#ffe566', '#ffffff'],
+                2.2,
+                1.0,
+                0.9,
+            );
+            this.pushSfx({ type: 'gate_upgrade', intensity: isMul ? 2 : 1 });
             this.notify(`门升级 ${gate.label}！`, true, gate.lane, gate.row, 'gate');
         }
+        return upgraded;
     }
 
     private damageCrate(crate: WeaponCrateEntity, damage: number) {
@@ -1188,12 +1650,20 @@ export class ZombieGateModel {
         const col = crate.lane;
         const dmgText = Number.isInteger(damage) ? String(damage) : damage.toFixed(1);
         this.notify(`-${dmgText}`, false, col, crate.y + 0.15, 'damage');
-        if (crate.hp > 1e-6) return;
+        const weaponColor = (WEAPONS[crate.tier] ?? WEAPONS[1]).color;
+        if (crate.hp > 1e-6) {
+            this.pushSfx({ type: 'hit' });
+            this.spawnBurst(col, crate.y, 2, [weaponColor, '#ffe566'], 1.5, 0.7, 0.6);
+            return;
+        }
         crate.hp = 0;
         crate.claimed = true;
         const before = this.weaponTier;
         this.weaponTier = Math.max(this.weaponTier, Math.min(ZG_RULES.maxWeaponTier, crate.tier));
         this.score += 60;
+        this.addShake(0.48);
+        this.spawnBurst(col, crate.y, 14, [weaponColor, '#ffe566', '#ffffff'], 2.9, 1.2, 0.75);
+        this.pushSfx({ type: 'crate_break', tier: crate.tier });
         if (this.weaponTier > before) {
             this.notify(`获得武器！${this.weapon.name}`, true, col, crate.y, 'gate');
         } else if (this.weaponTier >= crate.tier) {
@@ -1213,31 +1683,144 @@ export class ZombieGateModel {
                 this.enemies[write++] = e;
                 continue;
             }
+            if (e.kind === 'guardian') {
+                // Symmetrical with resolveGates(): contacting a row-anchored guardian commits to the guardian lane
+                // and resolves that row's gates so switching lanes inside [row - frontEpsilon, row - 0.001] never double-punishes.
+                for (let j = 0; j < this.gates.length; j++) {
+                    const g = this.gates[j];
+                    if (!g.resolved && Math.abs(g.row - e.y) < 0.25) {
+                        g.resolved = true;
+                        g.resolveFlash = 0.35;
+                    }
+                }
+            }
             if (this.shieldTimer > 0) {
                 this.damageEnemy(e, BATTLE_CONFIG.skills.shield.ramDamage);
                 this.impact = Math.max(this.impact, 0.35);
-                if (e.hp > 0) {
-                    // Shield knocks surviving elites behind the squad without hurting units.
+                this.addShake(0.22);
+                if (e.kind === 'guardian' && e.hp > 0) {
+                    // Shield mitigates half of a forced-choice guardian's toll and shatters, never deleting it for 0 cost.
+                    const guardCost = e.touchCost ?? e.attackPower ?? resolveEnemyDef(e.kind).attackPower;
+                    const mitigated = Math.max(2, Math.ceil(guardCost * 0.5));
+                    this.shieldTimer = 0;
+                    const lost = this.applyIncomingDamage(mitigated);
+                    this.hitGraceTimer = 0.30;
+                    this.resetCombo();
+                    this.pushSfx({ type: 'hurt' });
+                    this.notify(`破盾重创 −${lost}`, false, this.playerCol, this.playerY, 'info');
+                } else if (e.hp > 0) {
+                    // Shield knocks surviving normal/elite enemies behind the squad without hurting units.
                     this.notify('护盾撞飞！', true, this.playerCol, this.playerY, 'gate');
                 }
                 continue;
             }
-            if (this.hitGraceTimer > 0) {
+            if (this.hitGraceTimer > 0 && e.kind !== 'guardian') {
                 // Brief post-hit grace prevents stacked packs from deleting the whole squad in one frame.
                 continue;
             }
             const cost = e.touchCost ?? e.attackPower ?? resolveEnemyDef(e.kind).attackPower;
-            const lost = Math.min(this.unitCount, cost);
-            this.unitCount -= lost;
-            this.impact = 1;
-            this.hitGraceTimer = 0.30;
-            this.resetCombo();
-            this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
+            const lost = this.applyIncomingDamage(cost);
+            if (lost > 0) {
+                this.impact = 1;
+                this.addShake(0.45);
+                this.hitGraceTimer = 0.30;
+                this.resetCombo();
+                this.pushSfx({ type: 'hurt' });
+                this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
+            } else {
+                this.impact = Math.max(this.impact, 0.35);
+                this.addShake(0.16);
+                this.hitGraceTimer = 0.25;
+                this.notify('擦伤！', false, this.playerCol, this.playerY, 'info');
+            }
         }
         this.enemies.length = write;
     }
 
     private decayFx(dt: number) {
+        if (this.deadEnemies.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.deadEnemies.length; i++) {
+                const d = this.deadEnemies[i];
+                d.life -= dt;
+                if (d.life <= 0) continue;
+                const drag = Math.max(0, 1 - dt * 5.8);
+                d.ox += d.vx * dt;
+                d.y += d.vy * dt;
+                d.vx *= drag;
+                d.vy *= drag;
+                const progress = 1 - d.life / Math.max(1e-4, d.maxLife);
+                if (!d.collapsed && progress >= 0.48) {
+                    d.collapsed = true;
+                    const isBoss = d.kind === 'elite' || d.kind === 'guardian';
+                    const collapseCount = isBoss ? 22 : d.kind === 'tank' ? 16 : d.kind === 'normal' ? 10 : 12;
+                    const scaleMul = isBoss ? 1.45 : d.kind === 'tank' ? 1.25 : 1.0;
+                    this.spawnVoxelDebris(
+                        d.lane,
+                        d.ox,
+                        d.y,
+                        collapseCount,
+                        this.enemyVoxelPalette(d.kind),
+                        d.fallAngleDeg,
+                        scaleMul,
+                        false,
+                    );
+                }
+                this.deadEnemies[w++] = d;
+            }
+            this.deadEnemies.length = w;
+        }
+        if (this.voxelDebris.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.voxelDebris.length; i++) {
+                const v = this.voxelDebris[i];
+                v.life -= dt;
+                if (v.life <= 0) continue;
+                v.ox += v.vx * dt;
+                v.y += v.vy * dt;
+                v.vh -= v.gravity * dt;
+                v.h += v.vh * dt;
+                v.rx += v.vrx * dt;
+                v.ry += v.vry * dt;
+                v.rz += v.vrz * dt;
+                const floorH = v.size * 0.5;
+                if (v.h < floorH) {
+                    v.h = floorH;
+                    if (Math.abs(v.vh) > 0.45) {
+                        v.vh = Math.abs(v.vh) * 0.36;
+                    } else {
+                        v.vh = 0;
+                    }
+                    v.vx *= 0.62;
+                    v.vy *= 0.62;
+                    v.vrx *= 0.55;
+                    v.vry *= 0.55;
+                    v.vrz *= 0.55;
+                }
+                this.voxelDebris[w++] = v;
+            }
+            this.voxelDebris.length = w;
+        }
+        if (this.particles.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.particles.length; i++) {
+                const p = this.particles[i];
+                p.life -= dt;
+                if (p.life <= 0) continue;
+                p.ox += p.vx * dt;
+                p.y += p.vy * dt;
+                p.vh -= p.gravity * dt;
+                p.h += p.vh * dt;
+                if (p.h < 0.08) {
+                    p.h = 0.08;
+                    p.vh = Math.abs(p.vh) * 0.35;
+                    p.vx *= 0.72;
+                    p.vy *= 0.72;
+                }
+                this.particles[w++] = p;
+            }
+            this.particles.length = w;
+        }
         if (this.feedback.length > 0) {
             let w = 0;
             for (let i = 0; i < this.feedback.length; i++) {

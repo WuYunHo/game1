@@ -1,6 +1,6 @@
 import { VoxelGrid, fillEllipsoid, type VoxelGeometryData } from './VoxelGrid';
 
-export function buildBushaoxinWeaponGeometry(): VoxelGeometryData {
+export function buildBushaoxinWeaponGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Hollow triangle navy & silver buttstock (x = +8..+16, y = 1..10)
@@ -128,7 +128,7 @@ export function buildBushaoxinWeaponGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -137,7 +137,7 @@ export function buildBushaoxinWeaponGeometry(): VoxelGeometryData {
  * oversized twin crimson shotgun barrels with flame vents, gold collars, and锯齿 under-blade.
  * Grounded at minPos.y = 0.
  */
-export function buildShaoxinWeaponGeometry(): VoxelGeometryData {
+export function buildShaoxinWeaponGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Heavy crimson & dark-iron stock + pistol grip grounded at y = 0 (x = +4..+15)
@@ -233,7 +233,7 @@ export function buildShaoxinWeaponGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -242,7 +242,7 @@ export function buildShaoxinWeaponGeometry(): VoxelGeometryData {
  * top iron carry handle, and massive octagonal golden battering-ram muzzle collar at -X.
  * Grounded at minPos.y = 0.
  */
-export function buildHangbaoWeaponGeometry(): VoxelGeometryData {
+export function buildHangbaoWeaponGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Rear obsidian breech block, grip & pressurized golden fuel drum grounded at y = 0
@@ -322,7 +322,7 @@ export function buildHangbaoWeaponGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -331,7 +331,7 @@ export function buildHangbaoWeaponGeometry(): VoxelGeometryData {
  * slung crimson-and-brass drum, red pressure dial, and 4 glowing hot-pink/crimson rotary barrels.
  * Grounded at minPos.y = 0.
  */
-export function buildHongwenWeaponGeometry(): VoxelGeometryData {
+export function buildHongwenWeaponGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Rear crimson D-ring spade handle (x = +10..+15, y = 3..11)
@@ -436,7 +436,7 @@ export function buildHongwenWeaponGeometry(): VoxelGeometryData {
     }
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
@@ -445,7 +445,7 @@ export function buildHongwenWeaponGeometry(): VoxelGeometryData {
  * symmetrical upper & lower gold-lined railgun prongs, and a levitating violet-cyan plasma sphere.
  * Grounded at minPos.y = 0.
  */
-export function buildDajieguoWeaponGeometry(): VoxelGeometryData {
+export function buildDajieguoWeaponGeometry(resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     const g = new VoxelGrid();
 
     // 1. Royal-purple & pearl-white stock + grip grounded at y = 0 (x = +3..+16)
@@ -534,31 +534,31 @@ export function buildDajieguoWeaponGeometry(): VoxelGeometryData {
     }, true);
 
     const V = 0.044;
-    return g.build(V, V, V, 0, -0.5, 0, true);
+    return g.buildAtResolution(resolutionScale, V, V, V, 0, -0.5, 0, true);
 }
 
 /**
  * Build the 3D voxel model for any meme weapon id
  * ('bushaoxin' | 'shaoxin' | 'hangbao' | 'hongwen' | 'dajieguo').
  */
-export function buildWeaponVoxelGeometry(weaponId: string): VoxelGeometryData {
+export function buildWeaponVoxelGeometry(weaponId: string, resolutionScale: 1 | 2 | 4 = 1): VoxelGeometryData {
     switch (weaponId) {
         case 'shaoxin':
         case 'weapon-shaoxin':
-            return buildShaoxinWeaponGeometry();
+            return buildShaoxinWeaponGeometry(resolutionScale);
         case 'hangbao':
         case 'weapon-hangbao':
-            return buildHangbaoWeaponGeometry();
+            return buildHangbaoWeaponGeometry(resolutionScale);
         case 'hongwen':
         case 'weapon-hongwen':
-            return buildHongwenWeaponGeometry();
+            return buildHongwenWeaponGeometry(resolutionScale);
         case 'dajieguo':
         case 'weapon-dajieguo':
-            return buildDajieguoWeaponGeometry();
+            return buildDajieguoWeaponGeometry(resolutionScale);
         case 'bushaoxin':
         case 'weapon-bushaoxin':
         default:
-            return buildBushaoxinWeaponGeometry();
+            return buildBushaoxinWeaponGeometry(resolutionScale);
     }
 }
 

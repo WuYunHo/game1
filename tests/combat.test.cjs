@@ -173,8 +173,8 @@ test('fly-mouse density ramps with progress and respects difficulty', () => {
     assert.ok(densityAt(0.1, 1) < densityAt(0.7, 1));
     const plan = evaluateEnemyPlan(generateEnemyRows({ difficulty: 1, seed: ENEMY_GEN.seed }));
     assert.ok(plan.early < plan.late, `early ${plan.early} should be < late ${plan.late}`);
-    assert.ok(plan.total >= 90 && plan.total <= 260, `total ${plan.total}`);
-    assert.ok(plan.maxPack <= 12);
+    assert.ok(plan.total >= 180 && plan.total <= 520, `total ${plan.total}`);
+    assert.ok(plan.maxPack <= 20);
     const easy = evaluateEnemyPlan(generateEnemyRows({ difficulty: 0.7, seed: 7 }));
     const hard = evaluateEnemyPlan(generateEnemyRows({ difficulty: 1.35, seed: 7 }));
     assert.ok(hard.total > easy.total, `hard ${hard.total} vs easy ${easy.total}`);
@@ -281,13 +281,17 @@ test('gate curve keeps a 1-fish start alive on the optimal path', () => {
     const plan = evaluateGatePlan(rows, 1);
     assert.ok(plan.minUnits >= 1, `optimal path died: min=${plan.minUnits}`);
     assert.ok(plan.finalUnits >= 3, `expected gentle growth, got ${plan.finalUnits}`);
-    assert.ok(plan.doubleBad <= 1, 'double-penalty should be rare / late');
+    assert.ok(plan.doubleBad >= 2 && plan.doubleBad <= 4, `expected active mid/late double-penalty pressure, got ${plan.doubleBad}`);
+    assert.ok(plan.forcedChoiceRows >= 3, `expected early/mid/late 3-lane forced-choice rows, got ${plan.forcedChoiceRows}`);
     const first = rows[0];
     const firstDefs = [resolveGateDef(first.left), resolveGateDef(first.right)];
     assert.ok(firstDefs.some(g => g.kind === 'add' && g.value === 1), 'first door offers +1');
     assert.ok(firstDefs.every(g => !(g.kind === 'sub' && g.value >= 2)), 'first door never −2+');
-    const mulRows = rows.filter(row => resolveGateDef(row.left).kind === 'mul' || resolveGateDef(row.right).kind === 'mul');
-    assert.equal(mulRows.length, 0, '×2 should not appear in early stage');
+    const earlyMulRows = rows.filter(
+        row => (row.row / BATTLE_CONFIG.enemies.combatLength < 0.5)
+            && (resolveGateDef(row.left).kind === 'mul' || resolveGateDef(row.right).kind === 'mul'),
+    );
+    assert.equal(earlyMulRows.length, 0, '×2 should not appear in early half of stage');
 
     const m = play();
     assert.equal(m.gates.length, BATTLE_CONFIG.gates.stamps.length * 2);
@@ -406,9 +410,9 @@ test('unified BATTLE_CONFIG defines enemy stats, weapon tiers, and scales to sta
 
     assert.equal(ENEMY_DEFS.normal.hp, 1);
     assert.equal(ENEMY_DEFS.normal.attackMode, 'contact_chase');
-    assert.equal(ENEMY_DEFS.normal.attackPower, 1);
-    assert.equal(ENEMY_DEFS.tank.hp, 6);
-    assert.equal(ENEMY_DEFS.tank.attackPower, 3);
+    assert.equal(ENEMY_DEFS.normal.attackPower, 0.5);
+    assert.equal(ENEMY_DEFS.tank.hp, 8);
+    assert.equal(ENEMY_DEFS.tank.attackPower, 1.5);
     assert.ok(ENEMY_DEFS.tank.score > ENEMY_DEFS.normal.score);
     assert.equal(WEAPON_DEFS.length, WEAPONS.length);
     assert.equal(WEAPON_CRATE_DEFS.dual.hp, BATTLE_CONFIG.weapons.length > 0 ? 20 : -1);
@@ -444,7 +448,7 @@ test('shooting same-lane gates upgrades them from penalty to growth and up to mu
     const m = play();
     m.enemies = [];
     m.weaponCrates = [];
-    m.unitCount = 4; // capped at maxSquadDamageScale=4 per hit -> 4 dmg per volley
+    m.unitCount = 4; // capped at maxSquadDamageScale=2 per hit -> 2 dmg per volley
     m.playerCol = 1;
     m.playerY = 0;
     const gSame = gate({
@@ -456,10 +460,10 @@ test('shooting same-lane gates upgrades them from penalty to growth and up to mu
         charge: 0, chargeStep: 6, upgrades: 0, shootable: true,
     });
     m.gates = [gSame, gOther];
-    m.fireCooldown = 0;
-    m.tick(0.02); // 4 charge
-    m.fireCooldown = 0;
-    m.tick(0.02); // +4 = 8 charge -> upgrades -1 -> +1
+    for (let i = 0; i < 3; i++) {
+        m.fireCooldown = 0;
+        m.tick(0.02); // 3 * 2 = 6 charge -> upgrades -1 -> +1
+    }
     assert.equal(gSame.kind, 'add');
     assert.equal(gSame.good, true);
     assert.ok(gSame.value >= 1, `expected upgraded add value, got ${gSame.value}`);
@@ -471,10 +475,10 @@ test('shooting same-lane gates upgrades them from penalty to growth and up to mu
         charge: 0, chargeStep: 6, upgrades: 0, shootable: true,
     });
     m.gates = [gMul];
-    m.fireCooldown = 0;
-    m.tick(0.02);
-    m.fireCooldown = 0;
-    m.tick(0.02);
+    for (let i = 0; i < 3; i++) {
+        m.fireCooldown = 0;
+        m.tick(0.02);
+    }
     assert.equal(gMul.kind, 'mul');
     assert.equal(gMul.value, 2);
 });
@@ -624,5 +628,859 @@ test('progressive enemy hp scaling, lane-focused aiming, and long-range spitter 
     m.fireCooldown = 0;
     m.tick(0.02);
     assert.ok(sideEnemy.hp > 4 && sideEnemy.hp < 5, `expected reduced off-lane damage, got hp=${sideEnemy.hp}`);
+});
+
+test('combat juice: multi-origin barrage, >16 squad synergy, particles, shake, and AudioFeedback', () => {
+    const { BATTLE_CONFIG } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { AudioFeedback } = require('../assets/scripts/platform/AudioFeedback.ts');
+
+    assert.equal(BATTLE_CONFIG.gates.shootable.hitsPerStep, 18);
+
+    // 1. Multi-origin barrage & multi-pellet fan spread
+    const m = play();
+    m.gates = [];
+    m.weaponCrates = [];
+    m.unitCount = 6;
+    m.weaponTier = 1; // pellets = 2
+    m.enemies = [enemy({ id: 601, lane: m.playerCol, y: 2, hp: 50, maxHp: 50, kind: 'elite' })];
+    m.fireCooldown = 0;
+    m.tick(0.02);
+    const fromOffsets = new Set(m.shots.map(s => s.fromOffsetX));
+    const toOffsets = new Set(m.shots.map(s => s.toOffsetX));
+    assert.ok(fromOffsets.size >= 3, `expected multi-origin shots, got ${fromOffsets.size}`);
+    assert.ok(toOffsets.size >= 2, `expected multi-pellet fan spread, got ${toOffsets.size}`);
+
+    // 2. >16 units squad synergy scales single-hit damage beyond 16 visual guns
+    const m16 = play();
+    m16.gates = [];
+    m16.weaponCrates = [];
+    m16.unitCount = 16;
+    m16.weaponTier = 0;
+    m16.enemies = [enemy({ id: 602, lane: m16.playerCol, y: 2, hp: 50, maxHp: 50, kind: 'elite' })];
+    m16.fireCooldown = 0;
+    m16.tick(0.02);
+    const dmg16 = 50 - m16.enemies[0].hp;
+
+    const m26 = play();
+    m26.gates = [];
+    m26.weaponCrates = [];
+    m26.unitCount = 26;
+    m26.weaponTier = 0;
+    m26.enemies = [enemy({ id: 603, lane: m26.playerCol, y: 2, hp: 50, maxHp: 50, kind: 'elite' })];
+    m26.fireCooldown = 0;
+    m26.tick(0.02);
+    const dmg26 = 50 - m26.enemies[0].hp;
+    assert.ok(dmg26 > dmg16, `expected >16 synergy (${dmg26} > ${dmg16})`);
+
+    // 3. Death burst particles, cameraShake, and SFX queue draining
+    const mFx = play();
+    mFx.gates = [
+        gate({ id: 610, row: 1.01, lane: 1, side: 'left', defId: 'mul2' }),
+        gate({ id: 611, row: 1.01, lane: 0, side: 'right', defId: 'sub1' }),
+    ];
+    mFx.unitCount = 6;
+    mFx.weaponCrates = [{
+        id: 612, lane: 1, y: 2, hp: 4, maxHp: 20, tier: 1, hitFlash: 0, claimed: false,
+    }];
+    mFx.enemies = [enemy({ id: 613, lane: 1, y: 1.6, hp: 1, maxHp: 1, kind: 'normal' })];
+    mFx.playerCol = 1;
+    mFx.playerY = 0.99;
+    mFx.fireCooldown = 0;
+    mFx.tick(0.02);
+    assert.ok(mFx.particles.length >= 10, `expected burst particles, got ${mFx.particles.length}`);
+    assert.ok(mFx.cameraShake > 0.2, `expected cameraShake > 0.2, got ${mFx.cameraShake}`);
+    assert.ok(mFx.squadPopTimer > 0, 'expected squadPopTimer on mul2 gate');
+
+    const sfxEvents = mFx.drainSfxEvents();
+    const types = new Set(sfxEvents.map(e => e.type));
+    assert.ok(types.has('gate_good'));
+    assert.ok(types.has('shot'));
+    assert.ok(types.has('kill'));
+    assert.ok(types.has('crate_break'));
+    assert.equal(mFx.drainSfxEvents().length, 0, 'drainSfxEvents should clear queue');
+
+    // Headless AudioFeedback consumes events safely without crashing
+    const audio = new AudioFeedback();
+    audio.unlock();
+    audio.consume(sfxEvents);
+    audio.playUiClick();
+
+    // Shake and particles decay cleanly over time
+    for (let i = 0; i < 30; i++) mFx.tick(0.04);
+    assert.equal(mFx.cameraShake, 0);
+    assert.equal(mFx.particles.length, 0);
+});
+
+test('halved enemy damage accumulates fractional 0.5 hits and 2x horde density scales', () => {
+    const { generateEnemyRows, evaluateEnemyPlan, ENEMY_GEN } = require('../assets/scripts/core/ZombieGateLevel.ts');
+    const plan = evaluateEnemyPlan(generateEnemyRows({ difficulty: 1, seed: ENEMY_GEN.seed }));
+    assert.ok(plan.total >= 200, `expected 2x horde total >= 200, got ${plan.total}`);
+
+    // Normal 0.5 damage grazes on first hit (no unit loss, keeps combo), then subtracts 1 on second hit
+    const m = play();
+    m.gates = [];
+    m.weaponCrates = [];
+    m.fireCooldown = 99;
+    m.unitCount = 5;
+    m.combo = 4;
+    m.comboTimer = 3;
+    m.playerCol = ZG_RULES.centerCol;
+    m.playerY = 0;
+    m.enemies = [enemy({ id: 801, kind: 'normal', lane: ZG_RULES.centerCol, y: 0.05, touchCost: 0.5, state: 'chase' })];
+    m.tick(0.02);
+    assert.equal(m.unitCount, 5, 'first 0.5 hit only grazes');
+    assert.equal(m.damageRemainder, 0.5);
+    assert.equal(m.combo, 4, 'graze should preserve combo');
+
+    // Wait out grace timer and take second 0.5 hit -> loses 1 unit cleanly
+    for (let i = 0; i < 8; i++) m.tick(0.05);
+    m.enemies = [enemy({ id: 802, kind: 'normal', lane: ZG_RULES.centerCol, y: m.playerY + 0.05, touchCost: 0.5, state: 'chase' })];
+    m.tick(0.02);
+    assert.equal(m.unitCount, 4);
+    assert.equal(m.damageRemainder, 0);
+
+    // Tank 1.5 damage subtracts 1 on first hit and 2 on second hit
+    for (let i = 0; i < 8; i++) m.tick(0.05);
+    m.enemies = [enemy({ id: 803, kind: 'tank', lane: ZG_RULES.centerCol, y: m.playerY + 0.05, touchCost: 1.5, state: 'chase' })];
+    m.tick(0.02);
+    assert.equal(m.unitCount, 3);
+    assert.equal(m.damageRemainder, 0.5);
+
+    for (let i = 0; i < 8; i++) m.tick(0.05);
+    m.enemies = [enemy({ id: 804, kind: 'tank', lane: ZG_RULES.centerCol, y: m.playerY + 0.05, touchCost: 1.5, state: 'chase' })];
+    m.tick(0.02);
+    assert.equal(m.unitCount, 1);
+    assert.equal(m.damageRemainder, 0);
+});
+
+test('hit SFX fires on non-lethal hits, sparks wait for bolt arrival, and kills trigger backward fall + voxel collapse', () => {
+    const { evalShotPhase } = require('../assets/scripts/core/ZombieGateModel.ts');
+    const { AudioFeedback } = require('../assets/scripts/platform/AudioFeedback.ts');
+
+    // 1. Unified hit SFX on non-lethal enemy hit + delayed impact spark after bolt travelTime
+    const mHit = play();
+    mHit.gates = [];
+    mHit.weaponCrates = [];
+    mHit.unitCount = 2;
+    mHit.weaponTier = 0;
+    mHit.playerCol = 1;
+    mHit.playerY = 0;
+    mHit.enemies = [enemy({ id: 901, kind: 'tank', lane: 1, displayLane: 1, y: 4.5, hp: 10, maxHp: 10 })];
+    mHit.fireCooldown = 0;
+    mHit.tick(0.01);
+
+    const hitSfx = mHit.drainSfxEvents();
+    const hitTypes = hitSfx.map(e => e.type);
+    assert.ok(hitTypes.includes('shot'), 'should emit shot sfx');
+    assert.ok(hitTypes.includes('hit'), 'should emit unified hit sfx on non-lethal monster hit');
+    assert.equal(hitTypes.filter(t => t === 'hit').length, 1, 'hit sfx should deduplicate within one volley tick');
+    const audio = new AudioFeedback();
+    audio.unlock();
+    audio.consume(hitSfx);
+
+    assert.ok(mHit.shots.length >= 1);
+    const shot = mHit.shots[0];
+    assert.ok(shot.travelTime > 0 && shot.travelTime < shot.maxLife, `invalid travelTime=${shot.travelTime}/${shot.maxLife}`);
+    const phase0 = evalShotPhase(shot);
+    assert.equal(phase0.phase, 'travel', 'bolt should start in travel phase without premature spark');
+    assert.equal(phase0.sparkProgress, 0);
+    // 2D presentation also omits spark while bolt is flying
+    const cmdsFlying = composeZombieGate(mHit, null);
+    assert.equal(cmdsFlying.some(c => c.id === `spark-${shot.id}`), false);
+
+    // Advance past bolt travelTime in <=0.05s ticks -> enters impact phase and bursts spark
+    mHit.fireCooldown = 99;
+    let stepped = 0;
+    while (stepped < shot.travelTime + 0.015) {
+        const dt = Math.min(0.03, shot.travelTime + 0.015 - stepped);
+        mHit.tick(dt);
+        stepped += dt;
+    }
+    const phase1 = evalShotPhase(shot);
+    assert.equal(phase1.phase, 'impact', 'spark should burst only after bolt arrives');
+    assert.ok(phase1.sparkProgress > 0 && phase1.sparkProgress < 1);
+    const cmdsImpact = composeZombieGate(mHit, null);
+    assert.equal(cmdsImpact.some(c => c.id === `spark-${shot.id}`), true);
+
+    // 2. Monster kill spawns backward-falling corpse with random angle and collapses into 3D voxel debris
+    const mKill = play();
+    mKill.gates = [];
+    mKill.weaponCrates = [];
+    mKill.unitCount = 3;
+    mKill.weaponTier = 0;
+    mKill.playerCol = 1;
+    mKill.playerY = 0;
+    mKill.enemies = [
+        enemy({ id: 902, kind: 'normal', lane: 1, displayLane: 1, y: 2.5, hp: 1, maxHp: 1 }),
+        enemy({ id: 903, kind: 'tank', lane: 1, displayLane: 1, y: 3.0, hp: 1, maxHp: 6 }),
+    ];
+    mKill.fireCooldown = 0;
+    mKill.tick(0.02);
+
+    assert.equal(mKill.enemies.length, 0, 'killed monsters should be removed from live combat enemies');
+    assert.equal(mKill.deadEnemies.length, 2, 'killed monsters should spawn backward-falling death fx');
+    for (const d of mKill.deadEnemies) {
+        assert.ok(d.vy > 0, `expected backward knockback vy > 0, got ${d.vy}`);
+        assert.ok(d.fallAngleDeg >= -42 && d.fallAngleDeg <= 42, `fallAngleDeg out of backward range: ${d.fallAngleDeg}`);
+        assert.equal(d.collapsed, false, 'should not have collapsed before hitting ground');
+    }
+    const initialDebris = mKill.voxelDebris.length;
+    assert.ok(initialDebris >= 6, `expected initial flying voxel chips, got ${initialDebris}`);
+
+    // Step forward until the corpses fall onto the ground and trigger voxel collapse
+    mKill.fireCooldown = 99;
+    const yBefore = mKill.deadEnemies[0].y;
+    for (let i = 0; i < 8; i++) mKill.tick(0.05); // 0.40s -> past 48% collapse point for normal (0.58s * 0.48 = 0.278s)
+    assert.ok(mKill.deadEnemies.some(d => d.y > yBefore), 'falling corpse should slide backward (+y)');
+    assert.ok(mKill.deadEnemies.some(d => d.collapsed), 'corpse should trigger voxel collapse on ground slam');
+    assert.ok(mKill.voxelDebris.length > initialDebris, `expected collapse voxel debris (${mKill.voxelDebris.length} > ${initialDebris})`);
+
+    // Step until all corpses and debris settle and decay cleanly
+    for (let i = 0; i < 40; i++) mKill.tick(0.05);
+    assert.equal(mKill.deadEnemies.length, 0, 'deadEnemies should decay to 0');
+    assert.equal(mKill.voxelDebris.length, 0, 'voxelDebris should decay to 0');
+});
+
+test('R1/R2/R3 tuning: faster speed, deeper negative-gate pressure, extended range & HP across stages', () => {
+    const {
+        BATTLE_CONFIG, ENEMY_DEFS, GATE_DEFS, forwardSpeedAt, computeCombatLength, enemyHpAt,
+    } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { generateGateRows, evaluateGatePlan } = require('../assets/scripts/core/ZombieGateLevel.ts');
+    const {
+        createDefaultMetaSave, buildRunConfigFromMeta, computeMetaOverview, getStageDef,
+    } = require('../assets/scripts/meta/index.ts');
+
+    // R1: forward speed & synced combatLength clearly exceed pre-tuning baseline (1.70 -> 2.85)
+    assert.ok(BATTLE_CONFIG.pacing.forwardSpeed > 1.70, 'forwardSpeed should exceed 1.70 baseline');
+    assert.ok(BATTLE_CONFIG.pacing.maxForwardSpeed > 2.85, 'maxForwardSpeed should exceed 2.85 baseline');
+    assert.equal(
+        BATTLE_CONFIG.pacing.defaultCombatLength,
+        computeCombatLength(BATTLE_CONFIG.pacing.defaultDuration),
+    );
+    assert.equal(BATTLE_CONFIG.enemies.combatLength, BATTLE_CONFIG.pacing.defaultCombatLength);
+    assert.ok(forwardSpeedAt(0) > 2.1 && forwardSpeedAt(1) > 3.4);
+
+    // Measure distance traversed in 10s on Stage 1, Stage 3, Stage 5 vs old avg speed
+    for (const stageId of [1, 3, 5]) {
+        const save = { ...createDefaultMetaSave(), selectedStage: stageId, highestClearedStage: stageId };
+        const cfg = buildRunConfigFromMeta(save, null);
+        const mRun = new ZombieGateModel();
+        mRun.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+        mRun.enemies = [];
+        mRun.gates = [];
+        mRun.weaponCrates = [];
+        for (let i = 0; i < 200; i++) mRun.tick(0.05); // 10s
+        assert.ok(mRun.playerY > 22.0, `Stage ${stageId} 10s distance ${mRun.playerY} should clearly exceed baseline (~17.8)`);
+    }
+
+    // R3: single-source fireRange synced with MetaLogic, moderate monster HP increase, longer T_shoot
+    assert.ok(BATTLE_CONFIG.combat.fireRange > 6.0);
+    assert.equal(ZG_RULES.fireRange, BATTLE_CONFIG.combat.fireRange);
+    const defaultOv = computeMetaOverview(createDefaultMetaSave());
+    assert.ok(
+        Math.abs(defaultOv.fireRange - (BATTLE_CONFIG.combat.fireRange + 0.6)) < 1e-6,
+        `MetaOverview fireRange=${defaultOv.fireRange} must derive from BATTLE_CONFIG.combat.fireRange=${BATTLE_CONFIG.combat.fireRange}`,
+    );
+    assert.ok(ENEMY_DEFS.tank.hp > 6 && ENEMY_DEFS.rusher.hp > 3 && ENEMY_DEFS.spitter.hp > 3 && ENEMY_DEFS.elite.hp > 26);
+    assert.ok(enemyHpAt('tank', 0.9, 1) > 14);
+    assert.ok(ENEMY_DEFS.spitter.aggroRange > ZG_RULES.fireRange);
+
+    const tShootStart = ZG_RULES.fireRange / forwardSpeedAt(0);
+    const tShootMid = ZG_RULES.fireRange / forwardSpeedAt(0.5);
+    const tShootEnd = ZG_RULES.fireRange / forwardSpeedAt(1);
+    assert.ok(tShootStart > 6.0 / 1.70, `early T_shoot ${tShootStart.toFixed(2)}s > baseline 3.53s`);
+    assert.ok(tShootMid > 6.0 / 2.275, `mid T_shoot ${tShootMid.toFixed(2)}s > baseline 2.64s`);
+    assert.ok(tShootEnd > 6.0 / 2.85, `late T_shoot ${tShootEnd.toFixed(2)}s > baseline 2.11s`);
+
+    // R3 simulation: extended 9.5-row fireRange lets early focus fire turn a mid-game -2 gate positive,
+    // whereas the old 6.0-row range at the new speed cannot finish converting it in time.
+    const simGateConvert = (rangeOverride) => {
+        const m = new ZombieGateModel();
+        m.start(1, { skipIntro: true, runMods: { fireRangeBonus: rangeOverride - ZG_RULES.fireRange } });
+        m.enemies = [];
+        m.weaponCrates = [];
+        m.unitCount = 3;
+        m.weaponTier = 1;
+        m.elapsed = m.duration * 0.5; // mid-match speed (3.00 rows/s)
+        m.playerCol = 1;
+        m.playerY = 70;
+        m.fireCooldown = 0;
+        m.gates = [gate({
+            id: 950, row: 82, lane: 1, side: 'left', defId: 'sub2',
+            charge: 0, chargeStep: BATTLE_CONFIG.gates.shootable.hitsPerStep, upgrades: 0, shootable: true,
+        })];
+        while (!m.gates[0].resolved && m.phase === 'playing') m.tick(0.05);
+        return { good: m.gates[0].good, kind: m.gates[0].kind, value: m.gates[0].value, units: m.unitCount };
+    };
+    const oldRangeRes = simGateConvert(6.0);
+    const newRangeRes = simGateConvert(BATTLE_CONFIG.combat.fireRange);
+    assert.equal(oldRangeRes.good, false, '6.0 range cannot convert mid-game sub2 in time');
+    assert.equal(newRangeRes.good, true, 'extended R3 fireRange converts sub2 to +1 before crossing');
+    assert.ok(newRangeRes.units > oldRangeRes.units);
+
+    // R2: deeper negative gates exist across all applicable stages & bad routes produce net-negative loss
+    assert.ok(GATE_DEFS.sub4 && GATE_DEFS.sub4.value === 4 && !GATE_DEFS.sub4.good);
+    assert.ok(GATE_DEFS.sub20 && GATE_DEFS.sub20.value === 20 && !GATE_DEFS.sub20.good);
+    assert.ok(GATE_DEFS.div6 && GATE_DEFS.div6.value === 6 && !GATE_DEFS.div6.good);
+    for (const stageId of [1, 2, 3, 5]) {
+        const stageDef = getStageDef(stageId);
+        const rows = generateGateRows({ difficulty: stageDef.baseDifficulty, startUnits: 1 });
+        const plan = evaluateGatePlan(rows, 1);
+        assert.ok(plan.minUnits >= 1, `Stage ${stageId} optimal path must stay alive`);
+        assert.ok(plan.doubleBad >= 3, `Stage ${stageId} should have >=3 double-negative forced-choice rows`);
+        const allDefs = rows.flatMap(r => [r.left, r.right]);
+        assert.ok(
+            allDefs.some(id => id === 'sub6' || id === 'sub8' || id === 'sub10' || id === 'sub12' || id === 'sub20'),
+            `Stage ${stageId} should include strong negative gates`,
+        );
+    }
+
+    const { upgradeMetaTalent, unlockMetaWeapon, upgradeMetaWeapon, upgradeMetaHero, TALENT_DEFS } = require('../assets/scripts/meta/index.ts');
+    const makeTierSave = (stageId, metaTier) => {
+        let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: stageId, highestClearedStage: stageId };
+        if (metaTier === 'fresh') return s;
+        const lv = metaTier === 'early' ? 1 : 3;
+        for (const t of TALENT_DEFS) {
+            for (let i = 0; i < Math.min(lv, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
+        }
+        if (metaTier === 'mid') {
+            s = unlockMetaWeapon(s, 'hangbao').save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaWeapon(s, 'hangbao').save;
+        }
+        for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, 'fish').save;
+        return s;
+    };
+
+    const runPolicy = (stageId, policy, metaTier = 'fresh') => {
+        const m = new ZombieGateModel();
+        const cfg = buildRunConfigFromMeta(makeTierSave(stageId, metaTier), null);
+        m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+        let netNegCrossings = 0;
+        let rowIdx = 0;
+        const resolved = new Set();
+        const gateDelta = (g) => {
+            if (g.kind === 'add') return g.value;
+            if (g.kind === 'sub') return -Math.min(m.unitCount, g.value);
+            if (g.kind === 'mul') return m.unitCount * (g.value - 1);
+            return Math.floor(m.unitCount / Math.max(1, g.value)) - m.unitCount;
+        };
+        for (let step = 0; step < 3000 && m.phase === 'playing'; step++) {
+            const pending = m.gates.filter(g => !g.resolved).sort((a, b) => a.row - b.row);
+            if (pending.length > 0) {
+                const row = pending[0].row;
+                const rowGates = pending.filter(g => Math.abs(g.row - row) < 1e-6);
+                if (policy === 'optimal') {
+                    let bestLane = 1;
+                    let bestScore = -1e9;
+                    for (const l of [0, 1, 2]) {
+                        const g = rowGates.find(x => x.lane === l);
+                        let sc = 0;
+                        if (g) {
+                            sc = gateDelta(g);
+                        } else {
+                            const blocker = m.enemies.find(e => e.lane === l && e.kind === 'guardian' && Math.abs(e.y - row) < 1.5);
+                            sc = blocker ? -(blocker.touchCost ?? 10) : 0;
+                        }
+                        if (sc > bestScore) { bestScore = sc; bestLane = l; }
+                    }
+                    m.setLane(bestLane);
+                } else if (policy === 'bad_mid_late') {
+                    // Survive row 0 cleanly, then pick the worst gate on rows 1..7 while still shooting
+                    const pickBest = rowIdx === 0;
+                    let chosen = rowGates[0].lane;
+                    let bestScore = pickBest ? -1e9 : 1e9;
+                    for (const g of rowGates) {
+                        const sc = gateDelta(g);
+                        if ((pickBest && sc > bestScore) || (!pickBest && sc < bestScore)) {
+                            bestScore = sc;
+                            chosen = g.lane;
+                        }
+                    }
+                    m.setLane(chosen);
+                }
+            }
+            const uBefore = m.unitCount;
+            m.tick(0.05);
+            let crossed = false;
+            for (const g of m.gates) {
+                if (g.resolved && !resolved.has(g.id)) {
+                    resolved.add(g.id);
+                    crossed = true;
+                    if (g.lane === m.playerCol && m.unitCount < uBefore) netNegCrossings++;
+                }
+            }
+            if (crossed) rowIdx++;
+        }
+        return { phase: m.phase, units: m.unitCount, netNegCrossings };
+    };
+
+    for (const [stageId, metaTier] of [[1, 'fresh'], [2, 'early'], [5, 'mid']]) {
+        const opt = runPolicy(stageId, 'optimal', metaTier);
+        const bad = runPolicy(stageId, 'bad_mid_late', metaTier);
+        assert.equal(opt.phase, 'won', `stage=${stageId} tier=${metaTier} optimal should win`);
+        assert.ok(opt.units >= 12, `stage=${stageId} tier=${metaTier} optimal units=${opt.units}`);
+        assert.ok(bad.netNegCrossings >= 1, `stage=${stageId} tier=${metaTier} bad route must trigger net-negative gate loss`);
+        assert.equal(bad.phase, 'lost', `stage=${stageId} tier=${metaTier} bad route should lose under penalty pressure`);
+    }
+});
+
+test('preferOppositeGoodGate stays scale-invariant on long stages (duration >= 94s through 120s)', () => {
+    const { BATTLE_CONFIG, computeCombatLength, resolveGateDef } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { generateGateRows, generateWeaponCrateRows } = require('../assets/scripts/core/ZombieGateLevel.ts');
+    const {
+        createDefaultMetaSave, buildRunConfigFromMeta, getStageDef, getStageSeed,
+    } = require('../assets/scripts/meta/index.ts');
+
+    // Verify all Stages 1..30 (covering duration 64s..116s, including >=94s stages 15, 19, 20, 23..30)
+    // and explicit max duration 120s keep Crate 3 out of Gate 6's good lane.
+    const checks = Array.from({ length: 30 }, (_, i) => {
+        const st = i + 1;
+        const def = getStageDef(st);
+        return {
+            label: `Stage ${st} (${def.duration}s)`,
+            difficulty: def.baseDifficulty,
+            combatLength: computeCombatLength(def.duration),
+            seed: getStageSeed(st).gateSeed,
+        };
+    });
+    checks.push({
+        label: 'Max duration 120s',
+        difficulty: 2.0,
+        combatLength: computeCombatLength(120),
+        seed: getStageSeed(20).gateSeed,
+    });
+
+    for (const item of checks) {
+        const gateRows = generateGateRows({
+            difficulty: item.difficulty,
+            combatLength: item.combatLength,
+            seed: item.seed,
+            startUnits: 1,
+        });
+        const crateRows = generateWeaponCrateRows({ combatLength: item.combatLength, gateRows });
+        const g6 = gateRows[6];
+        const c3 = crateRows[3];
+        const leftGood = resolveGateDef(g6.left).good;
+        const rightGood = resolveGateDef(g6.right).good;
+        const goodLane = leftGood ? g6.lanes[0] : (rightGood ? g6.lanes[1] : -1);
+        if (goodLane >= 0) {
+            assert.notEqual(
+                c3.lane,
+                goodLane,
+                `${item.label}: Crate 3 (row=${c3.row}) must not collide with Gate 6 good lane ${goodLane}`,
+            );
+        }
+    }
+
+    // Verify live ZombieGateModel placement on long stages (15, 20, 28) avoids Crate 3 / Gate 6 good-lane collision.
+    for (const stageId of [15, 20, 28]) {
+        const save = { ...createDefaultMetaSave(), selectedStage: stageId, highestClearedStage: stageId };
+        const cfg = buildRunConfigFromMeta(save, null);
+        const m = new ZombieGateModel();
+        m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+        const c3 = m.weaponCrates[3];
+        const nearestGateRow = m.gates
+            .slice()
+            .sort((a, b) => Math.abs(a.row - c3.y) - Math.abs(b.row - c3.y))[0].row;
+        const goodGatesAtNearest = m.gates.filter(g => Math.abs(g.row - nearestGateRow) < 1e-6 && g.good);
+        for (const goodGate of goodGatesAtNearest) {
+            assert.notEqual(
+                c3.lane,
+                goodGate.lane,
+                `Stage ${stageId} runtime Crate 3 lane ${c3.lane} should oppose good gate lane ${goodGate.lane}`,
+            );
+        }
+    }
+
+    // Boundary check: gates further than 10% of combatLength must not override default crate lane.
+    const distantLength = 200;
+    const distantGateRows = [
+        { row: Math.round((BATTLE_CONFIG.weaponCrates[3].progress - 0.12) * distantLength * 10) / 10, left: 'add1', right: 'sub2', lanes: [2, 0] },
+    ];
+    const distantCrates = generateWeaponCrateRows({ combatLength: distantLength, gateRows: distantGateRows });
+    assert.equal(distantCrates[3].lane, BATTLE_CONFIG.weaponCrates[3].lane);
+});
+
+test('R1: strong negative gates (-20 / ÷6 anchors) and 3-lane forced-choice rows cover early-to-late with zero empty lanes', () => {
+    const { BATTLE_CONFIG, ENEMY_DEFS, GATE_DEFS, computeCombatLength } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { generateGateRows, LEVEL_LEAD_IN } = require('../assets/scripts/core/ZombieGateLevel.ts');
+    const { createDefaultMetaSave, buildRunConfigFromMeta, getStageDef } = require('../assets/scripts/meta/index.ts');
+
+    // 1. High-penalty gate catalog includes -20 and ÷6 anchors plus tiered intermediates
+    assert.equal(GATE_DEFS.sub20.kind, 'sub');
+    assert.equal(GATE_DEFS.sub20.value, 20);
+    assert.equal(GATE_DEFS.sub20.good, false);
+    assert.equal(GATE_DEFS.div6.kind, 'div');
+    assert.equal(GATE_DEFS.div6.value, 6);
+    assert.equal(GATE_DEFS.div6.good, false);
+    assert.ok(GATE_DEFS.sub6 && GATE_DEFS.sub10 && GATE_DEFS.sub12 && GATE_DEFS.div3 && GATE_DEFS.div4 && GATE_DEFS.div5);
+
+    // 2. Guardian enemy is strictly lane-locked (contact_hold) with high HP & threat
+    assert.equal(ENEMY_DEFS.guardian.attackMode, 'contact_hold');
+    assert.ok(ENEMY_DEFS.guardian.hp >= 150);
+    assert.ok(ENEMY_DEFS.guardian.attackPower >= 8);
+
+    // 3. Across Stages 1..10, forced-choice rows appear in early (<0.32), mid (0.35..0.65), and late (>0.75)
+    //    and have ZERO empty lanes: 2 non-shootable penalty gates + 1 lane-locked guardian in the 3rd lane.
+    for (const stageId of [1, 2, 3, 5, 10]) {
+        const def = getStageDef(stageId);
+        const combatLength = computeCombatLength(def.duration);
+        const rows = generateGateRows({ difficulty: def.baseDifficulty, combatLength, startUnits: 1 });
+        const forced = rows.filter(r => Boolean(r.blocker));
+        assert.ok(forced.length >= 3, `Stage ${stageId} expected >=3 forced-choice rows, got ${forced.length}`);
+
+        const progs = forced.map(r => r.row / combatLength);
+        assert.ok(progs.some(p => p < 0.32), `Stage ${stageId} missing early forced-choice row: ${progs}`);
+        assert.ok(progs.some(p => p >= 0.35 && p <= 0.65), `Stage ${stageId} missing mid forced-choice row: ${progs}`);
+        assert.ok(progs.some(p => p > 0.75), `Stage ${stageId} missing late forced-choice row: ${progs}`);
+
+        const save = { ...createDefaultMetaSave(), selectedStage: stageId, highestClearedStage: stageId };
+        const cfg = buildRunConfigFromMeta(save, null);
+        const m = new ZombieGateModel();
+        m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+
+        for (const r of forced) {
+            const worldRow = r.row + LEVEL_LEAD_IN;
+            const rowGates = m.gates.filter(g => Math.abs(g.row - worldRow) < 1e-6);
+            assert.equal(rowGates.length, 2, `Stage ${stageId} forced row ${worldRow} must have 2 gates`);
+            assert.ok(rowGates.every(g => !g.good && g.shootable === false), 'forced-choice gates must be non-shootable penalties');
+            const missingLane = [0, 1, 2].find(l => rowGates.every(g => g.lane !== l));
+            assert.notEqual(missingLane, undefined);
+            const guard = m.enemies.find(e => e.kind === 'guardian' && e.lane === missingLane && Math.abs(e.y - worldRow) < 1e-6);
+            assert.ok(guard, `Stage ${stageId} forced row ${worldRow} missing guardian in lane ${missingLane}`);
+            assert.equal(guard.attackMode, 'contact_hold');
+        }
+    }
+
+    // 4. Shootable div > 2 steps down gradually (÷6 -> ÷4 -> ÷2 -> −3), never jumping to −3 in one step
+    const mDiv = play();
+    mDiv.enemies = [];
+    mDiv.weaponCrates = [];
+    mDiv.unitCount = 4;
+    mDiv.playerCol = 1;
+    mDiv.playerY = 0;
+    const gDiv6 = gate({
+        id: 1201, row: 5, lane: 1, side: 'left', defId: 'div6',
+        charge: 0, chargeStep: 6, upgrades: 0, shootable: true,
+    });
+    mDiv.gates = [gDiv6];
+    for (let i = 0; i < 3; i++) { mDiv.fireCooldown = 0; mDiv.tick(0.02); }
+    assert.equal(gDiv6.kind, 'div');
+    assert.equal(gDiv6.value, 4, 'first upgrade should step ÷6 down to ÷4');
+    for (let i = 0; i < 3; i++) { mDiv.fireCooldown = 0; mDiv.tick(0.02); }
+    assert.equal(gDiv6.kind, 'div');
+    assert.equal(gDiv6.value, 2, 'second upgrade should step ÷4 down to ÷2');
+});
+
+test('R1 DPS/Sim: lane-3 guardian stays lane-locked, survives pre-contact firepower, and blocks lossless bypass across all 3 lanes', () => {
+    const { enemyHpAt } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const {
+        createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
+        unlockMetaWeapon, upgradeMetaWeapon, upgradeMetaHero, TALENT_DEFS,
+    } = require('../assets/scripts/meta/index.ts');
+
+    const makeSave = (stageId, lv, weaponId = 'bushaoxin') => {
+        let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: stageId, highestClearedStage: stageId };
+        if (lv > 0) {
+            for (const t of TALENT_DEFS) {
+                for (let i = 0; i < Math.min(lv, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
+            }
+            if (weaponId !== 'bushaoxin') s = unlockMetaWeapon(s, weaponId).save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaWeapon(s, weaponId).save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, 'fish').save;
+        }
+        return s;
+    };
+
+    // 1. Standard/on-tier firepower (and mid-tier with focus active) cannot kill the guardian before contact at early (0.26), mid (0.50), or late (0.88)
+    for (const [stageId, lv, wId, withFocus] of [
+        [1, 0, 'bushaoxin', false],
+        [1, 3, 'hangbao', false],
+        [1, 3, 'hangbao', true],
+        [2, 1, 'bushaoxin', false],
+        [2, 3, 'hangbao', true],
+        [5, 3, 'hangbao', true],
+        [5, 5, 'dajieguo', false],
+        [10, 3, 'hangbao', true],
+        [10, 5, 'dajieguo', false],
+    ]) {
+        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, wId), null);
+        for (const [p, units, wTier] of [[0.26, 10, 1], [0.50, 18, 1], [0.88, 30, 2]]) {
+            const m = new ZombieGateModel();
+            m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+            const hp0 = enemyHpAt('guardian', p, cfg.runMods.difficulty, cfg.runMods.stageHpMul);
+            m.gates = [];
+            m.weaponCrates = [];
+            m.unitCount = units;
+            m.weaponTier = wTier;
+            m.elapsed = m.duration * p;
+            m.playerY = 0;
+            m.playerCol = 1;
+            m.displayCol = 1;
+            m.fireCooldown = 0;
+            if (withFocus) m.triggerSkill('focus');
+            m.enemies = [enemy({
+                id: 1301, kind: 'guardian', attackMode: 'contact_hold', lane: 1, displayLane: 1,
+                y: 12, hp: hp0, maxHp: hp0, touchCost: 10, attackPower: 10, speed: 0, state: 'idle',
+            })];
+            let lastHp = hp0;
+            for (let step = 0; step < 300 && m.phase === 'playing' && m.enemies.length > 0; step++) {
+                lastHp = m.enemies[0].hp;
+                m.tick(0.05);
+            }
+            assert.ok(lastHp > 0, `Stage ${stageId} lv=${lv} focus=${withFocus} p=${p} guardian must survive pre-contact`);
+            assert.ok(m.unitCount < units || m.phase === 'lost', `Stage ${stageId} lv=${lv} focus=${withFocus} p=${p} guardian contact must inflict casualties`);
+        }
+    }
+
+    // 2. Lane-lock + no lossless bypass (including shield & hitGraceTimer checks) on a forced-choice row
+    for (const chosenLane of [0, 1, 2]) {
+        const m = new ZombieGateModel();
+        m.start(1, { skipIntro: true });
+        m.enemies = [];
+        m.weaponCrates = [];
+        m.unitCount = 24;
+        m.weaponTier = 1;
+        m.gates = [
+            gate({ id: 1401, row: 8, lane: 0, side: 'left', defId: 'sub20', shootable: false }),
+            gate({ id: 1402, row: 8, lane: 1, side: 'right', defId: 'div6', shootable: false }),
+        ];
+        m.enemies = [enemy({
+            id: 1403, kind: 'guardian', attackMode: 'contact_hold', lane: 2, displayLane: 2,
+            y: 8, hp: 1800, maxHp: 1800, touchCost: 16, attackPower: 16, speed: 0, state: 'idle',
+        })];
+        m.playerCol = chosenLane;
+        m.displayCol = chosenLane;
+        m.playerY = 0;
+        for (let step = 0; step < 120 && m.playerY < 8.5 && m.phase === 'playing'; step++) {
+            m.tick(0.05);
+        }
+        assert.ok(m.unitCount <= 8, `Choosing lane ${chosenLane} on forced-choice row must incur heavy loss (left ${m.unitCount}/24)`);
+        if (chosenLane !== 2) {
+            assert.equal(m.enemies.some(e => e.id === 1403), false, 'row guardian cleared once player commits to gate lane');
+        }
+    }
+
+    // 3. Symmetrical single-penalty commitment across [row - 0.25, row + 0.05] lane-switch sweep in both directions
+    for (const [startLane, endLane] of [[2, 0], [2, 1], [0, 2], [1, 2]]) {
+        for (let offset = -0.25; offset <= 0.051; offset += 0.025) {
+            const row = 12.0;
+            const switchY = row + offset;
+            const m = new ZombieGateModel();
+            m.start(1, { skipIntro: true });
+            m.weaponCrates = [];
+            m.unitCount = 30;
+            m.fireCooldown = 99;
+            m.gates = [
+                gate({ id: 1411, row, lane: 0, side: 'left', defId: 'sub20', shootable: false }),
+                gate({ id: 1412, row, lane: 1, side: 'right', defId: 'div6', shootable: false }),
+            ];
+            m.enemies = [enemy({
+                id: 1413, kind: 'guardian', attackMode: 'contact_hold', lane: 2, displayLane: 2,
+                y: row, hp: 1800, maxHp: 1800, touchCost: 16, attackPower: 16, speed: 0, state: 'idle',
+            })];
+            m.playerCol = startLane;
+            m.displayCol = startLane;
+            m.playerY = 11.0;
+            let switched = false;
+            for (let step = 0; step < 80 && m.playerY < row + 0.6 && m.phase === 'playing'; step++) {
+                if (!switched && m.playerY >= switchY) {
+                    m.setLane(endLane);
+                    switched = true;
+                }
+                m.tick(0.02);
+            }
+            const lost = 30 - m.unitCount;
+            assert.ok(
+                lost === 16 || lost === 20 || lost === 25,
+                `switch ${startLane}->${endLane} at offset=${offset.toFixed(3)} must incur exactly one penalty (16, 20, or 25), got lost=${lost}`,
+            );
+            assert.equal(m.gates.every(g => g.resolved), true, 'all gates in forced-choice row must resolve');
+            assert.equal(m.enemies.some(e => e.id === 1413), false, 'row guardian must be cleared after single commitment');
+        }
+    }
+
+    // Guardian ignores hitGraceTimer and cannot be 0-cost deleted by Shield
+    const mShield = play();
+    mShield.gates = [];
+    mShield.weaponCrates = [];
+    mShield.fireCooldown = 99;
+    mShield.unitCount = 20;
+    mShield.hitGraceTimer = 0.25;
+    mShield.triggerSkill('shield');
+    mShield.enemies = [enemy({
+        id: 1404, kind: 'guardian', attackMode: 'contact_hold', lane: mShield.playerCol, displayLane: mShield.playerCol,
+        y: mShield.playerY + 0.05, hp: 500, maxHp: 500, touchCost: 14, attackPower: 14, speed: 0, state: 'chase',
+    })];
+    mShield.tick(0.02);
+    assert.ok(mShield.unitCount < 20, 'shield should mitigate but never turn guardian into a 0-cost deletion');
+    assert.equal(mShield.shieldTimer, 0, 'guardian impact should shatter active shield');
+});
+
+test('R2: static-only monster HP scaling grows strongly in-run and strictly across stages/chapters without reading unitCount', () => {
+    const { BATTLE_CONFIG, enemyHpAt, stageHpMultiplier } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { getStageDef } = require('../assets/scripts/meta/index.ts');
+
+    // 1. In-run HP curve beats prior 2.85x baseline while preserving opening playability
+    assert.ok(BATTLE_CONFIG.enemies.hpScaleEnd >= 5.0, `expected hpScaleEnd >= 5.0, got ${BATTLE_CONFIG.enemies.hpScaleEnd}`);
+    assert.equal(enemyHpAt('normal', 0.05, 1, 1), 1);
+    const earlyTank = enemyHpAt('tank', 0.05, 1, 1);
+    const midTank = enemyHpAt('tank', 0.50, 1, 1);
+    const lateTank = enemyHpAt('tank', 0.95, 1, 1);
+    assert.ok(midTank > earlyTank * 2.0, `midTank ${midTank} vs earlyTank ${earlyTank}`);
+    assert.ok(lateTank >= earlyTank * 4.5, `lateTank ${lateTank} vs earlyTank ${earlyTank} should greatly exceed 2.85x baseline`);
+
+    // 2. Strictly static: unitCount=1 vs unitCount=40 produce 100% identical enemy HPs
+    const m1 = new ZombieGateModel();
+    m1.start(3, { skipIntro: true, runMods: { initialUnits: 1, maxUnits: 40 } });
+    const m40 = new ZombieGateModel();
+    m40.start(3, { skipIntro: true, runMods: { initialUnits: 40, maxUnits: 40 } });
+    assert.deepEqual(
+        m1.enemies.map(e => [e.kind, e.maxHp]),
+        m40.enemies.map(e => [e.kind, e.maxHp]),
+        'Enemy HP must never depend on player unitCount',
+    );
+
+    // 3. Cross-stage & cross-chapter monotonicity (Stages 1..20 across Chapters 1..4)
+    let prevStageMul = 0;
+    let prevTankMid = 0;
+    let prevGuardianLate = 0;
+    for (const st of [1, 2, 3, 4, 5, 6, 8, 10, 11, 15, 20]) {
+        const def = getStageDef(st);
+        assert.equal(def.stageHpMul, stageHpMultiplier(st));
+        assert.ok(def.stageHpMul > prevStageMul, `Stage ${st} stageHpMul=${def.stageHpMul} must exceed ${prevStageMul}`);
+        const tankMid = enemyHpAt('tank', 0.50, def.baseDifficulty, def.stageHpMul);
+        const guardianLate = enemyHpAt('guardian', 0.88, def.baseDifficulty, def.stageHpMul);
+        assert.ok(tankMid > prevTankMid, `Stage ${st} tank@0.5=${tankMid} must exceed ${prevTankMid}`);
+        assert.ok(guardianLate > prevGuardianLate, `Stage ${st} guardian@0.88=${guardianLate} must exceed ${prevGuardianLate}`);
+        prevStageMul = def.stageHpMul;
+        prevTankMid = tankMid;
+        prevGuardianLate = guardianLate;
+    }
+});
+
+test('R2 Combat Sim: optimal early gate path preserves mid/late attrition and prevents 0-damage steamrolling across stages', () => {
+    const {
+        createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
+        unlockMetaWeapon, upgradeMetaWeapon, upgradeMetaHero, TALENT_DEFS,
+    } = require('../assets/scripts/meta/index.ts');
+
+    const makeSave = (stageId, lv, weaponId = 'bushaoxin') => {
+        let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: stageId, highestClearedStage: stageId };
+        if (lv > 0) {
+            for (const t of TALENT_DEFS) {
+                for (let i = 0; i < Math.min(lv, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
+            }
+            if (weaponId !== 'bushaoxin') s = unlockMetaWeapon(s, weaponId).save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaWeapon(s, weaponId).save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, 'fish').save;
+        }
+        return s;
+    };
+
+    const simOptimalRun = (stageId, lv, weaponId = 'bushaoxin', useSkills = false, avoidGuardian = false) => {
+        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, weaponId), null);
+        const m = new ZombieGateModel();
+        m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+        const resolved = new Set();
+        let gateLoss = 0;
+        let guardianLoss = 0;
+        let regularWaveLoss = 0;
+        let midLateRegularWaveLoss = 0;
+        let guardKilledPreContact = 0;
+        for (let step = 0; step < 3000 && m.phase === 'playing'; step++) {
+            const c = m.weaponCrates.find(x => !x.claimed && x.y > m.playerY && x.y - m.playerY < 6.5 && x.tier > m.weaponTier);
+            let targetLane = c ? c.lane : null;
+            const pending = m.gates.filter(g => !g.resolved).sort((a, b) => a.row - b.row);
+            if (pending.length > 0 && (pending[0].row - m.playerY < 2.2 || targetLane === null)) {
+                const row = pending[0].row;
+                const rowGates = pending.filter(g => Math.abs(g.row - row) < 1e-6);
+                let bestLane = 1;
+                let bestScore = -1e9;
+                for (const l of [0, 1, 2]) {
+                    const g = rowGates.find(x => x.lane === l);
+                    let sc = 0;
+                    if (g) {
+                        if (g.kind === 'add') sc = g.value + (cfg.runMods.goodGateBonus ?? 0);
+                        else if (g.kind === 'sub') sc = -Math.min(m.unitCount, g.value);
+                        else if (g.kind === 'mul') sc = m.unitCount * (g.value - 1);
+                        else sc = Math.floor(m.unitCount / Math.max(1, g.value)) - m.unitCount;
+                    } else {
+                        const b = m.enemies.find(e => e.kind === 'guardian' && e.lane === l && Math.abs(e.y - row) < 1.5);
+                        sc = b ? (avoidGuardian ? -9999 : -(b.touchCost ?? 10)) : 0;
+                    }
+                    if (sc > bestScore) { bestScore = sc; bestLane = l; }
+                }
+                targetLane = bestLane;
+            }
+            if (targetLane !== null) m.setLane(targetLane);
+            if (useSkills) {
+                const threat = m.enemies.filter(e => e.y > m.playerY && e.y - m.playerY < 5 && e.lane === m.playerCol).length;
+                if (threat >= 3 && m.canUseSkill('focus')) m.triggerSkill('focus');
+                if (threat >= 5 && m.canUseSkill('wave')) m.triggerSkill('wave');
+            }
+            const u0 = m.unitCount;
+            const guardsBefore = m.enemies.filter(e => e.kind === 'guardian').map(e => ({ id: e.id, y: e.y, lane: e.lane }));
+            m.tick(0.05);
+            let gateTick = false;
+            let negGateChosenTick = false;
+            for (const g of m.gates) {
+                if (g.resolved && !resolved.has(g.id)) {
+                    resolved.add(g.id);
+                    gateTick = true;
+                    if (g.lane === m.playerCol && !g.good) negGateChosenTick = true;
+                }
+            }
+            const guardsAfter = new Set(m.enemies.filter(e => e.kind === 'guardian').map(e => e.id));
+            let guardContactThisTick = false;
+            for (const gb of guardsBefore) {
+                if (!guardsAfter.has(gb.id)) {
+                    const touched = gb.y <= m.playerY + 0.25 && gb.lane === m.playerCol;
+                    if (touched) guardContactThisTick = true;
+                    else if (!gateTick) guardKilledPreContact += 1;
+                }
+            }
+            if (m.unitCount < u0) {
+                const loss = u0 - m.unitCount;
+                if (guardContactThisTick) {
+                    guardianLoss += loss;
+                } else if (negGateChosenTick) {
+                    gateLoss += loss;
+                } else {
+                    regularWaveLoss += loss;
+                    if (m.progress >= 0.40) midLateRegularWaveLoss += loss;
+                }
+            }
+        }
+        return {
+            phase: m.phase, endUnits: m.unitCount, gateLoss, guardianLoss,
+            regularWaveLoss, midLateRegularWaveLoss, guardKilledPreContact,
+        };
+    };
+
+    // Benchmark runs must all clear without killing lane-3 guardians pre-contact and suffer non-zero mid/late regular-wave attrition
+    const benchmarks = [
+        ['Stage 1 fresh', 1, 0, 'bushaoxin', false, false],
+        ['Stage 1 fresh (gate-only)', 1, 0, 'bushaoxin', false, true],
+        ['Stage 1 early', 1, 1, 'bushaoxin', false, false],
+        ['Stage 1 mid', 1, 3, 'hangbao', false, false],
+        ['Stage 2 early', 2, 1, 'bushaoxin', false, false],
+        ['Stage 2 mid', 2, 3, 'hangbao', false, false],
+        ['Stage 3 mid', 3, 3, 'hangbao', false, false],
+        ['Stage 5 mid', 5, 3, 'hangbao', false, false],
+        ['Stage 5 mid (gate-only)', 5, 3, 'hangbao', false, true],
+        ['Stage 5 max', 5, 5, 'dajieguo', false, false],
+        ['Stage 10 mid (skills)', 10, 3, 'hangbao', true, false],
+        ['Stage 10 max', 10, 5, 'dajieguo', false, false],
+        ['Stage 10 max (gate-only)', 10, 5, 'dajieguo', false, true],
+        ['Stage 15 max', 15, 5, 'dajieguo', false, false],
+    ];
+    for (const [label, st, lv, wId, useSkills, avoidGuardian] of benchmarks) {
+        const res = simOptimalRun(st, lv, wId, useSkills, avoidGuardian);
+        assert.equal(res.phase, 'won', `${label} must remain completable: ${JSON.stringify(res)}`);
+        assert.equal(res.guardKilledPreContact, 0, `${label} must not kill lane-3 guardian pre-contact: ${JSON.stringify(res)}`);
+        assert.ok(res.regularWaveLoss > 0, `${label} regularWaveLoss must be > 0: ${JSON.stringify(res)}`);
+        assert.ok(res.midLateRegularWaveLoss > 0, `${label} midLateRegularWaveLoss must be > 0: ${JSON.stringify(res)}`);
+    }
 });
 

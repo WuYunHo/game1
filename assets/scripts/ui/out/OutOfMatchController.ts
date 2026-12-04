@@ -2,6 +2,10 @@ import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import type { MetaProgressService } from '../../meta/MetaProgressService';
 import type { ArchiveTab, HeroTab, OutOfMatchPage, OutOfMatchState } from './OutOfMatchUi';
 import {
+    DEFAULT_PIXEL_QUALITY, controlModeLabel, pixelQualityLabel,
+    type ControlMode, type PixelQuality,
+} from '../combat/CombatHudUi';
+import {
     computeNextGoalHint,
     getMaxUnlockedStage,
     isWeaponUnlocked,
@@ -18,7 +22,8 @@ import {
 export type OutOfMatchActionHooks = {
     onToggleLeaderboard?: () => void;
     onStartRun?: (blessingId: BlessingId | null) => void;
-    onToggleControlMode?: () => 'buttons' | 'gesture';
+    onToggleControlMode?: () => ControlMode;
+    onCyclePixelQuality?: () => PixelQuality;
 };
 
 export type ActiveRunContext = {
@@ -36,6 +41,7 @@ export type ActiveRunContext = {
 export class OutOfMatchController {
     page: OutOfMatchPage = 'lobby';
     lobbyInfoOpen = false;
+    settingsOpen = false;
     stagePage = 0;
     heroTab: HeroTab = 'roster';
     previewHeroId: HeroId = 'fish';
@@ -109,12 +115,13 @@ export class OutOfMatchController {
 
     toViewState(
         model: ZombieGateModel,
-        opts: { controlMode: 'buttons' | 'gesture'; hasLive3dBackdrop?: boolean },
+        opts: { controlMode: ControlMode; pixelQuality?: PixelQuality; hasLive3dBackdrop?: boolean },
     ): OutOfMatchState {
         const save = this.meta.getState();
         return {
             page: this.page,
             lobbyInfoOpen: this.lobbyInfoOpen,
+            settingsOpen: this.settingsOpen,
             stagePage: this.stagePage,
             heroTab: this.heroTab,
             previewHeroId: this.previewHeroId,
@@ -131,6 +138,7 @@ export class OutOfMatchController {
             peakUnits: model.peakUnits,
             elapsed: model.elapsed,
             controlMode: opts.controlMode,
+            pixelQuality: opts.pixelQuality ?? DEFAULT_PIXEL_QUALITY,
             resetConfirmPending: this.resetConfirmPending,
             toast: this.toastText || undefined,
             hasLive3dBackdrop: opts.hasLive3dBackdrop,
@@ -148,6 +156,7 @@ export class OutOfMatchController {
             blessingId: cfg.blessingId,
         };
         this.lobbyInfoOpen = false;
+        this.settingsOpen = false;
         this.resetConfirmPending = false;
         this.toastText = '';
         this.toastTimer = 0;
@@ -194,12 +203,29 @@ export class OutOfMatchController {
         }
         if (this.page === 'lobby') this.lobbyInfoOpen = false;
 
-        if (id === 'lobby' || id === 'stages' || id === 'archive' || id === 'settings' || id === 'help') {
+        if (id === 'settings') {
+            this.settingsOpen = !this.settingsOpen;
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'settings-close') {
+            if (this.settingsOpen) {
+                this.settingsOpen = false;
+                this.resetConfirmPending = false;
+            } else {
+                this.page = 'lobby';
+                this.resetConfirmPending = false;
+            }
+            return false;
+        }
+
+        if (id === 'lobby' || id === 'stages' || id === 'archive' || id === 'help') {
             this.page = id;
+            this.settingsOpen = false;
             if (id === 'stages') {
                 this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
             }
-            if (id !== 'settings') this.resetConfirmPending = false;
+            this.resetConfirmPending = false;
         } else if (id === 'heroes') {
             if (this.page !== 'heroes') {
                 this.previewHeroId = this.meta.getState().selectedHero;
@@ -253,8 +279,9 @@ export class OutOfMatchController {
             this.showToast(this.meta.upgradeWeapon(this.previewWeaponId).message);
         } else if (id === 'weapon-awaken') {
             this.showToast(this.meta.awakenWeapon(this.previewWeaponId).message);
-        } else if (id === 'back-lobby' || id === 'settings-close' || id === 'help-close' || id === 'result-home') {
+        } else if (id === 'back-lobby' || id === 'help-close' || id === 'result-home') {
             this.page = 'lobby';
+            this.settingsOpen = false;
             this.resetConfirmPending = false;
         } else if (id === 'start-flow' || id === 'result-retry') {
             this.blessingOffer = this.meta.rollOffer();
@@ -332,10 +359,15 @@ export class OutOfMatchController {
             } else {
                 this.page = target;
             }
+        } else if (id === 'setting-quality') {
+            if (hooks.onCyclePixelQuality) {
+                const next = hooks.onCyclePixelQuality();
+                this.showToast(`画质已切换：${pixelQualityLabel(next)}`);
+            }
         } else if (id === 'setting-0') {
             if (hooks.onToggleControlMode) {
                 const next = hooks.onToggleControlMode();
-                this.showToast(next === 'gesture' ? '已切换：手势拖动' : '已切换：按钮换道');
+                this.showToast(`已切换：${controlModeLabel(next)}`);
             }
         } else if (id === 'setting-reset') {
             if (!this.resetConfirmPending) {

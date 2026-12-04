@@ -5,36 +5,38 @@
  */
 import {
     Camera, Color, FogInfo, gfx, HorizontalTextAlignment, Label, Layers, Material, Mesh,
-    MeshRenderer, Node, primitives, Scene, SpriteFrame, Texture2D, UITransform, utils, Vec3,
+    MeshRenderer, Node, primitives, Quat, Scene, SpriteFrame, Texture2D, UITransform, utils, Vec3,
     Vec4, VerticalTextAlignment,
 } from 'cc';
 import { BATTLE_CONFIG, resolveEnemyDef } from '../core/ZombieGateConfig';
-import { ZombieGateModel, ZG_RULES, WEAPONS } from '../core/ZombieGateModel';
+import { ZombieGateModel, ZG_RULES, WEAPONS, evalShotPhase } from '../core/ZombieGateModel';
 import { getCombatPixelBitmaps, type CombatPixelKey, type PixelBitmap } from './CombatPixelArt';
 import {
     buildArchBayGeometry, buildCoralGeometry, buildCrateGeometry, buildCrateGlowGeometry,
-    buildExitGateGeometry, buildFishGeometry, buildGateArchGeometry, buildGateGlowGeometry,
-    buildGatePedestalGeometry, buildHeroLodGeometry, buildHeroVoxelGeometry, buildPlatformSegGeometry,
-    buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry, buildSquirrelLodGeometry,
+    buildExitGateGeometry, buildGateArchGeometry, buildGateGlowGeometry,
+    buildGatePedestalGeometry, buildHeroVoxelGeometry, buildPlatformSegGeometry,
+    buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry,
     buildWallBayGeometry, buildWeaponVoxelGeometry, mergeVoxelGeometries,
     type VoxelGateKind, type VoxelGeometryData, type VoxelMergePart,
 } from './voxel/index';
 import { getArmoryDef } from '../meta/index';
+import {
+    DEFAULT_PIXEL_QUALITY, pixelQualityScale, type PixelQuality,
+} from '../ui/combat/CombatHudUi';
 
 /** Lane 0 is screen-left. This camera shows world +X on the left, so left lane uses +X. */
 const LANE_X = [2.15, 0, -2.15];
 const ROW_Z = 2.35;
 const LANE_SPAN = 2.15;
-const ROAD_ROWS = 18;
+const ROAD_ROWS = 21;
 const ROAD_CHUNK_ROWS = 3;
 const ROAD_CHUNKS = Math.ceil(ROAD_ROWS / ROAD_CHUNK_ROWS);
-const TUNNEL_SEGS = 11;
+const TUNNEL_SEGS = 12;
 const ARCH_EVERY = 2;
 const BAY_LEN = ROW_Z * ARCH_EVERY;
 const PLATFORM_TOP_Y = 0.60;
 const ROAD_TOP_Y = 0.068;
-const ENEMY_LOD_Z = 12.5;
-const MAX_VISIBLE_SHOT_MESHES = 22;
+const MAX_VISIBLE_SHOT_MESHES = 44;
 const MAX_FEEDBACK_SLOTS = 16;
 const TUNNEL_CLEAR_COLOR = new Color(7, 20, 32, 255);
 const SQUAD_OFFSETS = [
@@ -120,6 +122,182 @@ function parseHexRgb01(hex: string): ParsedRgb {
 }
 
 const BASE_QUAD = primitives.quad();
+const DEG2RAD = Math.PI / 180;
+
+/** Unit cube face definitions (6 faces x 4 corners) with directional brightness matching voxel AO look. */
+const CUBE_FACES: ReadonlyArray<{
+    shade: number;
+    corners: readonly (readonly [number, number, number])[];
+}> = [
+    // +Y top
+    { shade: 1.08, corners: [[-0.5, 0.5, -0.5], [-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5]] },
+    // -Y bottom
+    { shade: 0.62, corners: [[-0.5, -0.5, 0.5], [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5]] },
+    // -Z front (camera-facing)
+    { shade: 0.98, corners: [[-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [0.5, -0.5, -0.5]] },
+    // +Z back
+    { shade: 0.78, corners: [[0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5]] },
+    // +X left
+    { shade: 0.88, corners: [[0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [0.5, -0.5, 0.5]] },
+    // -X right
+    { shade: 0.80, corners: [[-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5]] },
+];
+
+/**
+ * Single-draw-call dynamic 3D cube batcher for tumbling voxel collapse debris.
+ */
+class CubeBatch3D {
+    readonly node: Node;
+    private readonly renderer: MeshRenderer;
+    private readonly mesh: Mesh;
+    private readonly maxCubes: number;
+    private readonly positions: Float32Array;
+    private readonly normals: Float32Array;
+    private readonly uvs: Float32Array;
+    private readonly colors: Float32Array;
+    private readonly indices: Uint16Array;
+    private readonly minPos = new Vec3();
+    private readonly maxPos = new Vec3();
+    private count = 0;
+
+    constructor(parent: Node, name: string, material: Material, maxCubes: number) {
+        this.maxCubes = maxCubes;
+        const maxVerts = maxCubes * 24;
+        const maxIndices = maxCubes * 36;
+        this.positions = new Float32Array(maxVerts * 3);
+        this.normals = new Float32Array(maxVerts * 3);
+        this.uvs = new Float32Array(maxVerts * 2);
+        this.colors = new Float32Array(maxVerts * 4);
+        this.indices = new Uint16Array(maxIndices);
+
+        for (let c = 0; c < maxCubes; c++) {
+            const vCube = c * 24;
+            const iCube = c * 36;
+            for (let f = 0; f < 6; f++) {
+                const vb = vCube + f * 4;
+                const ib = iCube + f * 6;
+                this.indices[ib] = vb;
+                this.indices[ib + 1] = vb + 1;
+                this.indices[ib + 2] = vb + 2;
+                this.indices[ib + 3] = vb;
+                this.indices[ib + 4] = vb + 2;
+                this.indices[ib + 5] = vb + 3;
+                for (let k = 0; k < 4; k++) {
+                    const nOff = (vb + k) * 3;
+                    this.normals[nOff] = 0;
+                    this.normals[nOff + 1] = 1;
+                    this.normals[nOff + 2] = 0;
+                }
+            }
+        }
+
+        const initGeo: primitives.IDynamicGeometry = {
+            positions: this.positions.subarray(0, 24 * 3),
+            normals: this.normals.subarray(0, 24 * 3),
+            uvs: this.uvs.subarray(0, 24 * 2),
+            colors: this.colors.subarray(0, 24 * 4),
+            indices16: this.indices.subarray(0, 36),
+            minPos: { x: -1, y: -1, z: -1 },
+            maxPos: { x: 1, y: 1, z: 1 },
+        };
+        this.mesh = utils.MeshUtils.createDynamicMesh(0, initGeo, undefined, {
+            maxSubMeshes: 1,
+            maxSubMeshVertices: maxVerts,
+            maxSubMeshIndices: maxIndices,
+        });
+
+        this.node = new Node(name);
+        this.node.layer = Layers.Enum.DEFAULT;
+        parent.addChild(this.node);
+        this.renderer = this.node.addComponent(MeshRenderer);
+        this.renderer.mesh = this.mesh;
+        this.renderer.material = material;
+        this.node.active = false;
+    }
+
+    begin() {
+        this.count = 0;
+        this.minPos.set(1e6, 1e6, 1e6);
+        this.maxPos.set(-1e6, -1e6, -1e6);
+    }
+
+    pushCube(x: number, y: number, z: number, size: number, rxDeg: number, ryDeg: number, rzDeg: number, hex: string) {
+        if (this.count >= this.maxCubes || size <= 0.005) return;
+        const [r0, g0, b0] = parseHexRgb01(hex);
+        const rx = rxDeg * DEG2RAD;
+        const ry = ryDeg * DEG2RAD;
+        const rz = rzDeg * DEG2RAD;
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        const cy = Math.cos(ry), sy = Math.sin(ry);
+        const cz = Math.cos(rz), sz = Math.sin(rz);
+
+        // R = Ry * Rx * Rz
+        const m00 = cy * cz + sy * sx * sz;
+        const m01 = -cy * sz + sy * sx * cz;
+        const m02 = sy * cx;
+        const m10 = cx * sz;
+        const m11 = cx * cz;
+        const m12 = -sx;
+        const m20 = -sy * cz + cy * sx * sz;
+        const m21 = sy * sz + cy * sx * cz;
+        const m22 = cy * cx;
+
+        let vIdx = this.count * 24;
+        for (let f = 0; f < 6; f++) {
+            const face = CUBE_FACES[f];
+            const sh = face.shade;
+            const r = Math.min(1, r0 * sh);
+            const g = Math.min(1, g0 * sh);
+            const b = Math.min(1, b0 * sh);
+            for (let k = 0; k < 4; k++) {
+                const corner = face.corners[k];
+                const lx = corner[0] * size;
+                const ly = corner[1] * size;
+                const lz = corner[2] * size;
+                const wx = x + m00 * lx + m01 * ly + m02 * lz;
+                const wy = y + m10 * lx + m11 * ly + m12 * lz;
+                const wz = z + m20 * lx + m21 * ly + m22 * lz;
+                const pOff = vIdx * 3;
+                this.positions[pOff] = wx;
+                this.positions[pOff + 1] = wy;
+                this.positions[pOff + 2] = wz;
+                if (wx < this.minPos.x) this.minPos.x = wx;
+                if (wy < this.minPos.y) this.minPos.y = wy;
+                if (wz < this.minPos.z) this.minPos.z = wz;
+                if (wx > this.maxPos.x) this.maxPos.x = wx;
+                if (wy > this.maxPos.y) this.maxPos.y = wy;
+                if (wz > this.maxPos.z) this.maxPos.z = wz;
+
+                const cOff = vIdx * 4;
+                this.colors[cOff] = r;
+                this.colors[cOff + 1] = g;
+                this.colors[cOff + 2] = b;
+                this.colors[cOff + 3] = 1;
+                vIdx++;
+            }
+        }
+        this.count++;
+    }
+
+    flush() {
+        if (this.count <= 0) {
+            if (this.node.active) this.node.active = false;
+            return;
+        }
+        if (!this.node.active) this.node.active = true;
+        const n = this.count;
+        this.mesh.updateSubMesh(0, {
+            positions: this.positions.subarray(0, n * 24 * 3),
+            normals: this.normals.subarray(0, n * 24 * 3),
+            uvs: this.uvs.subarray(0, n * 24 * 2),
+            colors: this.colors.subarray(0, n * 24 * 4),
+            indices16: this.indices.subarray(0, n * 36),
+            minPos: this.minPos,
+            maxPos: this.maxPos,
+        });
+        this.renderer.onGeometryChanged();
+    }
+}
 
 /**
  * Single-draw-call dynamic 3D quad batcher (shadows, HP bars, aggro icons, ambient glows, sparks).
@@ -319,24 +497,11 @@ export class CombatTrack3D {
         gateGlowSub?: Mesh;
         gateGlowMul?: Mesh;
         gateGlowDiv?: Mesh;
-        fish?: Mesh;
-        dragon?: Mesh;
-        book?: Mesh;
-        cat?: Mesh;
-        axe?: Mesh;
-        fishLod?: Mesh;
-        dragonLod?: Mesh;
-        bookLod?: Mesh;
-        catLod?: Mesh;
-        axeLod?: Mesh;
-        weaponBushaoxin?: Mesh;
-        weaponShaoxin?: Mesh;
-        weaponHangbao?: Mesh;
-        weaponHongwen?: Mesh;
-        weaponDajieguo?: Mesh;
-        squirrel?: Mesh;
-        squirrelLod?: Mesh;
     } = {};
+    private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
+    private heroMeshCache = new Map<string, Mesh>();
+    private weaponMeshCache = new Map<string, Mesh>();
+    private squirrelMeshCache = new Map<PixelQuality, Mesh>();
     private bays: TunnelBay[] = [];
     private roadSegs: RoadSeg[] = [];
     private actors = new Map<string, ActorEntry>();
@@ -354,6 +519,8 @@ export class CombatTrack3D {
     private aggroBatch: QuadBatch3D | null = null;
     private glowBatch: QuadBatch3D | null = null;
     private sparkBatch: QuadBatch3D | null = null;
+    private particleBatch: QuadBatch3D | null = null;
+    private cubeBatch: CubeBatch3D | null = null;
     private colorMats = new Map<string, Material>();
     private spriteMats = new Map<string, Material>();
     private texMats = new Map<string, Material>();
@@ -368,6 +535,10 @@ export class CombatTrack3D {
     private readonly tmpTop = new Vec3();
     private readonly tmpTiling = new Vec4();
     private readonly tmpScale = new Vec3();
+    private readonly tmpQuatPitch = new Quat();
+    private readonly tmpQuatYaw = new Quat();
+    private readonly tmpQuatRoll = new Quat();
+    private readonly tmpQuatOut = new Quat();
     private ready = false;
 
     constructor(scene: Node, uiRoot: Node) {
@@ -441,6 +612,8 @@ export class CombatTrack3D {
         this.aggroBatch?.begin();
         this.glowBatch?.begin();
         this.sparkBatch?.begin();
+        this.particleBatch?.begin();
+        this.cubeBatch?.begin();
     }
 
     private endBatches() {
@@ -449,6 +622,8 @@ export class CombatTrack3D {
         this.aggroBatch?.flush();
         this.glowBatch?.flush();
         this.sparkBatch?.flush();
+        this.particleBatch?.flush();
+        this.cubeBatch?.flush();
 
         for (let i = 0; i < this.prevLiveIds.length; i++) {
             const id = this.prevLiveIds[i];
@@ -485,9 +660,17 @@ export class CombatTrack3D {
         const px = laneX(model.displayCol);
         const camX = px * 0.64;
         const speedBoost = Math.max(0, model.speedMultiplier - 1);
-        const targetFov = 46 + Math.min(7, speedBoost * 6.5) + (model.shieldTimer > 0 ? 4 : 0);
+        const popFov = model.squadPopTimer > 0 ? 1.4 * (model.squadPopTimer / 0.36) : 0;
+        const targetFov = 46 + Math.min(7, speedBoost * 6.5)
+            + (model.shieldTimer > 0 ? 4 : 0)
+            + (model.feverActive ? 2.4 : 0)
+            + popFov;
         if (Math.abs(this.camera.fov - targetFov) > 0.02) this.camera.fov = targetFov;
-        const shakeAmp = Math.max(model.impact * 0.14, model.waveFxTimer > 0.35 ? 0.10 : 0);
+        const shakeAmp = Math.max(
+            model.impact * 0.16,
+            model.cameraShake * 0.20,
+            model.waveFxTimer > 0.35 ? 0.12 : 0,
+        );
         const shakeX = shakeAmp > 0 ? Math.sin(model.clock * 46) * shakeAmp : 0;
         const shakeY = shakeAmp > 0 ? Math.cos(model.clock * 54) * shakeAmp * 0.7 : 0;
         const camBob = playing ? Math.sin(model.clock * (10 + speedBoost * 4)) * 0.025 : 0;
@@ -505,9 +688,12 @@ export class CombatTrack3D {
         this.syncGates(model);
         this.syncCrates(model);
         this.syncEnemies(model);
+        this.syncDeadEnemies(model);
         this.syncEnemyProjectiles(model);
         this.syncSkillFx(model, px);
         this.syncCombatFx(model);
+        this.syncParticles(model);
+        this.syncVoxelDebris(model);
         this.syncAmbientMotesAt(model.clock);
         this.syncFeedback(model);
         this.endBatches();
@@ -689,8 +875,8 @@ export class CombatTrack3D {
         fog.enabled = true;
         fog.type = FogInfo.FogType.LINEAR;
         fog.fogColor = TUNNEL_CLEAR_COLOR.clone();
-        fog.fogStart = 18;
-        fog.fogEnd = 42;
+        fog.fogStart = 24;
+        fog.fogEnd = 50;
     }
 
     private initPixelTextures() {
@@ -705,19 +891,19 @@ export class CombatTrack3D {
             this.root,
             'BatchShadows',
             this.batchedSpriteMat('batch-shadow', this.pixelTexs.shadow!, false),
-            128,
+            256,
         );
         this.hpBarBatch = new QuadBatch3D(
             this.root,
             'BatchHpBars',
             this.batchedFlatColorMat(),
-            128,
+            256,
         );
         this.aggroBatch = new QuadBatch3D(
             this.root,
             'BatchAggro',
             this.batchedSpriteMat('batch-aggro', this.pixelTexs.aggro!, false),
-            64,
+            160,
         );
         this.glowBatch = new QuadBatch3D(
             this.root,
@@ -729,7 +915,19 @@ export class CombatTrack3D {
             this.root,
             'BatchSparks',
             this.batchedSpriteMat('batch-spark', this.pixelTexs.spark!, false),
-            48,
+            96,
+        );
+        this.particleBatch = new QuadBatch3D(
+            this.root,
+            'BatchParticles',
+            this.batchedFlatColorMat(),
+            160,
+        );
+        this.cubeBatch = new CubeBatch3D(
+            this.root,
+            'BatchVoxelDebris',
+            this.batchedFlatColorMat(),
+            220,
         );
     }
 
@@ -784,23 +982,17 @@ export class CombatTrack3D {
         this.voxelMeshes.gateGlowSub = this.toMesh(buildGateGlowGeometry('sub'));
         this.voxelMeshes.gateGlowMul = this.toMesh(buildGateGlowGeometry('mul'));
         this.voxelMeshes.gateGlowDiv = this.toMesh(buildGateGlowGeometry('div'));
-        this.voxelMeshes.fish = this.toMesh(buildFishGeometry());
-        this.voxelMeshes.dragon = this.toMesh(buildHeroVoxelGeometry('dragon'));
-        this.voxelMeshes.book = this.toMesh(buildHeroVoxelGeometry('book'));
-        this.voxelMeshes.cat = this.toMesh(buildHeroVoxelGeometry('cat'));
-        this.voxelMeshes.axe = this.toMesh(buildHeroVoxelGeometry('axe'));
-        this.voxelMeshes.fishLod = this.toMesh(buildHeroLodGeometry('fish'));
-        this.voxelMeshes.dragonLod = this.toMesh(buildHeroLodGeometry('dragon'));
-        this.voxelMeshes.bookLod = this.toMesh(buildHeroLodGeometry('book'));
-        this.voxelMeshes.catLod = this.toMesh(buildHeroLodGeometry('cat'));
-        this.voxelMeshes.axeLod = this.toMesh(buildHeroLodGeometry('axe'));
-        this.voxelMeshes.weaponBushaoxin = this.toMesh(buildWeaponVoxelGeometry('bushaoxin'));
-        this.voxelMeshes.weaponShaoxin = this.toMesh(buildWeaponVoxelGeometry('shaoxin'));
-        this.voxelMeshes.weaponHangbao = this.toMesh(buildWeaponVoxelGeometry('hangbao'));
-        this.voxelMeshes.weaponHongwen = this.toMesh(buildWeaponVoxelGeometry('hongwen'));
-        this.voxelMeshes.weaponDajieguo = this.toMesh(buildWeaponVoxelGeometry('dajieguo'));
-        this.voxelMeshes.squirrel = this.toMesh(buildSquirrelGeometry());
-        this.voxelMeshes.squirrelLod = this.toMesh(buildSquirrelLodGeometry());
+        this.heroVoxelMesh('fish');
+        this.weaponVoxelMesh('bushaoxin');
+        this.squirrelVoxelMesh();
+    }
+
+    setPixelQuality(quality: PixelQuality) {
+        this.pixelQuality = quality;
+    }
+
+    getPixelQuality(): PixelQuality {
+        return this.pixelQuality;
     }
 
     private toMesh(geo: VoxelGeometryData): Mesh {
@@ -901,7 +1093,7 @@ export class CombatTrack3D {
             const row = origin + i * ARCH_EVERY;
             const z = (row - playerY) * ROW_Z;
             const bay = this.bays[i];
-            const active = z > -8 && z < 44;
+            const active = z > -8 && z < 48;
             bay.node.active = active;
             if (!active) continue;
             bay.node.setPosition(0, 0, z);
@@ -918,12 +1110,12 @@ export class CombatTrack3D {
             if (!bay.node.active) continue;
             const row = origin + i * ARCH_EVERY;
             const z = bay.node.position.z;
-            if (z < -1.5 || z > 36) continue;
+            if (z < -1.5 || z > 40) continue;
 
             const pulse = 0.92 + Math.sin(clock * 2.8 + row * 0.7) * 0.08;
             const glowSize = 1.3 * pulse;
             const coralZ = z + BAY_LEN * 0.48;
-            const showCoralSh = coralZ > -1.2 && coralZ < 35;
+            const showCoralSh = coralZ > -1.2 && coralZ < 40;
 
             this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.16, glowSize, glowSize, '#ffffff');
             this.glowBatch?.pushUpright(4.20, 2.24, z - 0.16, glowSize, glowSize, '#ffffff');
@@ -959,60 +1151,74 @@ export class CombatTrack3D {
         }
     }
 
-    private heroVoxelMesh(heroKey: string, lod = false): Mesh {
-        if (lod) {
-            switch (heroKey) {
-                case 'dragon':
-                case 'chatgpt-dragon':
-                    return this.voxelMeshes.dragonLod ?? this.voxelMeshes.fishLod!;
-                case 'book':
-                case 'claude-book':
-                    return this.voxelMeshes.bookLod ?? this.voxelMeshes.fishLod!;
-                case 'cat':
-                case 'gemini-cat':
-                    return this.voxelMeshes.catLod ?? this.voxelMeshes.fishLod!;
-                case 'axe':
-                case 'grok-axe':
-                    return this.voxelMeshes.axeLod ?? this.voxelMeshes.fishLod!;
-                default:
-                    return this.voxelMeshes.fishLod!;
-            }
-        }
+    private canonicalHeroId(heroKey: string): string {
         switch (heroKey) {
             case 'dragon':
             case 'chatgpt-dragon':
-                return this.voxelMeshes.dragon ?? this.voxelMeshes.fish!;
+                return 'dragon';
             case 'book':
             case 'claude-book':
-                return this.voxelMeshes.book ?? this.voxelMeshes.fish!;
+                return 'book';
             case 'cat':
             case 'gemini-cat':
-                return this.voxelMeshes.cat ?? this.voxelMeshes.fish!;
+                return 'cat';
             case 'axe':
             case 'grok-axe':
-                return this.voxelMeshes.axe ?? this.voxelMeshes.fish!;
+                return 'axe';
             default:
-                return this.voxelMeshes.fish!;
+                return 'fish';
         }
     }
 
-    private weaponVoxelMesh(weaponKey: string): Mesh {
+    private canonicalWeaponId(weaponKey: string): string {
         switch (weaponKey) {
             case 'shaoxin':
             case 'weapon-shaoxin':
-                return this.voxelMeshes.weaponShaoxin ?? this.voxelMeshes.weaponBushaoxin!;
+                return 'shaoxin';
             case 'hangbao':
             case 'weapon-hangbao':
-                return this.voxelMeshes.weaponHangbao ?? this.voxelMeshes.weaponBushaoxin!;
+                return 'hangbao';
             case 'hongwen':
             case 'weapon-hongwen':
-                return this.voxelMeshes.weaponHongwen ?? this.voxelMeshes.weaponBushaoxin!;
+                return 'hongwen';
             case 'dajieguo':
             case 'weapon-dajieguo':
-                return this.voxelMeshes.weaponDajieguo ?? this.voxelMeshes.weaponBushaoxin!;
+                return 'dajieguo';
             default:
-                return this.voxelMeshes.weaponBushaoxin!;
+                return 'bushaoxin';
         }
+    }
+
+    private heroVoxelMesh(heroKey: string, lod = false): Mesh {
+        void lod;
+        const id = this.canonicalHeroId(heroKey);
+        const cacheKey = `${id}@${this.pixelQuality}`;
+        let mesh = this.heroMeshCache.get(cacheKey);
+        if (!mesh) {
+            mesh = this.toMesh(buildHeroVoxelGeometry(id, pixelQualityScale(this.pixelQuality)));
+            this.heroMeshCache.set(cacheKey, mesh);
+        }
+        return mesh;
+    }
+
+    private weaponVoxelMesh(weaponKey: string): Mesh {
+        const id = this.canonicalWeaponId(weaponKey);
+        const cacheKey = `${id}@${this.pixelQuality}`;
+        let mesh = this.weaponMeshCache.get(cacheKey);
+        if (!mesh) {
+            mesh = this.toMesh(buildWeaponVoxelGeometry(id, pixelQualityScale(this.pixelQuality)));
+            this.weaponMeshCache.set(cacheKey, mesh);
+        }
+        return mesh;
+    }
+
+    private squirrelVoxelMesh(): Mesh {
+        let mesh = this.squirrelMeshCache.get(this.pixelQuality);
+        if (!mesh) {
+            mesh = this.toMesh(buildSquirrelGeometry(pixelQualityScale(this.pixelQuality)));
+            this.squirrelMeshCache.set(this.pixelQuality, mesh);
+        }
+        return mesh;
     }
 
     private placeHeroActor(
@@ -1067,16 +1273,24 @@ export class CombatTrack3D {
             pitch = -8;
         }
 
+        const popScale = model.squadPopTimer > 0
+            ? 1 + Math.sin((model.squadPopTimer / 0.36) * Math.PI) * 0.24
+            : 1;
+        if (model.squadPopTimer > 0) {
+            const ringScale = 2.6 + (1 - model.squadPopTimer / 0.36) * 1.4;
+            this.glowBatch?.pushGround(px, ROAD_TOP_Y + 0.018, 0.15, ringScale, ringScale * 0.65, '#9dffb0', 0.85);
+        }
+
         this.pushShadow(px, ROAD_TOP_Y + 0.006, 0.15, 1.15 - leaderBob * 1.2, 0.54);
         this.placeHeroActor(
             'player', heroKey, frames,
             px, ROAD_TOP_Y + 0.01 + leaderBob, 0.15,
-            1, pitch, yaw, roll, false,
+            popScale, pitch, yaw, roll, false,
         );
         const weaponKey = model.weaponId || model.weaponAsset || 'bushaoxin';
         const firing = playing && model.muzzles.length > 0;
         const recoilZ = firing ? 0.09 : 0;
-        const wpScale = 0.56 + model.weaponTier * 0.05;
+        const wpScale = (0.56 + model.weaponTier * 0.05) * popScale;
         const wpOffsetX = playing || model.phase === 'lost' ? -0.48 : -0.52;
         const wpOffsetZ = playing ? 0.34 - recoilZ : 0.04;
         const wpYaw = playing || model.phase === 'lost' ? yaw - 90 : yaw - 32;
@@ -1093,7 +1307,7 @@ export class CombatTrack3D {
         const followers = playing || model.phase === 'intro'
             ? Math.min(SQUAD_OFFSETS.length, Math.max(0, model.unitCount - 1))
             : 0;
-        const fScale = 0.48;
+        const fScale = 0.48 * popScale;
         for (let i = 0; i < followers; i++) {
             const spot = SQUAD_OFFSETS[i];
             const fx = px + spot[0];
@@ -1235,7 +1449,7 @@ export class CombatTrack3D {
         for (let i = 0; i < model.gates.length; i++) {
             const gate = model.gates[i];
             const z = (gate.row - model.playerY) * ROW_Z;
-            if (z < -1.2 || z > 35) continue;
+            if (z < -1.2 || z > 42) continue;
             const slotId = `gate-slot-${gateSlot++}`;
             const flash = gate.resolveFlash > 0 || (gate.hitFlash ?? 0) > 0;
             const dim = gate.resolved && !flash;
@@ -1256,7 +1470,7 @@ export class CombatTrack3D {
         for (let i = 0; i < model.weaponCrates.length; i++) {
             const crate = model.weaponCrates[i];
             const z = (crate.y - model.playerY) * ROW_Z;
-            if (z < -1.2 || z > 35) continue;
+            if (z < -1.2 || z > 42) continue;
             const slotId = `crate-slot-${crateSlot++}`;
             const tier = Math.max(0, Math.min(2, crate.tier)) as 0 | 1 | 2;
             const weapon = WEAPONS[crate.tier] ?? WEAPONS[1];
@@ -1278,8 +1492,7 @@ export class CombatTrack3D {
     }
 
     private syncEnemies(model: ZombieGateModel) {
-        const squirrelMesh = this.voxelMeshes.squirrel!;
-        const squirrelLodMesh = this.voxelMeshes.squirrelLod ?? squirrelMesh;
+        const squirrelMesh = this.squirrelVoxelMesh();
         const glowTex = this.pixelTexs.lampGlow!;
         let enemySlot = 0;
         let auraSlot = 0;
@@ -1289,16 +1502,20 @@ export class CombatTrack3D {
             const enemy = model.enemies[i];
             if (enemy.state === 'dead') continue;
             const z = (enemy.y + (enemy.bobY ?? 0) - model.playerY) * ROW_Z;
-            if (z < -1.5 || z > 36) continue;
+            if (z < -1.5 || z > 43) continue;
             const def = resolveEnemyDef(enemy.kind);
             const baseScale = def.scale ?? 1.0;
             const baseSize = 1.22 * baseScale;
             const windupFlash = enemy.dashState === 'windup' && Math.sin(model.clock * 28) > 0;
             const flash = enemy.hitFlash > 0 || windupFlash;
-            const scale = flash ? baseScale * 1.07 : baseScale;
+            const hitT = enemy.hitFlash > 0 ? Math.min(1, enemy.hitFlash / 0.12) : 0;
+            const sx = baseScale * (1 + hitT * 0.16);
+            const sy = baseScale * (1 - hitT * 0.12);
+            const sz = baseScale * (1 + hitT * 0.08);
             const x = laneX(enemy.displayLane) + (enemy.ox + (enemy.bobX ?? 0)) * 0.55;
             const hopLift = Math.max(0, enemy.bobY ?? 0) * 0.9;
             const y = ROAD_TOP_Y + 0.01 + hopLift;
+            const hitZ = z + hitT * 0.18;
             const shScale = Math.max(0.65, 1 - hopLift * 1.4);
             const yaw = Math.sin(model.clock * 3.2 + enemy.id) * 6;
             const pitch = enemy.dashState === 'dashing'
@@ -1306,11 +1523,12 @@ export class CombatTrack3D {
                 : enemy.state === 'chase' ? 6 + Math.sin(model.clock * 14 + enemy.id) * 4 : 0;
             const roll = (enemy.bobX ?? 0) * 40;
 
-            if (enemy.kind === 'elite') {
+            if (enemy.kind === 'elite' || enemy.kind === 'guardian') {
                 const pulse = 1 + Math.sin(model.clock * 6) * 0.1;
+                const auraColor = enemy.kind === 'guardian' ? '#ff4d6d' : '#ffd65a';
                 this.placeStaticAddQuad(
                     `elite-aura-slot-${auraSlot++}`, x, ROAD_TOP_Y + 0.016, z,
-                    2.6 * pulse, 1.5 * pulse, glowTex, '#ffd65a', 1.2, -90, 180, 0,
+                    2.6 * pulse, 1.5 * pulse, glowTex, auraColor, enemy.kind === 'guardian' ? 1.45 : 1.2, -90, 180, 0,
                 );
             }
             if (enemy.dashState === 'windup' || enemy.dashState === 'dashing') {
@@ -1323,24 +1541,97 @@ export class CombatTrack3D {
                 );
             }
 
-            this.pushShadow(x, ROAD_TOP_Y + 0.006, z, baseSize * 0.78 * shScale, baseSize * 0.38 * shScale);
-            const useLod = z > ENEMY_LOD_Z && enemy.kind !== 'elite';
+            this.pushShadow(x, ROAD_TOP_Y + 0.006, hitZ, baseSize * 0.78 * shScale, baseSize * 0.38 * shScale);
             this.placeVoxelMesh(
-                `enemy-slot-${enemySlot++}`, useLod ? squirrelLodMesh : squirrelMesh,
-                x, y, z,
-                scale, scale, scale, pitch, yaw, roll,
+                `enemy-slot-${enemySlot++}`, squirrelMesh,
+                x, y, hitZ,
+                sx, sy, sz, pitch, yaw, roll,
                 def.tint, flash,
             );
 
             if (enemy.state === 'chase') {
                 this.aggroBatch?.pushUpright(x, y + baseSize * 1.14, z, 0.34, 0.44, def.tint);
             }
-            if (enemy.kind === 'tank' || enemy.kind === 'elite' || enemy.hp < enemy.maxHp) {
+            if (enemy.kind === 'tank' || enemy.kind === 'elite' || enemy.kind === 'guardian' || enemy.hp < enemy.maxHp) {
                 const ratio = Math.max(0, enemy.hp / enemy.maxHp);
                 const barY = y + baseSize * 1.04 + (enemy.state === 'chase' ? 0.34 : 0.06);
-                const barFill = enemy.kind === 'elite' ? '#ffd65a' : ratio < 0.35 ? '#ff5050' : '#ff9a4d';
+                const barFill = enemy.kind === 'guardian'
+                    ? '#ff4d6d'
+                    : enemy.kind === 'elite' ? '#ffd65a' : ratio < 0.35 ? '#ff5050' : '#ff9a4d';
                 this.pushHpBar(x, barY, z, baseSize * 0.85, ratio, barFill);
             }
+        }
+    }
+
+    private syncDeadEnemies(model: ZombieGateModel) {
+        if (model.deadEnemies.length === 0) return;
+        const squirrelMesh = this.squirrelVoxelMesh();
+        let deadSlot = 0;
+
+        for (let i = 0; i < model.deadEnemies.length; i++) {
+            const d = model.deadEnemies[i];
+            const z = (d.y - model.playerY) * ROW_Z;
+            if (z < -1.5 || z > 36) continue;
+            const def = resolveEnemyDef(d.kind);
+            const baseScale = def.scale ?? 1.0;
+            const p = Math.max(0, Math.min(1, 1 - d.life / Math.max(1e-4, d.maxLife)));
+
+            // Stage 1 (0..0.48): tip backward (+Z) with acceleration & slight bounce on ground slam
+            let pitchDeg: number;
+            if (p < 0.48) {
+                const u = p / 0.48;
+                pitchDeg = u * u * 90;
+            } else if (p < 0.68) {
+                const b = (p - 0.48) / 0.20;
+                pitchDeg = 90 - Math.sin(b * Math.PI) * 9;
+            } else {
+                pitchDeg = 89;
+            }
+            const dirT = Math.min(1, p / 0.46);
+            const yawDeg = d.fallAngleDeg * dirT;
+            const rollDeg = d.fallRollDeg * dirT;
+
+            // Slight upward tip-off hop during fall, then sink/flatten as voxel debris collapses out
+            const lift = p < 0.48 ? Math.sin((p / 0.48) * Math.PI) * 0.14 : 0;
+            const collapseT = p > 0.48 ? Math.min(1, (p - 0.48) / 0.42) : 0;
+            const x = laneX(d.lane) + d.ox * 0.55;
+            const y = ROAD_TOP_Y + 0.01 + lift + (p >= 0.48 ? 0.08 * (1 - collapseT) : 0);
+
+            // Ground shadow shifts backward along the random fall direction and shrinks as corpse collapses
+            const fallRad = yawDeg * DEG2RAD;
+            const backShift = Math.sin(pitchDeg * DEG2RAD) * 0.52 * baseScale;
+            const shFade = 1 - collapseT * 0.85;
+            if (shFade > 0.08) {
+                this.pushShadow(
+                    x + Math.sin(fallRad) * backShift,
+                    ROAD_TOP_Y + 0.006,
+                    z + Math.cos(fallRad) * backShift,
+                    1.05 * baseScale * shFade,
+                    (0.45 + Math.sin(pitchDeg * DEG2RAD) * 0.48) * baseScale * shFade,
+                );
+            }
+
+            if (collapseT >= 0.92) continue;
+
+            // Compose exact world-space backward fall: qYaw * qPitch(+X => backward +Z) * qRoll
+            Quat.fromAxisAngle(this.tmpQuatPitch, Vec3.UNIT_X, pitchDeg * DEG2RAD);
+            Quat.fromAxisAngle(this.tmpQuatRoll, Vec3.UNIT_Z, rollDeg * DEG2RAD);
+            Quat.fromAxisAngle(this.tmpQuatYaw, Vec3.UNIT_Y, yawDeg * DEG2RAD);
+            Quat.multiply(this.tmpQuatOut, this.tmpQuatPitch, this.tmpQuatRoll);
+            Quat.multiply(this.tmpQuatOut, this.tmpQuatYaw, this.tmpQuatOut);
+
+            const bodyScale = baseScale * (1 - collapseT * 0.72);
+            const thicknessScale = bodyScale * (1 - collapseT * 0.55);
+            const flash = p < 0.14;
+            this.placeVoxelMeshQuat(
+                `dead-enemy-slot-${deadSlot++}`,
+                squirrelMesh,
+                x, y, z,
+                bodyScale, bodyScale, thicknessScale,
+                this.tmpQuatOut,
+                def.tint,
+                flash,
+            );
         }
     }
 
@@ -1411,51 +1702,97 @@ export class CombatTrack3D {
         for (let i = 0; i < model.muzzles.length; i++) {
             const m = model.muzzles[i];
             const weapon = WEAPONS[m.tier] ?? WEAPONS[0];
-            const shotColor = customColor || weapon.color;
+            const shotColor = model.feverActive ? '#ffe566' : (customColor || weapon.color);
             const t = m.life / m.maxLife;
             const z = (m.y - model.playerY) * ROW_Z;
-            const w = (0.72 + m.tier * 0.22) * (0.7 + t * 0.5);
+            const w = (0.78 + m.tier * 0.28) * (0.75 + t * 0.55) * (model.feverActive ? 1.25 : 1);
             this.placeQuad(`muzzle-slot-${i}`, laneX(m.col), 0.78, z, w, w * 0.68, muzzleTex, shotColor, false);
         }
 
-        // Coalesce multi-pellet shots sharing identical trajectories in the same volley to prevent Z-fighting & draw-call bursts
+        // Preserve multi-origin & fanned barrage while skipping exact overlapping duplicates.
         this.seenShotKeys.clear();
         let shotSlot = 0;
         for (let i = model.shots.length - 1; i >= 0; i--) {
             const shot = model.shots[i];
-            const key = (Math.round(shot.fromCol * 4) + 16) * 262144
-                + (Math.round(shot.toCol * 4) + 16) * 4096
-                + (Math.round((shot.toY - model.playerY) * 4) + 32) * 32
-                + Math.round((shot.life / shot.maxLife) * 16);
+            const shotPhase = evalShotPhase(shot);
+            const fOff = Math.round((shot.fromOffsetX ?? 0) * 6) + 8;
+            const tOff = Math.round((shot.toOffsetX ?? 0) * 6) + 8;
+            const phaseBit = shotPhase.phase === 'impact' ? 1 : 0;
+            const phaseStep = Math.round(
+                (shotPhase.phase === 'travel' ? shotPhase.travelProgress : shotPhase.sparkProgress) * 10,
+            );
+            const key = (Math.round(shot.fromCol * 4) + 16) * 8388608
+                + (Math.round(shot.toCol * 4) + 16) * 262144
+                + (Math.round((shot.toY - model.playerY) * 4) + 32) * 4096
+                + fOff * 256
+                + tOff * 16
+                + phaseBit * 12
+                + phaseStep;
             if (this.seenShotKeys.has(key)) continue;
             this.seenShotKeys.add(key);
 
-            const ratio = shot.life / shot.maxLife;
-            const progress = 1 - ratio;
-            const fromX = laneX(shot.fromCol);
-            const toX = laneX(shot.toCol);
+            const fromX = laneX(shot.fromCol) + (shot.fromOffsetX ?? 0) * LANE_SPAN * 0.52;
+            const toX = laneX(shot.toCol) + (shot.toOffsetX ?? 0) * LANE_SPAN * 0.42;
             const fromZ = (shot.fromY - model.playerY) * ROW_Z;
             const toZ = (shot.toY - model.playerY) * ROW_Z;
             const weapon = WEAPONS[shot.tier] ?? WEAPONS[0];
-            const shotColor = customColor || weapon.color;
+            const shotColor = shot.fever ? '#ffe566' : (customColor || weapon.color);
 
-            if (shotSlot < MAX_VISIBLE_SHOT_MESHES) {
-                const x = fromX + (toX - fromX) * progress;
-                const z = fromZ + (toZ - fromZ) * progress;
-                const yaw = Math.atan2(toX - fromX, toZ - fromZ) * 180 / Math.PI;
-                const scale = 0.88 + shot.tier * 0.26;
-                this.placeVoxelMesh(
-                    `shot-slot-${shotSlot++}`, shotMesh,
-                    x, 0.82, z,
-                    scale, scale, scale * 1.2, 0, yaw, 0,
-                    shotColor, true,
-                );
+            if (shotPhase.phase === 'travel') {
+                if (shotSlot < MAX_VISIBLE_SHOT_MESHES) {
+                    const progress = shotPhase.travelProgress;
+                    const x = fromX + (toX - fromX) * progress;
+                    const z = fromZ + (toZ - fromZ) * progress;
+                    const yaw = Math.atan2(toX - fromX, toZ - fromZ) * 180 / Math.PI;
+                    const scale = (0.92 + shot.tier * 0.28) * (shot.fever ? 1.22 : 1);
+                    this.placeVoxelMesh(
+                        `shot-slot-${shotSlot++}`, shotMesh,
+                        x, 0.82, z,
+                        scale, scale, scale * 1.25, 0, yaw, 0,
+                        shotColor, true,
+                    );
+                }
+            } else {
+                // Burst impact spark only AFTER the 3D bolt has arrived at target.
+                const spT = shotPhase.sparkProgress;
+                const popCurve = spT < 0.28
+                    ? 0.55 + (spT / 0.28) * 0.65
+                    : 1.20 * (1 - ((spT - 0.28) / 0.72) * 0.78);
+                const spSize = (0.62 + shot.tier * 0.18 + (shot.fever ? 0.18 : 0)) * popCurve;
+                const spAlpha = Math.max(0, Math.min(1, 1.1 - spT * 0.95));
+                this.sparkBatch?.pushUpright(toX, 0.84, toZ - 0.12, spSize, spSize, shotColor, spAlpha);
+                if (spT < 0.42) {
+                    const coreSize = spSize * 0.58;
+                    this.sparkBatch?.pushUpright(toX, 0.84, toZ - 0.15, coreSize, coreSize, '#ffffff', (1 - spT / 0.42) * 0.95);
+                }
             }
+        }
+    }
 
-            if (ratio > 0.35) {
-                const sp = (0.55 + shot.tier * 0.16) * ratio;
-                this.sparkBatch?.pushUpright(toX, 0.84, toZ - 0.12, sp, sp, shotColor);
-            }
+    private syncParticles(model: ZombieGateModel) {
+        if (!this.particleBatch || model.particles.length === 0) return;
+        for (let i = 0; i < model.particles.length; i++) {
+            const p = model.particles[i];
+            const z = (p.y - model.playerY) * ROW_Z;
+            if (z < -1 || z > 35) continue;
+            const t = Math.max(0, Math.min(1, p.life / p.maxLife));
+            const s = (0.14 + 0.08 * p.size) * (0.45 + t * 0.65);
+            const x = laneX(p.col) + p.ox * LANE_SPAN;
+            this.particleBatch.pushUpright(x, ROAD_TOP_Y + p.h, z, s, s, p.color, Math.min(1, t * 1.6));
+        }
+    }
+
+    private syncVoxelDebris(model: ZombieGateModel) {
+        if (!this.cubeBatch || model.voxelDebris.length === 0) return;
+        for (let i = 0; i < model.voxelDebris.length; i++) {
+            const v = model.voxelDebris[i];
+            const z = (v.y - model.playerY) * ROW_Z;
+            if (z < -1.5 || z > 36) continue;
+            const t = Math.max(0, Math.min(1, v.life / Math.max(1e-4, v.maxLife)));
+            const shrink = t < 0.35 ? t / 0.35 : 1;
+            const drawSize = v.size * shrink;
+            const x = laneX(v.col) + v.ox * LANE_SPAN;
+            this.cubeBatch.pushCube(x, ROAD_TOP_Y + v.h, z, drawSize, v.rx, v.ry, v.rz, v.color);
         }
     }
 
@@ -1534,7 +1871,12 @@ export class CombatTrack3D {
             this.camera.convertToUINode(this.tmpWorld, this.uiRoot, this.tmpUi);
             label.node.setPosition(this.tmpUi);
 
-            const fontSize = f.kind === 'damage' ? 24 : f.kind === 'gate' ? 30 : 26;
+            const age = f.maxLife - f.life;
+            const popBoost = age < 0.12 ? 1 + (1 - age / 0.12) * 0.35 : 1;
+            const baseFontSize = f.kind === 'damage'
+                ? (model.feverActive ? 27 : 24)
+                : f.kind === 'gate' ? 31 : 26;
+            const fontSize = Math.round(baseFontSize * (f.kind === 'gate' ? popBoost : 1));
             if (slot.lastFontSize !== fontSize) {
                 slot.lastFontSize = fontSize;
                 label.fontSize = fontSize;
@@ -1631,6 +1973,30 @@ export class CombatTrack3D {
         actor.node.setPosition(x, y, z);
         actor.node.setScale(sx, sy, sz);
         actor.node.setRotationFromEuler(rx, ry, rz);
+        if (actor.renderer.mesh !== mesh) actor.renderer.mesh = mesh;
+        const mat = this.vertexMat(tint, bright);
+        if (actor.renderer.sharedMaterial !== mat) actor.renderer.material = mat;
+    }
+
+    private placeVoxelMeshQuat(
+        id: string,
+        mesh: Mesh,
+        x: number,
+        y: number,
+        z: number,
+        sx: number,
+        sy: number,
+        sz: number,
+        rot: Quat,
+        tint: string,
+        bright: boolean,
+    ) {
+        this.markLive(id);
+        const actor = this.ensureActor(id, mesh);
+        if (!actor.node.active) actor.node.active = true;
+        actor.node.setPosition(x, y, z);
+        actor.node.setScale(sx, sy, sz);
+        actor.node.setRotation(rot);
         if (actor.renderer.mesh !== mesh) actor.renderer.mesh = mesh;
         const mat = this.vertexMat(tint, bright);
         if (actor.renderer.sharedMaterial !== mat) actor.renderer.material = mat;

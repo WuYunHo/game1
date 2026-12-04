@@ -9,6 +9,7 @@ import {
     type MetaSave,
 } from '../../../meta/index';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
@@ -22,6 +23,7 @@ export function lobbyPage(
     meta: MetaSave,
     infoOpen: boolean,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const stage = getStageDef(meta.selectedStage);
     const hero = getHeroDef(meta.selectedHero);
@@ -29,17 +31,20 @@ export function lobbyPage(
     const overview = computeMetaOverview(meta);
     const goal = computeNextGoalHint(meta);
     const canUpgrade = hasAffordableGoal(meta);
-    const m = lobbyDeckMetrics(h, infoOpen);
+    const m = lobbyDeckMetrics(h, infoOpen, safe);
     const t = m.t;
 
     stationHeader(
         cmds,
         stage.fullTitle,
         `${hero.name} · 已通关 ${meta.highestClearedStage} 关 · 时长 ${stage.duration}s · 难度 ×${overview.difficulty.toFixed(2)}`,
+        144,
+        68,
+        safe,
     );
 
     // Floating corner status readouts (recessed, non-clickable, crisp typography)
-    const badgeY = Math.round(lerp(220, 226, t));
+    const badgeY = safe.top + Math.round(lerp(220, 226, t));
     framePlaque(cmds, 'lobby-squad-badge', 124, badgeY, 208, 62, COLORS.readoutFill, hero.accent, COLORS.readoutHi, { alpha: 0.90, raised: false });
     cmds.push({ id: 'lobby-squad-well', kind: 'rect', x: 48, y: badgeY, w: 42, h: 42, fill: COLORS.well, radius: 0 });
     cmds.push({ id: 'lobby-squad-ico', kind: 'image', x: 48, y: badgeY, w: 38, h: 38, asset: hero.asset });

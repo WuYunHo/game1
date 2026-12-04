@@ -189,6 +189,7 @@ export type StageDef = {
     fullTitle: string;
     duration: number;
     baseDifficulty: number;
+    stageHpMul: number;
     unlockVisa: number;
     requiresStage?: number;
     riceMul: number;

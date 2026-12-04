@@ -160,6 +160,92 @@ export class VoxelGrid {
         }
     }
 
+    setRaw(x: number, y: number, z: number, cell: VoxelCell) {
+        const ix = Math.round(x);
+        const iy = Math.round(y);
+        const iz = Math.round(z);
+        const key = packCoord(ix, iy, iz);
+        this.cells.set(key, cell);
+        this.coords.set(key, [ix, iy, iz]);
+    }
+
+    /**
+     * Downsample this voxel grid by an integer block factor (2 = 1/2 resolution, 4 = 1/4 resolution).
+     * Picks the dominant crisp palette color in each factor³ block (preserving emissive highlights).
+     */
+    downsample(factor: 1 | 2 | 4): VoxelGrid {
+        if (factor <= 1) return this;
+        type Bucket = {
+            cx: number;
+            cy: number;
+            cz: number;
+            counts: Map<number, { count: number; cell: VoxelCell }>;
+            bestEmissive: VoxelCell | null;
+        };
+        const buckets = new Map<number, Bucket>();
+        for (const [key, cell] of this.cells) {
+            const coord = this.coords.get(key)!;
+            const cx = Math.floor(coord[0] / factor);
+            const cy = Math.floor(coord[1] / factor);
+            const cz = Math.floor(coord[2] / factor);
+            const cKey = packCoord(cx, cy, cz);
+            let b = buckets.get(cKey);
+            if (!b) {
+                b = { cx, cy, cz, counts: new Map(), bestEmissive: null };
+                buckets.set(cKey, b);
+            }
+            if (cell.emissive && !b.bestEmissive) b.bestEmissive = cell;
+            const colKey = (Math.round(cell.r * 255) << 16)
+                | (Math.round(cell.g * 255) << 8)
+                | Math.round(cell.b * 255);
+            const entry = b.counts.get(colKey);
+            if (entry) entry.count++;
+            else b.counts.set(colKey, { count: 1, cell });
+        }
+        const out = new VoxelGrid();
+        for (const b of buckets.values()) {
+            let chosen = b.bestEmissive;
+            if (!chosen) {
+                let maxCount = -1;
+                for (const entry of b.counts.values()) {
+                    if (entry.count > maxCount) {
+                        maxCount = entry.count;
+                        chosen = entry.cell;
+                    }
+                }
+            }
+            if (chosen) out.setRaw(b.cx, b.cy, b.cz, chosen);
+        }
+        return out;
+    }
+
+    /** Build voxel mesh at 1 / 1/2 / 1/4 resolution while preserving world footprint and ground alignment. */
+    buildAtResolution(
+        factor: 1 | 2 | 4,
+        vx: number,
+        vy = vx,
+        vz = vx,
+        originX = 0,
+        originY = 0,
+        originZ = 0,
+        symmetricZShade = false,
+    ): VoxelGeometryData {
+        if (factor <= 1) {
+            return this.build(vx, vy, vz, originX, originY, originZ, symmetricZShade);
+        }
+        const coarse = this.downsample(factor);
+        const shift = (factor - 1) * 0.5;
+        return coarse.build(
+            vx * factor,
+            vy * factor,
+            vz * factor,
+            (originX - shift) / factor,
+            (originY - shift) / factor,
+            (originZ - shift) / factor,
+            symmetricZShade,
+        );
+    }
+
     build(
         vx: number,
         vy = vx,

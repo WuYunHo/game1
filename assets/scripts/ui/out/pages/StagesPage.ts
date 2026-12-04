@@ -9,11 +9,12 @@ import {
     type MetaSave,
 } from '../../../meta/index';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
     lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, weaponShowcaseViewport,
+    text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function stagesPage(
     cmds: DrawCommand[],
@@ -22,6 +23,7 @@ export function stagesPage(
     meta: MetaSave,
     stagePage: number | undefined,
     h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const overview = computeMetaOverview(meta);
     const maxUnlocked = getMaxUnlockedStage(meta);
@@ -33,16 +35,19 @@ export function stagesPage(
     const lastId = chapterStages[chapterStages.length - 1].id;
     const chapterTheme = getStageTheme(firstId);
     const selectedDef = getStageDef(meta.selectedStage);
-    const t = layoutT(h);
+    const t = layoutT(usableHeight(h, safe));
 
     stationHeader(
         cmds,
         `深海推图 · 第 ${pageIdx + 1} 区`,
         '通关当前关自动解锁下一关 · 每关全服固定同图',
+        144,
+        68,
+        safe,
     );
 
     // Chapter pager bar
-    const chapY = 200;
+    const chapY = 200 + safe.top;
     const chapH = 44;
     const canPrev = pageIdx > 0;
     const canNext = pageIdx < maxPage;
@@ -100,7 +105,7 @@ export function stagesPage(
 
     // 5-stage horizontal selector row for current chapter
     const nodeH = Math.round(lerp(82, 108, t));
-    const nodeY = Math.round(lerp(274, 294, t));
+    const nodeY = safe.top + Math.round(lerp(274, 294, t));
     const nodeW = 120;
     cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: 360, y: nodeY, w: 540, h: 6, fill: '#1a3044', radius: 0 });
 
@@ -294,7 +299,7 @@ export function stagesPage(
         hits.push({ id: `toggle-affix-${a.id}`, x0: x - 159, x1: x + 159, y0: y - afxH * 0.5 - 3, y1: y + afxH * 0.5 + 3 });
     }
 
-    const footY = Math.min(h - 148, afx0Y + afxStep + Math.round(afxH * 0.5 + lerp(36, 46, t)));
+    const footY = Math.min(h - safe.bottom - 148, afx0Y + afxStep + Math.round(afxH * 0.5 + lerp(36, 46, t)));
     framePlaque(cmds, 'stg-foot', 360, footY, 648, 46, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
     shadowText(
         cmds,
