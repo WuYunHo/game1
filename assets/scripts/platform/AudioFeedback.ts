@@ -105,6 +105,173 @@ export class AudioFeedback {
         this.tone(ctx, 'triangle', 740, 520, t, 0.045, 0.14);
     }
 
+    playUiError() {
+        if (this.muted) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        this.tone(ctx, 'sawtooth', 240, 170, t, 0.075, 0.16);
+        this.tone(ctx, 'sawtooth', 190, 130, t + 0.07, 0.11, 0.18);
+    }
+
+    /** Exaggerated, celebratory hero level-up fanfare with sub punch, rising arpeggio, and star chimes. */
+    playHeroUpgrade(newLevel = 2, isMax = false) {
+        this.vibrate(isMax ? 'heavy' : 'medium');
+        if (this.muted) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const pitchScale = Math.pow(2, Math.max(0, Math.min(5, newLevel - 2)) / 24);
+
+        // 1. Sub-bass power impact + airy upward shimmer whoosh
+        this.tone(ctx, 'sine', 165, 48, t, 0.26, 0.36);
+        this.tone(ctx, 'triangle', 260 * pitchScale, 520 * pitchScale, t, 0.16, 0.22);
+        this.sweepNoise(ctx, t, 0.24, 0.14, 700, 4200);
+
+        // 2. Heroic rapid ascending major-9th arpeggio
+        const arp = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+        for (let i = 0; i < arp.length; i++) {
+            const hz = arp[i] * pitchScale;
+            const at = t + 0.03 + i * 0.052;
+            this.tone(ctx, 'triangle', hz, hz * 1.01, at, 0.18, 0.26);
+            this.tone(ctx, 'sine', hz * 2, hz * 2.02, at + 0.01, 0.14, 0.14);
+        }
+
+        // 3. Radiant sustained climax chord + cascading star bells
+        const chordAt = t + 0.34;
+        const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+        for (let i = 0; i < chord.length; i++) {
+            const hz = chord[i] * pitchScale;
+            this.tone(ctx, i % 2 === 0 ? 'triangle' : 'sine', hz, hz * 1.005, chordAt, isMax ? 0.56 : 0.42, 0.20);
+        }
+        const sparkles = [1567.98, 2093.0, 2637.02, 3135.96];
+        for (let i = 0; i < sparkles.length; i++) {
+            const hz = sparkles[i] * pitchScale;
+            this.tone(ctx, 'sine', hz, hz * 1.015, chordAt + 0.04 + i * 0.055, 0.22, 0.15);
+        }
+        if (isMax) {
+            this.tone(ctx, 'sine', 190, 52, chordAt, 0.30, 0.34);
+            this.sweepNoise(ctx, chordAt, 0.28, 0.16, 1400, 5400);
+            this.tone(ctx, 'triangle', 2093.0 * pitchScale, 2349.32 * pitchScale, chordAt + 0.14, 0.38, 0.22);
+        }
+    }
+
+    /** Exaggerated cyber-forge weapon enhancement SFX: metallic anvil strike, plasma charge, and harmonic lock. */
+    playWeaponUpgrade(newLevel = 2, isMax = false) {
+        this.vibrate(isMax ? 'heavy' : 'medium');
+        if (this.muted) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const pitchScale = Math.pow(2, Math.max(0, Math.min(5, newLevel - 2)) / 24);
+
+        // 1. Heavy metallic forge anvil hit + bright spark crackle
+        this.tone(ctx, 'sine', 195, 52, t, 0.24, 0.38);
+        this.tone(ctx, 'square', 1180 * pitchScale, 1140 * pitchScale, t, 0.09, 0.16);
+        this.tone(ctx, 'triangle', 1775 * pitchScale, 1740 * pitchScale, t + 0.005, 0.14, 0.20);
+        this.tone(ctx, 'sine', 2960 * pitchScale, 2880 * pitchScale, t + 0.008, 0.18, 0.14);
+        this.sweepNoise(ctx, t, 0.14, 0.22, 3600, 900);
+
+        // 2. Cyber plasma charge-up sweep + power fifths climb
+        this.tone(ctx, 'sawtooth', 260 * pitchScale, 1040 * pitchScale, t + 0.05, 0.24, 0.16);
+        const climb = [440, 587.33, 880, 1174.66, 1760];
+        for (let i = 0; i < climb.length; i++) {
+            const hz = climb[i] * pitchScale;
+            const at = t + 0.06 + i * 0.052;
+            this.tone(ctx, 'sawtooth', hz * 0.5, hz * 0.505, at, 0.13, 0.11);
+            this.tone(ctx, 'triangle', hz, hz * 1.01, at, 0.18, 0.24);
+        }
+
+        // 3. Overcharged harmonic lock-in chord + laser shimmer
+        const lockAt = t + 0.33;
+        this.tone(ctx, 'sine', 150, 44, lockAt, 0.26, 0.32);
+        this.sweepNoise(ctx, lockAt, 0.22, 0.15, 1200, 5000);
+        const chord = [587.33, 880, 1174.66, 1479.98, 1760];
+        for (let i = 0; i < chord.length; i++) {
+            const hz = chord[i] * pitchScale;
+            this.tone(ctx, i === 0 ? 'sawtooth' : 'triangle', hz, hz * 1.006, lockAt, isMax ? 0.54 : 0.40, i === 0 ? 0.13 : 0.20);
+        }
+        for (let i = 0; i < 4; i++) {
+            const hz = (1760 + i * 440) * pitchScale;
+            this.tone(ctx, 'sine', hz, hz * 1.02, lockAt + 0.03 + i * 0.05, 0.20, 0.14);
+        }
+    }
+
+    /** Weapon vault unlock celebration SFX. */
+    playWeaponUnlock() {
+        this.vibrate('heavy');
+        if (this.muted) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        this.tone(ctx, 'sine', 180, 54, t, 0.26, 0.36);
+        this.sweepNoise(ctx, t, 0.24, 0.18, 900, 4600);
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+        for (let i = 0; i < notes.length; i++) {
+            const at = t + 0.04 + i * 0.06;
+            this.tone(ctx, 'triangle', notes[i], notes[i] * 1.01, at, 0.24, 0.24);
+            this.tone(ctx, 'sine', notes[i] * 2, notes[i] * 2, at + 0.01, 0.18, 0.12);
+        }
+        this.tone(ctx, 'sine', 2093, 2093, t + 0.42, 0.45, 0.22);
+    }
+
+    /** Ultimate legendary awakening breakthrough fanfare (cosmic riser + bass drop + celestial orchestra). */
+    playAwakenFanfare(kind: 'hero' | 'weapon' | 'talent' = 'hero', awakenLevel = 1) {
+        this.vibrate('heavy');
+        if (this.muted) return;
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        const t = ctx.currentTime;
+        const baseShift = kind === 'weapon' ? 1.06 : 1.0;
+        const tierBoost = Math.pow(2, Math.min(6, Math.max(0, awakenLevel - 1)) / 36);
+        const mul = baseShift * tierBoost;
+
+        // 1. Cosmic charge-up riser (0.00s -> 0.28s)
+        this.tone(ctx, 'sawtooth', 160 * mul, 680 * mul, t, 0.27, 0.18);
+        this.tone(ctx, 'triangle', 240 * mul, 960 * mul, t + 0.02, 0.25, 0.22);
+        this.sweepNoise(ctx, t, 0.28, 0.20, 400, 4800);
+
+        // 2. Cataclysmic breakthrough drop (0.27s)
+        const drop = t + 0.27;
+        this.tone(ctx, 'sine', 155, 36, drop, 0.48, 0.42);
+        this.tone(ctx, 'square', 220 * mul, 110 * mul, drop, 0.22, 0.18);
+        this.sweepNoise(ctx, drop, 0.36, 0.26, 3800, 520);
+
+        // 3. Rapid celestial 8-note ascension (0.29s -> 0.72s)
+        const climb = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98, 2093.0];
+        for (let i = 0; i < climb.length; i++) {
+            const hz = climb[i] * mul;
+            const at = drop + 0.02 + i * 0.055;
+            this.tone(ctx, 'triangle', hz, hz * 1.008, at, 0.26, 0.24);
+            this.tone(ctx, 'sine', hz * 1.5, hz * 1.51, at + 0.015, 0.18, 0.12);
+        }
+
+        // 4. Grand sustained major-9th finale chord + falling star chimes (0.70s -> 1.45s)
+        const finale = drop + 0.42;
+        this.tone(ctx, 'sine', 130.81 * mul, 130.81 * mul, finale, 0.72, 0.26);
+        const choir = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+        for (let i = 0; i < choir.length; i++) {
+            const hz = choir[i] * mul;
+            this.tone(ctx, i % 2 === 0 ? 'triangle' : 'sine', hz, hz * 1.004, finale, 0.72, 0.19);
+        }
+        const stars = [2093.0, 2637.02, 3135.96, 3520.0, 4186.0];
+        for (let i = 0; i < stars.length; i++) {
+            const hz = stars[i] * mul;
+            this.tone(ctx, 'sine', hz, hz * 1.01, finale + 0.04 + i * 0.07, 0.28, 0.13);
+        }
+    }
+
+    private vibrate(strength: 'light' | 'medium' | 'heavy') {
+        const now = Date.now();
+        if (now - this.lastVibrateAt < 70) return;
+        const wx = this.getWx();
+        if (!wx?.vibrateShort) return;
+        this.lastVibrateAt = now;
+        try {
+            wx.vibrateShort({ type: strength });
+        } catch { /* ignore */ }
+    }
+
     consume(events: readonly CombatSfxEvent[]) {
         if (!events || events.length === 0) return;
         const now = Date.now();
@@ -306,9 +473,20 @@ export class AudioFeedback {
     }
 
     private noise(ctx: AudioContextLike, when: number, duration: number, peakGain: number, cutoffHz: number) {
+        this.sweepNoise(ctx, when, duration, peakGain, cutoffHz, cutoffHz);
+    }
+
+    private sweepNoise(
+        ctx: AudioContextLike,
+        when: number,
+        duration: number,
+        peakGain: number,
+        startCutoffHz: number,
+        endCutoffHz: number,
+    ) {
         if (!this.master || !ctx.createBufferSource || !ctx.createBuffer) return;
         if (!this.noiseBuffer) {
-            const len = Math.max(1, Math.floor(ctx.sampleRate * 0.4));
+            const len = Math.max(1, Math.floor(ctx.sampleRate * 0.5));
             const buf = ctx.createBuffer(1, len, ctx.sampleRate);
             const data = buf.getChannelData(0);
             for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -317,14 +495,22 @@ export class AudioFeedback {
         const src = ctx.createBufferSource();
         src.buffer = this.noiseBuffer;
         const gain = ctx.createGain();
-        gain.gain.setValueAtTime(peakGain, when);
+        gain.gain.setValueAtTime(0.0001, when);
+        if (gain.gain.linearRampToValueAtTime) {
+            gain.gain.linearRampToValueAtTime(peakGain, when + Math.min(0.025, duration * 0.25));
+        } else {
+            gain.gain.setValueAtTime(peakGain, when);
+        }
         if (gain.gain.exponentialRampToValueAtTime) {
             gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
         }
         if (ctx.createBiquadFilter) {
             const filter = ctx.createBiquadFilter();
             filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(cutoffHz, when);
+            filter.frequency.setValueAtTime(Math.max(80, startCutoffHz), when);
+            if (endCutoffHz !== startCutoffHz && filter.frequency.exponentialRampToValueAtTime) {
+                filter.frequency.exponentialRampToValueAtTime(Math.max(80, endCutoffHz), when + duration);
+            }
             src.connect(filter);
             filter.connect(gain);
         } else {

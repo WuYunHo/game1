@@ -1,5 +1,5 @@
 import {
-    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, DEFAULT_UNLOCKED_BLESSINGS, HEAT_AFFIX_DEFS,
+    ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, DEFAULT_UNLOCKED_BLESSINGS, HEAT_AFFIX_DEFS,
     HERO_AWAKEN_BASE_VISA, HERO_AWAKEN_STEP_VISA, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP,
     HERO_LEVEL_MAX_UNITS_STEP, HERO_LEVEL_RICE_PCT_STEP, HERO_MAX_LEVEL, MAX_AWAKEN_LEVEL,
     STAGE_DEFS, STAGES_PER_CHAPTER, TALENT_AWAKEN_BASE_VISA, TALENT_AWAKEN_STEP_VISA,
@@ -74,6 +74,7 @@ export function createDefaultMetaSave(): MetaSave {
         seedMode: 'fixed',
         unlockedBlessings: DEFAULT_UNLOCKED_BLESSINGS.slice(),
         achievements: [],
+        claimedAchievementMilestones: [],
         stats: {
             runs: 0,
             wins: 0,
@@ -117,6 +118,7 @@ export function cloneMetaSave(save: MetaSave): MetaSave {
         seedMode: save.seedMode,
         unlockedBlessings: save.unlockedBlessings.slice(),
         achievements: save.achievements.slice(),
+        claimedAchievementMilestones: (save.claimedAchievementMilestones ?? []).slice(),
         stats: { ...save.stats },
     };
 }
@@ -250,6 +252,18 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         }
     }
 
+    const validMilestoneNeeds = new Set<number>(ACHIEVEMENT_MILESTONES.map(m => m.needCount));
+    const claimedAchievementMilestones: number[] = [];
+    if (Array.isArray(obj.claimedAchievementMilestones)) {
+        for (const n of obj.claimedAchievementMilestones) {
+            const num = Math.floor(Number(n));
+            if (validMilestoneNeeds.has(num) && claimedAchievementMilestones.indexOf(num) < 0) {
+                claimedAchievementMilestones.push(num);
+            }
+        }
+        claimedAchievementMilestones.sort((a, b) => a - b);
+    }
+
     const legacyHeroMap: Record<string, HeroId> = {
         deepseek: 'fish',
         chatgpt: 'dragon',
@@ -305,6 +319,7 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         seedMode: 'fixed',
         unlockedBlessings,
         achievements,
+        claimedAchievementMilestones,
         stats: {
             runs: nonNegInt(rawStats.runs, 0),
             wins: nonNegInt(rawStats.wins, 0),

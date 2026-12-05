@@ -1,17 +1,30 @@
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { createDefaultMetaSave } from '../../meta/index';
 import { resolveSafeArea } from '../SafeArea';
-import { OUT_UI, type ArchiveTab, type HeroModelVersion, type HeroTab, type HeroViewportRect, type MatchResult, type OutOfMatchHit, type OutOfMatchPage, type OutOfMatchState } from './OutOfMatchTypes';
-import { bottomNav, COLORS, drawBackdrop, framePlaque, heroShowcaseViewport, isWeaponMainScreen, resolveHeroTab, shadowText, topBar, weaponShowcaseViewport } from './OutOfMatchWidgets';
+import {
+    OUT_UI, type ArchiveTab, type HeroModelVersion, type HeroTab, type HeroViewportRect,
+    type MatchResult, type OutOfMatchFeedbackEvent, type OutOfMatchHit, type OutOfMatchPage,
+    type OutOfMatchState, type UpgradeCelebrationKind, type UpgradeCelebrationState,
+} from './OutOfMatchTypes';
+import {
+    bottomNav, COLORS, detailShowcaseViewport, drawBackdrop, framePlaque, heroShowcaseViewport,
+    isWeaponMainScreen, resolveHeroTab, shadowText, topBar, weaponShowcaseViewport,
+} from './OutOfMatchWidgets';
+import { drawUpgradeCelebrationFx } from './UpgradeFxOverlay';
 import { lobbyPage } from './pages/LobbyPage';
 import { blessingPage } from './pages/BlessingPage';
 import { heroRosterPage, talentsPage } from './pages/HeroesPage';
 import { weaponsPage } from './pages/ArmoryPage';
-import { stagesPage } from './pages/StagesPage';
-import { archivePage, helpPage, resultsPage, settingsModal, settingsPage } from './pages/ArchiveAndMiscPages';
+import { heroDetailPage, weaponDetailPage } from './pages/DetailPages';
+import { stagesModal } from './pages/StagesPage';
+import { archiveModal, helpPage, resultsPage, settingsModal, settingsPage } from './pages/ArchiveAndMiscPages';
 
-export { OUT_UI, heroShowcaseViewport, weaponShowcaseViewport };
-export type { ArchiveTab, HeroModelVersion, HeroTab, HeroViewportRect, MatchResult, OutOfMatchHit, OutOfMatchPage, OutOfMatchState };
+export { OUT_UI, detailShowcaseViewport, heroShowcaseViewport, weaponShowcaseViewport };
+export type {
+    ArchiveTab, HeroModelVersion, HeroTab, HeroViewportRect, MatchResult,
+    OutOfMatchFeedbackEvent, OutOfMatchHit, OutOfMatchPage, OutOfMatchState,
+    UpgradeCelebrationKind, UpgradeCelebrationState,
+};
 
 export function outOfMatchHitTargets(state: OutOfMatchState, playH = 1280): OutOfMatchHit[] {
     const hits: OutOfMatchHit[] = [];
@@ -36,12 +49,20 @@ export function composeOutOfMatchUi(
     const archiveTab: ArchiveTab = state.archiveTab ?? 'ach';
     const clock = Number.isFinite(state.clock) ? (state.clock as number) : 0;
 
+    const stagesOpen = Boolean(state.stagesOpen) || state.page === 'stages';
+    const archiveOpen = Boolean(state.archiveOpen) || state.page === 'archive';
+    const anyModalOpen = Boolean(state.settingsOpen) || stagesOpen || archiveOpen;
+
     drawBackdrop(cmds, state, h, clock, safe);
-    topBar(cmds, hitTargets, hover, meta, state.page, safe, Boolean(state.settingsOpen));
+    topBar(cmds, hitTargets, hover, meta, state.page, safe, Boolean(state.settingsOpen), stagesOpen, archiveOpen);
     bottomNav(cmds, hitTargets, hover, state.page, state.heroTab, h, safe, clock);
 
     const heroTab = resolveHeroTab(state.page, state.heroTab);
-    if (isWeaponMainScreen(state.page, state.heroTab)) {
+    if (state.page === 'hero-detail') {
+        heroDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
+    } else if (state.page === 'weapon-detail') {
+        weaponDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
+    } else if (isWeaponMainScreen(state.page, state.heroTab)) {
         weaponsPage(cmds, hitTargets, hover, meta, state, h, safe);
     } else {
         switch (state.page) {
@@ -59,10 +80,10 @@ export function composeOutOfMatchUi(
                 talentsPage(cmds, hitTargets, hover, meta, h, safe);
                 break;
             case 'stages':
-                stagesPage(cmds, hitTargets, hover, meta, state.stagePage, h, safe);
+                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock);
                 break;
             case 'archive':
-                archivePage(cmds, hitTargets, hover, meta, archiveTab, h, safe);
+                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock);
                 break;
             case 'results':
                 resultsPage(cmds, hitTargets, hover, meta, state, h, safe);
@@ -76,12 +97,27 @@ export function composeOutOfMatchUi(
         }
     }
 
+    if (state.upgradeFx && !anyModalOpen) {
+        const fxVp = (state.page === 'hero-detail' || state.page === 'weapon-detail')
+            ? detailShowcaseViewport(h, safe)
+            : isWeaponMainScreen(state.page, state.heroTab)
+                ? weaponShowcaseViewport(h, safe)
+                : heroShowcaseViewport(h, safe);
+        drawUpgradeCelebrationFx(cmds, state.upgradeFx, fxVp, h);
+    }
+
     if (state.settingsOpen) {
         hitTargets.length = 0;
         settingsModal(cmds, hitTargets, hover, state, h, safe);
+    } else if (stagesOpen) {
+        hitTargets.length = 0;
+        stagesModal(cmds, hitTargets, hover, meta, state.stagePage, h, safe);
+    } else if (archiveOpen) {
+        hitTargets.length = 0;
+        archiveModal(cmds, hitTargets, hover, meta, archiveTab, state.archivePage ?? 0, h, safe);
     }
 
-    if (state.toast) {
+    if (state.toast && !state.upgradeFx) {
         const toastY = 104 + safe.top;
         framePlaque(cmds, 'out-toast', 360, toastY, 580, 40, COLORS.navy, COLORS.brightGold, COLORS.ctaHi, { raised: false, rivets: true, rivetColor: COLORS.brightGold });
         shadowText(cmds, 'out-toast-txt', 360, toastY, state.toast, 16, COLORS.brightGold);

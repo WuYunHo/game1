@@ -21,6 +21,7 @@ const {
   composeOutOfMatchUi,
   composeLeaderboardOverlay,
   outOfMatchHitTargets,
+  detailShowcaseViewport,
   heroShowcaseViewport,
   weaponShowcaseViewport,
   buildHeroVoxelGeometry,
@@ -44,6 +45,7 @@ const {
   pauseIconHit,
   controlOptionHit,
   controlCloseHit,
+  controlPopupRect,
   CONTROL_MODE_KEY,
   DEFAULT_CONTROL_MODE,
   PIXEL_QUALITY_KEY,
@@ -52,6 +54,7 @@ const {
   pixelQualityScale,
   leaderboardButtonHit,
   leaderboardCloseHit,
+  leaderboardPanelRect,
   leaderboardTabHit,
   leaderboardPagerHit,
   computeMobileSafeAreaInsets,
@@ -89,6 +92,13 @@ const QUALITY_KEY = PIXEL_QUALITY_KEY || 'deepsea_pixel_quality';
 const HERO_MODEL_KEY = 'deepsea_hero_model_version';
 const model = new ZombieGateModel();
 const meta = new MetaProgressService();
+(() => {
+  const qs = new URLSearchParams(window.location.search);
+  const qRice = Number(qs.get('rice'));
+  const qVisa = Number(qs.get('visa'));
+  if (Number.isFinite(qRice) && qRice > 0) meta.getState().rice = Math.max(meta.getState().rice, Math.floor(qRice));
+  if (Number.isFinite(qVisa) && qVisa > 0) meta.getState().visaCores = Math.max(meta.getState().visaCores, Math.floor(qVisa));
+})();
 const outCtrl = new OutOfMatchController(meta, 8);
 const audio = new AudioFeedback();
 const canvas = document.getElementById('game');
@@ -190,10 +200,21 @@ function startRogueliteRun(blessingId) {
   lastPhase = model.phase;
 }
 
+function playOutOfMatchFeedback(ev) {
+  if (!ev) return;
+  if (ev.type === 'hero-upgrade') audio.playHeroUpgrade(ev.newLevel, ev.isMax);
+  else if (ev.type === 'hero-awaken') audio.playAwakenFanfare('hero', ev.awakenLevel);
+  else if (ev.type === 'weapon-upgrade') audio.playWeaponUpgrade(ev.newLevel, ev.isMax);
+  else if (ev.type === 'weapon-awaken') audio.playAwakenFanfare('weapon', ev.awakenLevel);
+  else if (ev.type === 'weapon-unlock') audio.playWeaponUnlock();
+  else if (ev.type === 'talent-awaken') audio.playAwakenFanfare('talent', ev.awakenLevel);
+  else if (ev.type === 'error') audio.playUiError();
+}
+
 function handleOutOfMatchAction(id) {
   if (!ready || inCombat()) return;
   audio.unlock();
-  audio.playUiClick();
+  let feedbackPlayed = false;
   outCtrl.handleAction(id, {
     onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
     onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
@@ -212,7 +233,12 @@ function handleOutOfMatchAction(id) {
       localStorage.setItem(HERO_MODEL_KEY, heroModelVersion);
       return heroModelVersion;
     },
+    onFeedback: (ev) => {
+      feedbackPlayed = true;
+      playOutOfMatchFeedback(ev);
+    },
   });
+  if (!feedbackPlayed) audio.playUiClick();
 }
 
 function draw(c) {
@@ -278,13 +304,13 @@ function handleTap(p) {
       leaderboardPage = Math.min(totalPages - 1, leaderboardPage + 1);
       return;
     }
-    if (hitBox(p, leaderboardCloseHit(PLAY_H))) leaderboardOpen = false;
+    if (hitBox(p, leaderboardCloseHit(PLAY_H)) || !hitBox(p, leaderboardPanelRect(PLAY_H))) leaderboardOpen = false;
     return;
   }
   if (controlPopupOpen) {
     if (hitBox(p, controlOptionHit(PLAY_H, 0))) { controlMode = 'buttons'; localStorage.setItem(CONTROL_KEY, controlMode); controlPopupOpen = false; return; }
     if (hitBox(p, controlOptionHit(PLAY_H, 1))) { controlMode = 'gesture'; localStorage.setItem(CONTROL_KEY, controlMode); controlPopupOpen = false; return; }
-    if (hitBox(p, controlCloseHit(PLAY_H))) controlPopupOpen = false;
+    if (hitBox(p, controlCloseHit(PLAY_H)) || !hitBox(p, controlPopupRect(PLAY_H))) controlPopupOpen = false;
     return;
   }
   if (inCombat()) {
@@ -357,7 +383,7 @@ function getWeaponVoxelMesh(weaponId) {
   return voxelCache.get(key) || buildCachedVoxelQuads(key, buildWeaponVoxelGeometry(weaponId, scale));
 }
 
-function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
+function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgradeFx) {
   const radY = (yawDeg * Math.PI) / 180;
   const radP = (8 * Math.PI) / 180;
   const radR = ((isWeapon ? -10 : 0) * Math.PI) / 180;
@@ -365,10 +391,21 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
   const cosP = Math.cos(radP), sinP = Math.sin(radP);
   const cosR = Math.cos(radR), sinR = Math.sin(radR);
 
+  let fxScale = 1;
+  let fxLift = 0;
+  let fxRingBoost = 0;
+  if (upgradeFx) {
+    const u = Math.max(0, Math.min(1, upgradeFx.elapsed / Math.max(0.25, upgradeFx.duration)));
+    const isAw = upgradeFx.kind === 'hero-awaken' || upgradeFx.kind === 'weapon-awaken';
+    fxScale = 1 + Math.sin(Math.min(1, u / 0.36) * Math.PI) * (isAw ? 0.38 : 0.25);
+    fxLift = Math.sin(Math.min(1, u / 0.58) * Math.PI) * (isAw ? 64 : 42);
+    fxRingBoost = Math.sin(Math.min(1, u / 0.50) * Math.PI) * (isAw ? 0.55 : 0.35);
+  }
+
   const camDist = 3.85;
-  const focal = Math.min(vp.w * 0.62, vp.h * 0.90) * 2.15;
+  const focal = Math.min(vp.w * 0.62, vp.h * 0.90) * 2.15 * fxScale;
   const cx = vp.x;
-  const cy = vp.y0 + vp.h * 0.54 + Math.sin(clock * 2.2) * 4;
+  const cy = vp.y0 + vp.h * 0.54 + Math.sin(clock * 2.2) * 4 - fxLift;
   const centerX = isWeapon ? mesh.cx : 0;
   const centerY = mesh.cy;
 
@@ -422,11 +459,11 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
   ctx.clip();
 
   ctx.save();
-  ctx.globalAlpha = 0.28;
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 2.5;
+  ctx.globalAlpha = 0.28 + fxRingBoost * 0.55;
+  ctx.strokeStyle = fxRingBoost > 0.05 ? '#ffe566' : accent;
+  ctx.lineWidth = 2.5 + fxRingBoost * 4;
   ctx.beginPath();
-  ctx.ellipse(cx, vp.y1 - 36, Math.min(isWeapon ? 156 : 130, vp.w * 0.25), 20, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, vp.y1 - 36, Math.min(isWeapon ? 156 : 130, vp.w * 0.25) * (1 + fxRingBoost * 0.45), 20 * (1 + fxRingBoost * 0.45), 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
@@ -450,6 +487,10 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon) {
 
 function inShowcasePreviewViewport(p) {
   if (inCombat() || leaderboardOpen || outCtrl.settingsOpen) return false;
+  if (outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
+    const vp = detailShowcaseViewport(PLAY_H);
+    return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
+  }
   if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
     const vp = heroShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
@@ -539,8 +580,11 @@ window.addEventListener('keydown', e => {
     } else if (outCtrl.settingsOpen) {
       outCtrl.settingsOpen = false;
       outCtrl.resetConfirmPending = false;
+    } else if (outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
+      outCtrl.handleAction('detail-back');
     } else if (outCtrl.page !== 'lobby' && outCtrl.page !== 'results') {
       outCtrl.page = 'lobby';
+      outCtrl.clearUpgradeFx();
       outCtrl.resetConfirmPending = false;
     } else if (outCtrl.page === 'lobby' && outCtrl.lobbyInfoOpen) {
       outCtrl.lobbyInfoOpen = false;
@@ -591,9 +635,18 @@ function frame(t) {
   }
 
   ctx.clearRect(0, 0, 720, PLAY_H);
-  const shakePx = inCombat() ? Math.max(model.impact * 7, model.cameraShake * 9) : 0;
-  const shakeDx = shakePx > 0.2 ? Math.sin(model.clock * 52) * shakePx : 0;
-  const shakeDy = shakePx > 0.2 ? Math.cos(model.clock * 61) * shakePx * 0.7 : 0;
+  let shakePx = inCombat() ? Math.max(model.impact * 7, model.cameraShake * 9) : 0;
+  let shakeClock = model.clock;
+  if (!inCombat() && outCtrl.upgradeFx) {
+    const fx = outCtrl.upgradeFx;
+    const u = Math.max(0, Math.min(1, fx.elapsed / Math.max(0.25, fx.duration)));
+    const isAw = fx.kind === 'hero-awaken' || fx.kind === 'weapon-awaken';
+    const env = Math.max(0, 1 - u / 0.36);
+    shakePx = Math.max(shakePx, env * env * (isAw ? 16 : 10));
+    shakeClock = outCtrl.showcaseClock;
+  }
+  const shakeDx = shakePx > 0.2 ? Math.sin(shakeClock * 58) * shakePx : 0;
+  const shakeDy = shakePx > 0.2 ? Math.cos(shakeClock * 67) * shakePx * 0.72 : 0;
   ctx.save();
   if (shakeDx !== 0 || shakeDy !== 0) ctx.translate(shakeDx, shakeDy);
   let commands;
@@ -605,6 +658,7 @@ function frame(t) {
       { left, right },
       { controlMode, controlPopupOpen, paused },
     );
+    commands.forEach(draw);
   } else {
     commands = composeOutOfMatchUi(outOfMatchState(), hover, PLAY_H);
     if (leaderboardOpen) {
@@ -614,18 +668,37 @@ function frame(t) {
         dateKey: formatDailyDateKey(),
       }));
     }
-  }
-  commands.forEach(draw);
-  ctx.restore();
-  if (!inCombat() && !leaderboardOpen && !outCtrl.settingsOpen) {
-    if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
-      const heroDef = getHeroDef(outCtrl.previewHeroId);
-      drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), heroShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false);
-    } else if (outCtrl.page === 'weapons' || outCtrl.page === 'armory') {
-      const wDef = getArmoryDef(outCtrl.previewWeaponId);
-      drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), weaponShowcaseViewport(PLAY_H), outCtrl.previewYaw, wDef.color, outCtrl.showcaseClock, true);
+    if (!leaderboardOpen && !outCtrl.settingsOpen) {
+      const baseCmds = [];
+      const overlayCmds = [];
+      for (let i = 0; i < commands.length; i++) {
+        const c = commands[i];
+        if (c.id && (c.id.startsWith('upfx-') || c.id.startsWith('out-toast'))) {
+          overlayCmds.push(c);
+        } else {
+          baseCmds.push(c);
+        }
+      }
+      baseCmds.forEach(draw);
+      if (outCtrl.page === 'hero-detail') {
+        const heroDef = getHeroDef(outCtrl.previewHeroId);
+        drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), detailShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false, outCtrl.upgradeFx);
+      } else if (outCtrl.page === 'weapon-detail') {
+        const wDef = getArmoryDef(outCtrl.previewWeaponId);
+        drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), detailShowcaseViewport(PLAY_H), outCtrl.previewYaw, wDef.color, outCtrl.showcaseClock, true, outCtrl.upgradeFx);
+      } else if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {
+        const heroDef = getHeroDef(outCtrl.previewHeroId);
+        drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), heroShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false, outCtrl.upgradeFx);
+      } else if (outCtrl.page === 'weapons' || outCtrl.page === 'armory') {
+        const wDef = getArmoryDef(outCtrl.previewWeaponId);
+        drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), weaponShowcaseViewport(PLAY_H), outCtrl.previewYaw, wDef.color, outCtrl.showcaseClock, true, outCtrl.upgradeFx);
+      }
+      overlayCmds.forEach(draw);
+    } else {
+      commands.forEach(draw);
     }
   }
+  ctx.restore();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

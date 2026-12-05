@@ -217,16 +217,16 @@ export const LB_UI = Object.freeze({
     buttonH: 46,
     /** Modal panel size (centered, fits 720x960 and notched mobile screens). */
     panelW: 580,
-    panelH: 740,
-    titleOffsetY: -322,
-    subOffsetY: -282,
-    tabOffsetY: -228,
+    panelH: 676,
+    titleOffsetY: -290,
+    subOffsetY: -252,
+    tabOffsetY: -198,
     tabW: 252,
     tabH: 48,
     tabGap: 16,
-    colHeaderOffsetY: -182,
+    colHeaderOffsetY: -152,
     /** Dedicated inner viewport shared with WeChat SubContextView. */
-    viewportOffsetY: 25,
+    viewportOffsetY: 54,
     viewportW: 516,
     viewportH: 382,
     /** 5 rows + pinned self bar inside viewport. */
@@ -234,19 +234,21 @@ export const LB_UI = Object.freeze({
     rowH: 50,
     rowGap: 58,
     maxRows: 5,
-    listStartOffsetY: -134,
-    selfDividerOffsetY: 134,
-    selfCardOffsetY: 174,
+    listStartOffsetY: -104,
+    selfDividerOffsetY: 164,
+    selfCardOffsetY: 204,
     selfCardW: 500,
     selfCardH: 64,
-    /** Bottom pagination + close button outside SubContextView so clicks are never blocked. */
-    pagerOffsetY: 248,
+    /** Bottom pagination outside SubContextView so clicks are never blocked. */
+    pagerOffsetY: 286,
     pagerBtnW: 118,
     pagerBtnH: 40,
     pagerGap: 152,
-    closeOffsetY: 318,
-    closeW: 280,
-    closeH: 64,
+    /** Top-right close button anchored inside the upper-right corner of the modal panel. */
+    closeOffsetX: 260,
+    closeOffsetY: -308,
+    closeW: 44,
+    closeH: 44,
 });
 
 function makeBox(cx: number, cy: number, w: number, h: number): LeaderboardHitBox {
@@ -314,5 +316,5 @@ export function leaderboardPagerHit(
 
 export function leaderboardCloseHit(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()): LeaderboardHitBox {
     const { x, y } = leaderboardPanelCenter(playH, safe);
-    return makeBox(x, y + LB_UI.closeOffsetY, LB_UI.closeW, LB_UI.closeH);
+    return makeBox(x + LB_UI.closeOffsetX, y + LB_UI.closeOffsetY, LB_UI.closeW, LB_UI.closeH);
 }

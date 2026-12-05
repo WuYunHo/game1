@@ -1,13 +1,25 @@
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import type { MetaProgressService } from '../../meta/MetaProgressService';
-import type { ArchiveTab, HeroModelVersion, HeroTab, OutOfMatchPage, OutOfMatchState } from './OutOfMatchUi';
+import type {
+    ArchiveTab, HeroModelVersion, HeroTab, OutOfMatchFeedbackEvent, OutOfMatchPage,
+    OutOfMatchState, UpgradeCelebrationKind, UpgradeCelebrationState,
+} from './OutOfMatchTypes';
 import {
     DEFAULT_PIXEL_QUALITY, controlModeLabel, pixelQualityLabel,
     type ControlMode, type PixelQuality,
 } from '../combat/CombatHudUi';
 import {
+    ARMORY_DEFS,
+    HERO_DEFS,
     computeNextGoalHint,
+    getArmoryDef,
+    getHeroAwakenLevel,
+    getHeroDef,
+    getHeroLevel,
     getMaxUnlockedStage,
+    getTalentAwakenLevel,
+    getWeaponAwakenLevel,
+    getWeaponLevel,
     isWeaponUnlocked,
     STAGES_PER_CHAPTER,
     type AffixId,
@@ -25,6 +37,7 @@ export type OutOfMatchActionHooks = {
     onToggleControlMode?: () => ControlMode;
     onCyclePixelQuality?: () => PixelQuality;
     onToggleHeroModelVersion?: () => HeroModelVersion;
+    onFeedback?: (event: OutOfMatchFeedbackEvent) => void;
 };
 
 export type ActiveRunContext = {
@@ -43,6 +56,9 @@ export class OutOfMatchController {
     page: OutOfMatchPage = 'lobby';
     lobbyInfoOpen = false;
     settingsOpen = false;
+    stagesOpen = false;
+    archiveOpen = false;
+    archivePage = 0;
     stagePage = 0;
     heroTab: HeroTab = 'roster';
     previewHeroId: HeroId = 'fish';
@@ -58,6 +74,8 @@ export class OutOfMatchController {
     toastTimer = 0;
     resetConfirmPending = false;
     showcaseClock = 0;
+    upgradeFx: UpgradeCelebrationState | null = null;
+    private upgradeBurstSeq = 0;
 
     private readonly defaultPitch: number;
 
@@ -85,8 +103,42 @@ export class OutOfMatchController {
         this.previewUserRotated = false;
     }
 
+    clearUpgradeFx() {
+        this.upgradeFx = null;
+    }
+
+    triggerUpgradeFx(opts: {
+        kind: UpgradeCelebrationKind;
+        targetId: HeroId | WeaponId;
+        title: string;
+        subtitle: string;
+        statPopup: string;
+        accent: string;
+        duration?: number;
+        isMaxLevel?: boolean;
+    }) {
+        this.upgradeBurstSeq += 1;
+        const isAwaken = opts.kind === 'hero-awaken' || opts.kind === 'weapon-awaken';
+        this.upgradeFx = {
+            kind: opts.kind,
+            targetId: opts.targetId,
+            title: opts.title,
+            subtitle: opts.subtitle,
+            statPopup: opts.statPopup,
+            accent: opts.accent,
+            elapsed: 0,
+            duration: opts.duration ?? (isAwaken ? 2.25 : 1.68),
+            burstId: this.upgradeBurstSeq,
+            isMaxLevel: opts.isMaxLevel,
+        };
+        this.previewUserRotated = false;
+    }
+
     isTurntablePage(): boolean {
-        return (this.page === 'heroes' && this.heroTab === 'roster') || this.page === 'weapons';
+        return (this.page === 'heroes' && this.heroTab === 'roster')
+            || this.page === 'hero-detail'
+            || this.page === 'weapons'
+            || this.page === 'weapon-detail';
     }
 
     tick(dt: number, inCombat: boolean, previewDragging: boolean): boolean {
@@ -96,6 +148,19 @@ export class OutOfMatchController {
             if (this.toastTimer === 0 && this.toastText) {
                 this.toastText = '';
                 dirty = true;
+            }
+        }
+        if (this.upgradeFx) {
+            this.upgradeFx.elapsed += dt;
+            const u = Math.min(1, this.upgradeFx.elapsed / Math.max(0.2, this.upgradeFx.duration));
+            const isAwaken = this.upgradeFx.kind === 'hero-awaken' || this.upgradeFx.kind === 'weapon-awaken';
+            const spinBurst = (isAwaken ? 680 : 460) * Math.pow(1 - u, 2.4);
+            if (!previewDragging) {
+                this.previewYaw = (this.previewYaw + dt * spinBurst) % 360;
+            }
+            dirty = true;
+            if (this.upgradeFx.elapsed >= this.upgradeFx.duration) {
+                this.upgradeFx = null;
             }
         }
         if (!inCombat) {
@@ -128,6 +193,9 @@ export class OutOfMatchController {
             page: this.page,
             lobbyInfoOpen: this.lobbyInfoOpen,
             settingsOpen: this.settingsOpen,
+            stagesOpen: this.stagesOpen,
+            archiveOpen: this.archiveOpen,
+            archivePage: this.archivePage,
             stagePage: this.stagePage,
             heroTab: this.heroTab,
             previewHeroId: this.previewHeroId,
@@ -150,6 +218,7 @@ export class OutOfMatchController {
             toast: this.toastText || undefined,
             hasLive3dBackdrop: opts.hasLive3dBackdrop,
             clock: this.showcaseClock,
+            upgradeFx: this.upgradeFx,
         };
     }
 
@@ -164,9 +233,12 @@ export class OutOfMatchController {
         };
         this.lobbyInfoOpen = false;
         this.settingsOpen = false;
+        this.stagesOpen = false;
+        this.archiveOpen = false;
         this.resetConfirmPending = false;
         this.toastText = '';
         this.toastTimer = 0;
+        this.upgradeFx = null;
         model.start(cfg.stage, { runMods: cfg.runMods });
     }
 
@@ -195,6 +267,122 @@ export class OutOfMatchController {
         return { settlement, highestClearedStage: updated.highestClearedStage };
     }
 
+    private executeHeroUpgrade(heroId: HeroId, hooks: OutOfMatchActionHooks) {
+        const beforeLv = getHeroLevel(this.meta.getState(), heroId);
+        const res = this.meta.upgradeHero(heroId);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        const def = getHeroDef(heroId);
+        const newLv = getHeroLevel(res.state, heroId);
+        const isMax = newLv >= def.maxLevel;
+        this.triggerUpgradeFx({
+            kind: 'hero-upgrade',
+            targetId: heroId,
+            title: isMax ? '★ 满级突破 · 可觉醒 ★' : '▲ LEVEL UP · 英雄升级 ▲',
+            subtitle: `${def.name}  LV.${beforeLv} → LV.${newLv}`,
+            statPopup: '火力 +10% · 上限 +2 · 米饭收益 +5%',
+            accent: def.accent,
+            isMaxLevel: isMax,
+        });
+        hooks.onFeedback?.({ type: 'hero-upgrade', heroId, newLevel: newLv, isMax });
+    }
+
+    private executeHeroAwaken(heroId: HeroId, hooks: OutOfMatchActionHooks) {
+        const beforeAw = getHeroAwakenLevel(this.meta.getState(), heroId);
+        const res = this.meta.awakenHero(heroId);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        const def = getHeroDef(heroId);
+        const newAw = getHeroAwakenLevel(res.state, heroId);
+        this.triggerUpgradeFx({
+            kind: 'hero-awaken',
+            targetId: heroId,
+            title: '✦ ★ 核心觉醒突破 ★ ✦',
+            subtitle: `${def.name}  觉${beforeAw} → 觉${newAw}`,
+            statPopup: `永久获得：${def.awakenShortTrait}`,
+            accent: '#d996ff',
+            duration: 2.3,
+        });
+        hooks.onFeedback?.({ type: 'hero-awaken', heroId, awakenLevel: newAw });
+    }
+
+    private executeWeaponPrimary(weaponId: WeaponId, hooks: OutOfMatchActionHooks) {
+        const save = this.meta.getState();
+        const wasUnlocked = isWeaponUnlocked(save, weaponId);
+        const res = wasUnlocked
+            ? this.meta.equipWeapon(weaponId)
+            : this.meta.unlockWeapon(weaponId);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        if (!wasUnlocked) {
+            const def = getArmoryDef(weaponId);
+            this.triggerUpgradeFx({
+                kind: 'weapon-unlock',
+                targetId: def.id,
+                title: '✦ 军械库解封 · 武器解锁 ✦',
+                subtitle: `${def.name} · ${def.codename}`,
+                statPopup: def.shortTrait,
+                accent: def.color,
+                duration: 1.9,
+            });
+            hooks.onFeedback?.({ type: 'weapon-unlock', weaponId: def.id });
+        }
+    }
+
+    private executeWeaponUpgrade(weaponId: WeaponId | string, hooks: OutOfMatchActionHooks) {
+        const def = getArmoryDef(weaponId);
+        const beforeLv = getWeaponLevel(this.meta.getState(), def.id);
+        const res = this.meta.upgradeWeapon(def.id);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        const newLv = getWeaponLevel(res.state, def.id);
+        const isMax = newLv >= def.maxLevel;
+        this.triggerUpgradeFx({
+            kind: 'weapon-upgrade',
+            targetId: def.id,
+            title: isMax ? '★ 极限满阶 · 可觉醒 ★' : '▲ OVERCLOCK · 武器强化 ▲',
+            subtitle: `${def.name}  LV.${beforeLv} → LV.${newLv}`,
+            statPopup: '武器伤害 +18% · 射速 +5%',
+            accent: def.color,
+            isMaxLevel: isMax,
+        });
+        hooks.onFeedback?.({ type: 'weapon-upgrade', weaponId: def.id, newLevel: newLv, isMax });
+    }
+
+    private executeWeaponAwaken(weaponId: WeaponId | string, hooks: OutOfMatchActionHooks) {
+        const def = getArmoryDef(weaponId);
+        const beforeAw = getWeaponAwakenLevel(this.meta.getState(), def.id);
+        const res = this.meta.awakenWeapon(def.id);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        const newAw = getWeaponAwakenLevel(res.state, def.id);
+        this.triggerUpgradeFx({
+            kind: 'weapon-awaken',
+            targetId: def.id,
+            title: '✦ ★ 武器核心觉醒 ★ ✦',
+            subtitle: `${def.name}  觉${beforeAw} → 觉${newAw}`,
+            statPopup: '永久 伤害+28% · 射速+5% · 射程+0.3格',
+            accent: '#d996ff',
+            duration: 2.3,
+        });
+        hooks.onFeedback?.({ type: 'weapon-awaken', weaponId: def.id, awakenLevel: newAw });
+    }
+
     /**
      * Handle an out-of-match button action id.
      * Returns true when the caller should stop further state sync (e.g. run started or leaderboard toggled).
@@ -212,10 +400,14 @@ export class OutOfMatchController {
 
         if (id === 'settings') {
             this.settingsOpen = !this.settingsOpen;
+            if (this.settingsOpen) {
+                this.stagesOpen = false;
+                this.archiveOpen = false;
+            }
             this.resetConfirmPending = false;
             return false;
         }
-        if (id === 'settings-close') {
+        if (id === 'settings-close' || id.indexOf('settings-close-mask-') === 0) {
             if (this.settingsOpen) {
                 this.settingsOpen = false;
                 this.resetConfirmPending = false;
@@ -225,74 +417,161 @@ export class OutOfMatchController {
             }
             return false;
         }
-
-        if (id === 'lobby' || id === 'stages' || id === 'archive' || id === 'help') {
-            this.page = id;
-            this.settingsOpen = false;
-            if (id === 'stages') {
+        if (id === 'stages') {
+            this.stagesOpen = !this.stagesOpen;
+            if (this.stagesOpen) {
+                this.settingsOpen = false;
+                this.archiveOpen = false;
                 this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
             }
+            this.upgradeFx = null;
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'stages-close' || id.indexOf('stages-close-mask-') === 0) {
+            this.stagesOpen = false;
+            if (this.page === 'stages') this.page = 'lobby';
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'archive') {
+            this.archiveOpen = !this.archiveOpen;
+            if (this.archiveOpen) {
+                this.settingsOpen = false;
+                this.stagesOpen = false;
+                this.archivePage = 0;
+            }
+            this.upgradeFx = null;
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'archive-close' || id.indexOf('archive-close-mask-') === 0) {
+            this.archiveOpen = false;
+            if (this.page === 'archive') this.page = 'lobby';
+            this.resetConfirmPending = false;
+            return false;
+        }
+
+        if (id === 'lobby' || id === 'help') {
+            this.page = id;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'heroes') {
-            if (this.page !== 'heroes') {
+            if (this.page !== 'heroes' && this.page !== 'hero-detail') {
                 this.previewHeroId = this.meta.getState().selectedHero;
                 this.resetPreviewPose();
             }
             this.page = 'heroes';
+            this.upgradeFx = null;
             this.resetConfirmPending = false;
+        } else if (id === 'open-hero-detail') {
+            this.page = 'hero-detail';
+            this.heroTab = 'roster';
+            this.upgradeFx = null;
+            this.resetConfirmPending = false;
+        } else if (id.indexOf('open-hero-detail-') === 0) {
+            this.previewHeroId = id.slice('open-hero-detail-'.length) as HeroId;
+            this.page = 'hero-detail';
+            this.heroTab = 'roster';
+            this.upgradeFx = null;
+            this.resetPreviewPose();
+            this.resetConfirmPending = false;
+        } else if (id === 'detail-prev-hero' || id === 'detail-next-hero') {
+            const idx = Math.max(0, HERO_DEFS.findIndex(h => h.id === this.previewHeroId));
+            const step = id === 'detail-next-hero' ? 1 : -1;
+            const nextIdx = (idx + step + HERO_DEFS.length) % HERO_DEFS.length;
+            this.previewHeroId = HERO_DEFS[nextIdx].id;
+            this.upgradeFx = null;
+            this.resetPreviewPose();
         } else if (id === 'weapons' || id === 'armory' || id === 'hero-tab-armory') {
-            if (this.page !== 'weapons') {
+            if (this.page !== 'weapons' && this.page !== 'weapon-detail') {
                 this.previewWeaponId = this.meta.getState().selectedWeapon;
                 this.resetPreviewPose();
             }
             this.page = 'weapons';
+            this.upgradeFx = null;
             this.resetConfirmPending = false;
+        } else if (id === 'open-weapon-detail') {
+            this.page = 'weapon-detail';
+            this.upgradeFx = null;
+            this.resetConfirmPending = false;
+        } else if (id.indexOf('open-weapon-detail-') === 0) {
+            this.previewWeaponId = id.slice('open-weapon-detail-'.length) as WeaponId;
+            this.page = 'weapon-detail';
+            this.upgradeFx = null;
+            this.resetPreviewPose();
+            this.resetConfirmPending = false;
+        } else if (id === 'detail-prev-weapon' || id === 'detail-next-weapon') {
+            const idx = Math.max(0, ARMORY_DEFS.findIndex(w => w.id === this.previewWeaponId));
+            const step = id === 'detail-next-weapon' ? 1 : -1;
+            const nextIdx = (idx + step + ARMORY_DEFS.length) % ARMORY_DEFS.length;
+            this.previewWeaponId = ARMORY_DEFS[nextIdx].id;
+            this.upgradeFx = null;
+            this.resetPreviewPose();
+        } else if (id === 'detail-back') {
+            this.upgradeFx = null;
+            this.resetConfirmPending = false;
+            if (this.page === 'hero-detail') {
+                this.page = 'heroes';
+                this.heroTab = 'roster';
+            } else if (this.page === 'weapon-detail') {
+                this.page = 'weapons';
+            } else {
+                this.page = 'lobby';
+            }
         } else if (id === 'talents' || id === 'hero-tab-talents') {
             this.page = 'heroes';
             this.heroTab = 'talents';
+            this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'hero-tab-roster') {
             this.page = 'heroes';
             this.heroTab = 'roster';
+            this.upgradeFx = null;
         } else if (id.indexOf('preview-hero-') === 0) {
             this.previewHeroId = id.slice('preview-hero-'.length) as HeroId;
+            this.upgradeFx = null;
             this.resetPreviewPose();
         } else if (id === 'deploy-hero') {
             this.showToast(this.meta.selectHero(this.previewHeroId).message);
         } else if (id === 'hero-upgrade') {
-            this.showToast(this.meta.upgradeHero(this.previewHeroId).message);
+            this.executeHeroUpgrade(this.previewHeroId, hooks);
         } else if (id === 'hero-awaken') {
-            this.showToast(this.meta.awakenHero(this.previewHeroId).message);
+            this.executeHeroAwaken(this.previewHeroId, hooks);
         } else if (id.indexOf('hero-upgrade-') === 0) {
             const heroId = id.slice('hero-upgrade-'.length) as HeroId;
-            this.showToast(this.meta.upgradeHero(heroId).message);
+            this.executeHeroUpgrade(heroId, hooks);
         } else if (id.indexOf('hero-awaken-') === 0) {
             const heroId = id.slice('hero-awaken-'.length) as HeroId;
-            this.showToast(this.meta.awakenHero(heroId).message);
+            this.executeHeroAwaken(heroId, hooks);
         } else if (id.indexOf('select-hero-') === 0) {
             const heroId = id.slice('select-hero-'.length) as HeroId;
             this.previewHeroId = heroId;
             this.showToast(this.meta.selectHero(heroId).message);
         } else if (id.indexOf('preview-weapon-') === 0) {
             this.previewWeaponId = id.slice('preview-weapon-'.length) as WeaponId;
+            this.upgradeFx = null;
             this.resetPreviewPose();
         } else if (id === 'weapon-primary') {
-            const save = this.meta.getState();
-            const res = isWeaponUnlocked(save, this.previewWeaponId)
-                ? this.meta.equipWeapon(this.previewWeaponId)
-                : this.meta.unlockWeapon(this.previewWeaponId);
-            this.showToast(res.message);
+            this.executeWeaponPrimary(this.previewWeaponId, hooks);
         } else if (id === 'weapon-upgrade') {
-            this.showToast(this.meta.upgradeWeapon(this.previewWeaponId).message);
+            this.executeWeaponUpgrade(this.previewWeaponId, hooks);
         } else if (id === 'weapon-awaken') {
-            this.showToast(this.meta.awakenWeapon(this.previewWeaponId).message);
+            this.executeWeaponAwaken(this.previewWeaponId, hooks);
         } else if (id === 'back-lobby' || id === 'help-close' || id === 'result-home') {
             this.page = 'lobby';
             this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'start-flow' || id === 'result-retry') {
             this.blessingOffer = this.meta.rollOffer();
             this.page = 'blessing';
+            this.upgradeFx = null;
         } else if (id === 'reroll-blessing') {
             const res = this.meta.rerollBlessings();
             if (res.ok && res.offer) this.blessingOffer = res.offer;
@@ -306,24 +585,30 @@ export class OutOfMatchController {
             hooks.onStartRun?.(chosen ? chosen.id : null);
             return true;
         } else if (id.indexOf('upgrade-talent-') === 0) {
-            this.showToast(this.meta.upgradeTalent(id.slice('upgrade-talent-'.length) as TalentId).message);
+            const tid = id.slice('upgrade-talent-'.length) as TalentId;
+            const res = this.meta.upgradeTalent(tid);
+            this.showToast(res.message);
+            if (!res.ok) hooks.onFeedback?.({ type: 'error' });
         } else if (id.indexOf('awaken-talent-') === 0) {
-            this.showToast(this.meta.awakenTalent(id.slice('awaken-talent-'.length) as TalentId).message);
+            const tid = id.slice('awaken-talent-'.length) as TalentId;
+            const res = this.meta.awakenTalent(tid);
+            this.showToast(res.message);
+            if (res.ok) {
+                hooks.onFeedback?.({ type: 'talent-awaken', talentId: tid, awakenLevel: getTalentAwakenLevel(res.state, tid) });
+            } else {
+                hooks.onFeedback?.({ type: 'error' });
+            }
         } else if (id === 'respec-talents') {
             this.showToast(this.meta.respecTalents().message);
         } else if (id.indexOf('weapon-primary-') === 0) {
-            const key = id.slice('weapon-primary-'.length);
-            const save = this.meta.getState();
-            const res = isWeaponUnlocked(save, key)
-                ? this.meta.equipWeapon(key)
-                : this.meta.unlockWeapon(key);
-            this.showToast(res.message);
+            const key = id.slice('weapon-primary-'.length) as WeaponId;
+            this.executeWeaponPrimary(key, hooks);
         } else if (id.indexOf('weapon-upgrade-') === 0) {
             const key = id.slice('weapon-upgrade-'.length);
-            this.showToast(this.meta.upgradeWeapon(key).message);
+            this.executeWeaponUpgrade(key, hooks);
         } else if (id.indexOf('weapon-awaken-') === 0) {
             const key = id.slice('weapon-awaken-'.length);
-            this.showToast(this.meta.awakenWeapon(key).message);
+            this.executeWeaponAwaken(key, hooks);
         } else if (id === 'stage-page-prev') {
             this.stagePage = Math.max(0, this.stagePage - 1);
         } else if (id === 'stage-page-next') {
@@ -345,24 +630,47 @@ export class OutOfMatchController {
             this.showToast(this.meta.toggleAffix(id.slice('toggle-affix-'.length) as AffixId).message);
         } else if (id === 'archive-tab-ach') {
             this.archiveTab = 'ach';
+            this.archivePage = 0;
         } else if (id === 'archive-tab-bless') {
             this.archiveTab = 'bless';
+            this.archivePage = 0;
+        } else if (id === 'archive-page-prev') {
+            this.archivePage = Math.max(0, this.archivePage - 1);
+        } else if (id === 'archive-page-next') {
+            this.archivePage = Math.min(1, this.archivePage + 1);
+        } else if (id.indexOf('claim-milestone-') === 0) {
+            const needCount = Number(id.slice('claim-milestone-'.length));
+            const res = this.meta.claimAchievementMilestone(needCount);
+            this.showToast(res.message);
+            if (!res.ok) hooks.onFeedback?.({ type: 'error' });
         } else if (id.indexOf('unlock-blessing-') === 0) {
             this.showToast(this.meta.unlockBlessing(id.slice('unlock-blessing-'.length) as BlessingId).message);
         } else if (id === 'quick-upgrade' || id === 'result-upgrade') {
             const target = computeNextGoalHint(this.meta.getState()).targetPage;
+            this.upgradeFx = null;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             if (target === 'talents') {
                 this.page = 'heroes';
                 this.heroTab = 'talents';
             } else if (target === 'heroes') {
-                this.page = 'heroes';
+                this.page = 'hero-detail';
                 this.heroTab = 'roster';
                 this.previewHeroId = this.meta.getState().selectedHero;
                 this.resetPreviewPose();
             } else if (target === 'weapons') {
-                this.page = 'weapons';
+                this.page = 'weapon-detail';
                 this.previewWeaponId = this.meta.getState().selectedWeapon;
                 this.resetPreviewPose();
+            } else if (target === 'stages') {
+                this.page = 'lobby';
+                this.stagesOpen = true;
+                this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
+            } else if (target === 'archive') {
+                this.page = 'lobby';
+                this.archiveOpen = true;
+                this.archivePage = 0;
             } else {
                 this.page = target;
             }

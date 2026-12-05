@@ -99,7 +99,16 @@ export type MetaSave = {
     seedMode: SeedMode;
     unlockedBlessings: BlessingId[];
     achievements: AchievementId[];
+    /** Achievement milestone tier thresholds already claimed (e.g. [2, 4, 6, 8]). */
+    claimedAchievementMilestones: number[];
     stats: MetaStats;
+};
+
+export type AchievementMilestoneDef = {
+    needCount: number;
+    label: string;
+    rewardRice: number;
+    rewardVisa: number;
 };
 
 export type HeroAwakenBonusDef = {

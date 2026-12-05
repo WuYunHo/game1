@@ -38,11 +38,10 @@ export function weaponsPage(
 
     const lvTag = awaken > 0 ? `觉${awaken} LV.${lv}/${previewWeapon.maxLevel}` : `LV.${lv}/${previewWeapon.maxLevel}`;
     const subtitle = isEquipped
-        ? `当前装备：${deployedWeapon.name} · ${deployedWeapon.codename}（${lvTag}）`
-        : `预览中：${previewWeapon.name} · 核心解锁 / 米饭强化 / 满级核心觉醒`;
+        ? `当前装备：${deployedWeapon.name}（${lvTag}） · 点详情查看属性与强化`
+        : `预览中：${previewWeapon.name} · 点详情查看完整属性、强化与觉醒`;
     stationHeader(cmds, '武器主界面', subtitle, 136, 58, safe);
 
-    const overview = computeMetaOverview(meta, undefined, previewWeapon.id);
     const m = heroDeckMetrics(h, safe);
     const vp = weaponShowcaseViewport(h, safe);
     const t = m.t;
@@ -102,22 +101,8 @@ export function weaponsPage(
         });
     }
 
-    // Lower Command Deck: Telemetry Strip + Trait & Dual Action Buttons + Left-Aligned 5 Meme Weapon Grid
-    framePlaque(cmds, 'wp-stat-strip', 360, m.stripY, 648, m.stripH, COLORS.readoutFill, COLORS.readoutBorder, previewWeapon.color, { alpha: 0.94, raised: false });
-    const basePellets = 1 + (previewWeapon.pelletsBonus ?? 0);
-    const stats: Array<[string, string]> = [
-        [awaken > 0 ? `觉${awaken} LV.${lv}/${previewWeapon.maxLevel}` : `强化 LV.${lv}/${previewWeapon.maxLevel}`, awaken > 0 ? COLORS.awakenBright : previewWeapon.color],
-        [`火力 ×${overview.damageMul.toFixed(2)}`, COLORS.brightGold],
-        [`间隔 ×${overview.intervalMul.toFixed(2)}`, COLORS.cyanBright],
-        [`射程 ${overview.fireRange.toFixed(1)}格 · ${basePellets}弹起`, COLORS.goodBright],
-    ];
-    for (let i = 0; i < stats.length; i++) {
-        const [label, col] = stats[i];
-        const sx = 122 + i * 158;
-        text(cmds, `wp-stat-${i}`, sx, m.stripY, label, 14, col);
-    }
-
-    // Left: Recessed Meme Weapon Trait Plaque (x = 172, w = 272 -> [36, 308])
+    // Lower Command Deck: Concise Trait Summary + Unlock/Equip & Weapon Detail Entry + 5 Meme Weapon Grid
+    // Left: Recessed Meme Weapon Trait Summary Plaque (x = 172, w = 272 -> [36, 308])
     framePlaque(
         cmds,
         'wp-pass-box',
@@ -135,7 +120,7 @@ export function weaponsPage(
         'wp-pass-title',
         172,
         m.actionY - Math.round(m.actionH * 0.22),
-        awaken > 0 ? `梗技 · ${previewWeapon.passiveTitle} (觉${awaken})` : `梗技 · ${previewWeapon.passiveTitle}`,
+        awaken > 0 ? `${previewWeapon.name} · 觉${awaken} LV.${lv}` : `${previewWeapon.name} · LV.${lv}/${previewWeapon.maxLevel}`,
         15,
         maxed ? COLORS.awakenBright : COLORS.brightGold,
     );
@@ -144,9 +129,9 @@ export function weaponsPage(
         'wp-pass-desc',
         172,
         m.actionY + Math.round(m.actionH * 0.22),
-        maxed ? '觉醒: 伤+28% 射速+5% 重置LV.1' : previewWeapon.shortTrait,
+        `${previewWeapon.passiveTitle} · ${previewWeapon.shortTrait}`,
         13,
-        maxed ? COLORS.awakenHi : COLORS.cream,
+        COLORS.cream,
     );
 
     // Middle-Right: Unlock / Equip Primary Button (x = 412, w = 176 -> hit [322, 502])
@@ -199,61 +184,37 @@ export function weaponsPage(
         },
     );
 
-    // Far-Right: Rice Upgrade / VISA Awaken Button (x = 598, w = 172 -> hit [510, 686])
+    // Far-Right: Enter Weapon Detail Page (Upgrade, Awaken & Full Stats live inside Detail Page)
     const canUp = unlocked && upCost !== null && meta.rice >= upCost;
     const canAwaken = maxed && awakenCost !== null && meta.visaCores >= awakenCost;
-    const upHitId = maxed ? 'weapon-awaken' : 'weapon-upgrade';
-    const upLabel = !unlocked
-        ? '需先解锁'
-        : !maxed
-            ? `强化 ${upCost}米`
-            : awakenCost === null
-                ? '已满觉 ✓'
-                : `觉醒 ${awakenCost}核心`;
-    const upFill = !unlocked
-        ? COLORS.disabledFill
-        : !maxed
-            ? (canUp ? COLORS.ctaFill : COLORS.badFill)
-            : awakenCost === null
-                ? COLORS.goodFill
-                : canAwaken
-                    ? COLORS.awakenFill
-                    : COLORS.badFill;
-    const upBorder = !unlocked
-        ? COLORS.disabledBorder
-        : !maxed
-            ? (canUp ? COLORS.ctaBorder : COLORS.badBorder)
-            : awakenCost === null
-                ? COLORS.goodBorder
-                : canAwaken
-                    ? COLORS.awakenBorder
-                    : COLORS.badBorder;
-    const upLip = !unlocked
-        ? COLORS.disabledLip
-        : !maxed
-            ? (canUp ? COLORS.ctaLip : COLORS.badLip)
-            : awakenCost === null
-                ? COLORS.goodLip
-                : canAwaken
-                    ? COLORS.awakenLip
-                    : COLORS.badLip;
-    const upHi = maxed && canAwaken ? COLORS.awakenHi : undefined;
+    const detSub = !unlocked
+        ? '查看完整属性 ▸'
+        : canAwaken
+            ? '可觉醒突破 ▸'
+            : canUp
+                ? '可强化升级 ▸'
+                : '详情与强化 ▸';
+    const detFill = canAwaken ? COLORS.awakenFill : canUp ? COLORS.ctaFill : COLORS.activeFill;
+    const detBorder = canAwaken ? COLORS.awakenBorder : canUp ? COLORS.ctaBorder : COLORS.cyanBright;
+    const detLip = canAwaken ? COLORS.awakenLip : canUp ? COLORS.ctaLip : COLORS.activeLip;
     button(
         cmds,
         hits,
         hover,
-        upHitId,
+        'open-weapon-detail',
         598,
         m.actionY,
-        upLabel,
+        '武器详情',
         172,
         m.actionH,
-        upFill,
-        upBorder,
+        detFill,
+        detBorder,
         Math.round(lerp(16, 18, t)),
         {
-            hi: upHi,
-            lip: upLip,
+            sub: detSub,
+            subColor: canAwaken ? COLORS.awakenHi : canUp ? COLORS.ctaHi : COLORS.cyanBright,
+            hi: canAwaken ? COLORS.awakenHi : COLORS.ctaHi,
+            lip: detLip,
             lipHeight: 5,
             pad: 2,
             rivets: false,

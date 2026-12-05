@@ -1,7 +1,7 @@
 import { BATTLE_CONFIG } from '../core/ZombieGateConfig';
 import type { RunModifiers } from '../core/ZombieGateModel';
 import {
-    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
+    ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
     HERO_DEFS, TALENT_DEFS, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
 } from './MetaDefs';
 import {
@@ -646,5 +646,25 @@ export function computeNextGoalHint(save: MetaSave): { text: string; targetPage:
 
     const nextStage = getMaxUnlockedStage(save);
     return { text: `前往挑战第 ${nextStage} 关，冲刺更高通关榜！`, targetPage: 'stages' };
+}
+
+export function claimAchievementMilestone(save: MetaSave, needCount: number): MetaActionResult {
+    const def = ACHIEVEMENT_MILESTONES.find(m => m.needCount === needCount);
+    if (!def) return { ok: false, reason: '未知阶段奖励', save };
+    const claimed = save.claimedAchievementMilestones ?? [];
+    if (claimed.indexOf(needCount) >= 0) {
+        return { ok: false, reason: '该阶段奖励已领取', save };
+    }
+    if (save.achievements.length < def.needCount) {
+        return { ok: false, reason: `还需达成 ${def.needCount - save.achievements.length} 项成就`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.claimedAchievementMilestones.push(def.needCount);
+    next.claimedAchievementMilestones.sort((a, b) => a - b);
+    next.rice += def.rewardRice;
+    next.visaCores += def.rewardVisa;
+    next.stats.totalRiceEarned += def.rewardRice;
+    next.stats.totalVisaEarned += def.rewardVisa;
+    return { ok: true, save: next };
 }
 

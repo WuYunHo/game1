@@ -1,6 +1,6 @@
 import { stageHpMultiplier } from '../core/ZombieGateConfig';
 import type {
-    AchievementDef, ArmoryWeaponDef, BlessingDef, BlessingId, HeatAffixDef, HeroDef,
+    AchievementDef, AchievementMilestoneDef, ArmoryWeaponDef, BlessingDef, BlessingId, HeatAffixDef, HeroDef,
     StageDef, StageThemeDef, TalentDef,
 } from './MetaTypes';
 
@@ -567,6 +567,13 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = Object.freeze([
         rewardRice: 240,
         rewardVisa: 3,
     },
+]);
+
+export const ACHIEVEMENT_MILESTONES: readonly AchievementMilestoneDef[] = Object.freeze([
+    Object.freeze({ needCount: 2, label: '初露锋芒', rewardRice: 120, rewardVisa: 1 }),
+    Object.freeze({ needCount: 4, label: '深海猎手', rewardRice: 260, rewardVisa: 2 }),
+    Object.freeze({ needCount: 6, label: '王牌舰长', rewardRice: 480, rewardVisa: 3 }),
+    Object.freeze({ needCount: 8, label: '深渊传说', rewardRice: 900, rewardVisa: 5 }),
 ]);
 
 export const DEFAULT_UNLOCKED_BLESSINGS: BlessingId[] = BLESSING_DEFS

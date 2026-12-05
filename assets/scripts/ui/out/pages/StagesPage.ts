@@ -11,11 +11,308 @@ import {
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
-    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
+    COLORS, CYBER, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, raritySlot, sectionDivider, segmentedBar,
+    lerp, lobbyDeckMetrics, pushCyberModalShell, pushIcon, raritySlot, sectionDivider, segmentedBar,
     shadowText, stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
+
+export function stagesModal(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    stagePage: number | undefined,
+    h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const overview = computeMetaOverview(meta);
+    const maxUnlocked = getMaxUnlockedStage(meta);
+    const maxPage = Math.floor((maxUnlocked - 1) / STAGES_PER_CHAPTER) + 1;
+    const defaultPage = Math.floor((meta.selectedStage - 1) / STAGES_PER_CHAPTER);
+    const pageIdx = Math.max(0, Math.min(maxPage, stagePage ?? defaultPage));
+    const chapterStages = getStageChapterList(pageIdx);
+    const firstId = chapterStages[0].id;
+    const lastId = chapterStages[chapterStages.length - 1].id;
+    const chapterTheme = getStageTheme(firstId);
+    const selectedDef = getStageDef(meta.selectedStage);
+
+    const m = pushCyberModalShell(
+        cmds,
+        hits,
+        hover,
+        'stg-modal',
+        'stages-close',
+        660,
+        716,
+        h,
+        safe,
+        { border: CYBER.cyan, accent: CYBER.gold },
+    );
+    const innerW = m.panelW - 44;
+    const cx = m.cx;
+    const my0 = m.y0;
+
+    // Header
+    shadowText(cmds, 'stg-modal-title', cx, my0 + 36, `深海推图 · 第 ${pageIdx + 1} 区`, 26, CYBER.gold);
+    text(cmds, 'stg-modal-sub', cx, my0 + 64, '通关当前关自动解锁下一关 · 每关全服固定同图', 13, '#9dd9e6');
+
+    // Chapter pager bar
+    const chapY = my0 + 104;
+    const chapH = 38;
+    const canPrev = pageIdx > 0;
+    const canNext = pageIdx < maxPage;
+    const pagerBtnW = 92;
+    const chapMidW = innerW - pagerBtnW * 2 - 16;
+    button(
+        cmds,
+        hits,
+        hover,
+        'stage-page-prev',
+        cx - innerW * 0.5 + pagerBtnW * 0.5,
+        chapY,
+        '◀ 上区',
+        pagerBtnW,
+        chapH,
+        canPrev ? COLORS.btnFill : COLORS.disabledFill,
+        canPrev ? COLORS.btnBorder : COLORS.disabledBorder,
+        15,
+        { pad: 2, rivets: false, disabled: !canPrev },
+    );
+    framePlaque(
+        cmds,
+        'stg-chap-plaque',
+        cx,
+        chapY,
+        chapMidW,
+        chapH,
+        COLORS.readoutFill,
+        chapterTheme.accent,
+        chapterTheme.accent,
+        { raised: false },
+    );
+    shadowText(
+        cmds,
+        'stg-chap-title',
+        cx,
+        chapY,
+        `第 ${firstId}-${lastId} 关 · ${chapterStages[0].themeName}（${chapterTheme.tag}）`,
+        16,
+        COLORS.ink,
+    );
+    button(
+        cmds,
+        hits,
+        hover,
+        'stage-page-next',
+        cx + innerW * 0.5 - pagerBtnW * 0.5,
+        chapY,
+        '下区 ▶',
+        pagerBtnW,
+        chapH,
+        canNext ? COLORS.btnFill : COLORS.disabledFill,
+        canNext ? COLORS.btnBorder : COLORS.disabledBorder,
+        15,
+        { pad: 2, rivets: false, disabled: !canNext },
+    );
+
+    // 5-stage horizontal selector row
+    const nodeY = my0 + 180;
+    const nodeH = 88;
+    const nodeGap = 10;
+    const nodeW = Math.floor((innerW - nodeGap * 4) / 5);
+    const firstNodeX = cx - innerW * 0.5 + nodeW * 0.5;
+    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: cx, y: nodeY, w: innerW - 40, h: 6, fill: '#0b1220', radius: 0 });
+    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: cx, y: nodeY, w: innerW - 44, h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
+
+    for (let i = 0; i < chapterStages.length; i++) {
+        const s = chapterStages[i];
+        const x = Math.round(firstNodeX + i * (nodeW + nodeGap));
+        const unlocked = isStageUnlocked(meta, s.id);
+        const cleared = isStageCleared(meta, s.id);
+        const selected = meta.selectedStage === s.id;
+        const hot = isHot(hover, x, nodeY, nodeW, nodeH);
+
+        const fill = selected
+            ? COLORS.activeFill
+            : cleared
+                ? '#172c26'
+                : unlocked
+                    ? COLORS.btnFill
+                    : COLORS.disabledFill;
+        const border = selected || hot
+            ? COLORS.brightGold
+            : s.isMilestone && unlocked
+                ? COLORS.ctaBorder
+                : cleared
+                    ? COLORS.goodBorder
+                    : unlocked
+                        ? COLORS.btnBorder
+                        : COLORS.disabledBorder;
+        const lip = selected ? COLORS.activeLip : unlocked ? COLORS.btnLip : COLORS.disabledLip;
+
+        framePlaque(
+            cmds,
+            `stg-card-${s.id}`,
+            x,
+            hot ? nodeY - 1 : nodeY,
+            nodeW,
+            nodeH,
+            fill,
+            border,
+            selected || hot ? COLORS.ctaHi : s.isMilestone ? COLORS.brightGold : COLORS.btnHi,
+            { raised: true, lip, lipHeight: 5, rivets: s.isMilestone },
+        );
+
+        text(
+            cmds,
+            `stg-tag-${s.id}`,
+            x,
+            nodeY - 27,
+            s.isMilestone ? '★ 节点守关' : `第 ${s.id} 关`,
+            12,
+            s.isMilestone ? COLORS.brightGold : unlocked ? COLORS.cyanBright : COLORS.dim,
+        );
+        shadowText(
+            cmds,
+            `stg-num-${s.id}`,
+            x,
+            nodeY + 1,
+            s.id < 10 ? `0${s.id}` : String(s.id),
+            24,
+            selected ? COLORS.brightGold : unlocked ? COLORS.ink : COLORS.dim,
+        );
+        const statusTxt = selected ? '出战中' : cleared ? '已通关 ✓' : unlocked ? '可挑战' : '未解锁';
+        const statusCol = selected ? COLORS.brightGold : cleared ? COLORS.goodBright : unlocked ? COLORS.cyanBright : COLORS.dim;
+        text(cmds, `stg-stat-${s.id}`, x, nodeY + 29, statusTxt, 12, statusCol);
+
+        hits.push({
+            id: `stage-action-${s.id}`,
+            x0: x - nodeW * 0.5 - 2,
+            x1: x + nodeW * 0.5 + 2,
+            y0: nodeY - nodeH * 0.5 - 2,
+            y1: nodeY + nodeH * 0.5 + 2,
+        });
+    }
+
+    // Selected stage detail card
+    const detailY = my0 + 298;
+    const detailH = 116;
+    framePlaque(
+        cmds,
+        'stg-detail',
+        cx,
+        detailY,
+        innerW,
+        detailH,
+        COLORS.navy,
+        selectedDef.isMilestone ? COLORS.brightGold : CYBER.cyanMid,
+        selectedDef.isMilestone ? COLORS.ctaHi : CYBER.cyan,
+        { raised: false, soulFlames: true },
+    );
+
+    const showJump = meta.selectedStage !== maxUnlocked || pageIdx !== Math.floor((maxUnlocked - 1) / STAGES_PER_CHAPTER);
+    const titleY = detailY - 32;
+    shadowText(
+        cmds,
+        'stg-det-title',
+        showJump ? cx - 80 : cx,
+        titleY,
+        `${selectedDef.fullTitle} · ${selectedDef.themeTag}`,
+        20,
+        selectedDef.isMilestone ? COLORS.brightGold : COLORS.ink,
+    );
+    if (showJump) {
+        button(
+            cmds,
+            hits,
+            hover,
+            'stage-go-latest',
+            cx + innerW * 0.5 - 82,
+            titleY,
+            `跳至第${maxUnlocked}关`,
+            140,
+            32,
+            COLORS.ctaFill,
+            COLORS.ctaBorder,
+            13,
+            { pad: 2, rivets: false, lipHeight: 3 },
+        );
+    }
+
+    const specY = detailY + 3;
+    cmds.push({ id: 'stg-det-well', kind: 'rect', x: cx, y: specY, w: innerW - 28, h: 28, fill: COLORS.well, stroke: '#1f2c45', line: 1, alpha: 0.78, radius: 0 });
+    text(
+        cmds,
+        'stg-det-spec',
+        cx,
+        specY,
+        `单局 ${selectedDef.duration}s · 基础难度 ×${selectedDef.baseDifficulty.toFixed(2)} · 米饭 ×${selectedDef.riceMul.toFixed(2)} · 首通 +${selectedDef.firstClearVisa}核心`,
+        13,
+        COLORS.cyanBright,
+    );
+    text(
+        cmds,
+        'stg-det-rule',
+        cx,
+        detailY + 35,
+        `全服固定同图 · 已通关 ${meta.highestClearedStage} 关 · 通关第 ${maxUnlocked} 关解锁第 ${maxUnlocked + 1} 关`,
+        13,
+        COLORS.muted,
+    );
+
+    // Affixes header & 2x2 grid
+    const afxHdrY = my0 + 382;
+    sectionDivider(cmds, 'stg-affix-hdr', cx, afxHdrY, innerW - 8, '危险词条 · 叠加增伤与米饭倍率', CYBER.gold, CYBER.cyanMid);
+
+    const afxGap = 12;
+    const afxW = Math.floor((innerW - afxGap) / 2);
+    const afxH = 84;
+    const afxStep = 96;
+    const afx0Y = my0 + 448;
+
+    for (let i = 0; i < HEAT_AFFIX_DEFS.length; i++) {
+        const a = HEAT_AFFIX_DEFS[i];
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = col === 0 ? cx - afxW * 0.5 - afxGap * 0.5 : cx + afxW * 0.5 + afxGap * 0.5;
+        const y = afx0Y + row * afxStep;
+        const on = meta.activeAffixes.indexOf(a.id) >= 0;
+        const hot = isHot(hover, x, y, afxW, afxH);
+
+        framePlaque(
+            cmds,
+            `afx-${a.id}`,
+            x,
+            hot ? y - 1 : y,
+            afxW,
+            afxH,
+            on ? COLORS.badFill : hot ? COLORS.btnHover : COLORS.btnFill,
+            on ? COLORS.badBorder : hot ? COLORS.brightGold : COLORS.btnBorder,
+            on ? COLORS.badHi : COLORS.btnHi,
+            { raised: true, lip: on ? COLORS.badLip : COLORS.btnLip, lipHeight: 5 },
+        );
+        raritySlot(cmds, `afx-well-${a.id}`, x - afxW * 0.5 + 34, y, 40, 40, on ? COLORS.badBorder : COLORS.readoutBorder, COLORS.well);
+        pushIcon(cmds, `afx-ico-${a.id}`, 'skull', x - afxW * 0.5 + 34, y, on ? COLORS.badBright : COLORS.dim, 2.2);
+        shadowText(cmds, `afx-name-${a.id}`, x - 14, y - 14, a.name, 18, on ? COLORS.brightGold : COLORS.ink);
+        text(cmds, `afx-pct-${a.id}`, x + afxW * 0.5 - 38, y - 14, `+${a.riceBonusPct}%`, 14, COLORS.goodBright);
+        text(cmds, `afx-desc-${a.id}`, x + 22, y + 16, a.desc, 13, COLORS.muted);
+        hits.push({ id: `toggle-affix-${a.id}`, x0: x - afxW * 0.5 - 2, x1: x + afxW * 0.5 + 2, y0: y - afxH * 0.5 - 2, y1: y + afxH * 0.5 + 2 });
+    }
+
+    // Bottom summary telemetry bar
+    const footY = m.y1 - 44;
+    framePlaque(cmds, 'stg-foot', cx, footY, innerW, 42, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
+    shadowText(
+        cmds,
+        'stg-foot-txt',
+        cx,
+        footY,
+        `综合难度 ×${overview.difficulty.toFixed(2)} · 综合米饭 ×${overview.riceMultiplier.toFixed(2)} · 最高通关 ${meta.highestClearedStage} 关`,
+        15,
+        COLORS.brightGold,
+    );
+}
 export function stagesPage(
     cmds: DrawCommand[],
     hits: OutOfMatchHit[],

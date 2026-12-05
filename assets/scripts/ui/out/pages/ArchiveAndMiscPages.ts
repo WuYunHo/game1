@@ -3,7 +3,7 @@ import {
     DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY, controlModeLabel, pixelQualityLabel,
 } from '../../combat/CombatHudUi';
 import {
-    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
+    ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
     HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
     computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
@@ -15,11 +15,332 @@ import { OUT_UI, type ArchiveTab, type OutOfMatchHit, type OutOfMatchState } fro
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
-    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
+    COLORS, CYBER, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
+    lerp, lobbyDeckMetrics, pushCyberModalShell, pushIcon, raritySlot, segmentedBar, shadowText,
     stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
+
+const ARCHIVE_PAGE_SIZE = 4;
+
+/**
+ * Large floating Cyberpunk Achievements & Blessings Modal:
+ * - Top-right `✕` close button + mask click to close
+ * - Top Stage Milestone Rewards strip (`阶段性奖励`: 2 / 4 / 6 / 8 achievements claimable!)
+ * - Single-column paginated list (`单列`, 4 roomy rows per page)
+ */
+export function archiveModal(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    tab: ArchiveTab,
+    rawPage: number,
+    h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const m = pushCyberModalShell(
+        cmds,
+        hits,
+        hover,
+        'arc-modal',
+        'archive-close',
+        660,
+        804,
+        h,
+        safe,
+        { border: CYBER.cyan, accent: CYBER.gold },
+    );
+    const cx = m.cx;
+    const my0 = m.y0;
+    const innerW = m.panelW - 44;
+    const doneCount = meta.achievements.length;
+    const claimedList = meta.claimedAchievementMilestones ?? [];
+
+    // Header
+    shadowText(cmds, 'arc-modal-title', cx, my0 + 36, '深海成就与祝福池', 26, CYBER.gold);
+    text(
+        cmds,
+        'arc-modal-sub',
+        cx,
+        my0 + 64,
+        `生涯：出战 ${meta.stats.runs} · 胜 ${meta.stats.wins} · 击破 ${meta.stats.totalKills} · 峰值 ${meta.stats.bestPeakUnits} 人`,
+        13,
+        '#9dd9e6',
+    );
+
+    // Sub-tabs row
+    const tabY = my0 + 104;
+    const tabGap = 10;
+    const tabW = Math.floor((innerW - tabGap * 2) / 3);
+    button(
+        cmds, hits, hover, 'archive-tab-ach',
+        cx - tabW - tabGap, tabY,
+        `成就 (${doneCount}/${ACHIEVEMENT_DEFS.length})`,
+        tabW, 40,
+        tab === 'ach' ? COLORS.activeFill : COLORS.btnFill,
+        tab === 'ach' ? COLORS.brightGold : COLORS.btnBorder,
+        15, { pad: 2, rivets: false },
+    );
+    button(
+        cmds, hits, hover, 'archive-tab-bless',
+        cx, tabY,
+        `祝福池 (${meta.unlockedBlessings.length}/${BLESSING_DEFS.length})`,
+        tabW, 40,
+        tab === 'bless' ? COLORS.activeFill : COLORS.btnFill,
+        tab === 'bless' ? COLORS.brightGold : COLORS.btnBorder,
+        15, { pad: 2, rivets: false },
+    );
+    button(
+        cmds, hits, hover, 'help',
+        cx + tabW + tabGap, tabY,
+        '新手指南',
+        tabW, 40,
+        COLORS.btnFill, COLORS.btnBorder,
+        15, { pad: 2, rivets: false },
+    );
+
+    // Top Stage Milestone Rewards Panel (`阶段性奖励`)
+    const msH = 140;
+    const msTop = my0 + 134;
+    const msY = msTop + msH * 0.5;
+    framePlaque(
+        cmds,
+        'arc-ms-box',
+        cx,
+        msY,
+        innerW,
+        msH,
+        '#0c1322',
+        CYBER.gold,
+        CYBER.cyan,
+        { raised: false, soulFlames: true },
+    );
+
+    if (tab === 'ach') {
+        const msRatio = Math.max(0, Math.min(1, doneCount / Math.max(1, ACHIEVEMENT_DEFS.length)));
+        shadowText(cmds, 'arc-ms-title', cx - innerW * 0.5 + 84, msTop + 18, '◆ 阶段性奖励', 16, CYBER.gold);
+        text(cmds, 'arc-ms-prog', cx + innerW * 0.5 - 86, msTop + 18, `成就进度 ${doneCount} / ${ACHIEVEMENT_DEFS.length}`, 13, CYBER.cyan);
+
+        // Electric-cyan progress rail
+        const barW = innerW - 36;
+        const barY = msTop + 40;
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 8, fill: '#060a12', stroke: '#24304a', line: 1, radius: 0 });
+        if (msRatio > 0) {
+            const fillW = Math.max(8, Math.round(barW * msRatio));
+            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 4, fill: CYBER.cyan, radius: 0 });
+        }
+
+        // 4 Claimable Milestone Reward Cards
+        const gap = 10;
+        const cardW = Math.floor((innerW - 28 - gap * 3) / 4);
+        const cardH = 74;
+        const cardY = msTop + 92;
+        const startX = cx - (innerW - 28) * 0.5 + cardW * 0.5;
+
+        for (let i = 0; i < ACHIEVEMENT_MILESTONES.length; i++) {
+            const ms = ACHIEVEMENT_MILESTONES[i];
+            const mx = Math.round(startX + i * (cardW + gap));
+            const reached = doneCount >= ms.needCount;
+            const claimed = claimedList.indexOf(ms.needCount) >= 0;
+            const claimable = reached && !claimed;
+            const hot = isHot(hover, mx, cardY, cardW, cardH);
+
+            // Milestone tick dot on the progress rail above card
+            cmds.push({
+                id: `arc-ms-pip-${ms.needCount}`,
+                kind: 'rect',
+                x: mx,
+                y: barY,
+                w: reached ? 10 : 7,
+                h: reached ? 10 : 7,
+                fill: claimed ? COLORS.goodBorder : claimable ? CYBER.gold : '#1c263b',
+                stroke: reached ? '#ffffff' : '#3f537a',
+                line: 1.5,
+                radius: 0,
+            });
+
+            framePlaque(
+                cmds,
+                `arc-ms-card-${ms.needCount}`,
+                mx,
+                hot ? cardY - 1 : cardY,
+                cardW,
+                cardH,
+                claimed ? '#112922' : claimable ? COLORS.ctaFill : hot ? COLORS.btnHover : COLORS.btnFill,
+                claimed ? COLORS.goodBorder : claimable ? CYBER.gold : hot ? CYBER.cyan : COLORS.readoutBorder,
+                claimed ? COLORS.goodHi : claimable ? COLORS.ctaHi : CYBER.cyan,
+                { raised: claimable || hot, pixelDots: claimable, lipHeight: 4 },
+            );
+            text(
+                cmds,
+                `arc-ms-need-${ms.needCount}`,
+                mx,
+                cardY - 22,
+                `${ms.needCount}项 · ${ms.label}`,
+                11,
+                claimed ? COLORS.goodBright : claimable ? COLORS.ctaHi : COLORS.cyanBright,
+            );
+            shadowText(
+                cmds,
+                `arc-ms-rew-${ms.needCount}`,
+                mx,
+                cardY + 1,
+                `+${ms.rewardRice}米 +${ms.rewardVisa}核`,
+                13,
+                claimed ? COLORS.muted : COLORS.ink,
+            );
+            const stateTxt = claimed ? '已领取 ✓' : claimable ? '点击领取!' : `差 ${ms.needCount - doneCount} 项`;
+            const stateCol = claimed ? COLORS.goodBright : claimable ? COLORS.ctaHi : COLORS.dim;
+            text(cmds, `arc-ms-st-${ms.needCount}`, mx, cardY + 23, stateTxt, 12, stateCol);
+
+            hits.push({
+                id: `claim-milestone-${ms.needCount}`,
+                x0: mx - cardW * 0.5 - 2,
+                x1: mx + cardW * 0.5 + 2,
+                y0: cardY - cardH * 0.5 - 2,
+                y1: cardY + cardH * 0.5 + 2,
+            });
+        }
+    } else {
+        const uCount = meta.unlockedBlessings.length;
+        const uRatio = Math.max(0, Math.min(1, uCount / Math.max(1, BLESSING_DEFS.length)));
+        shadowText(cmds, 'arc-ms-title', cx - innerW * 0.5 + 94, msTop + 26, '◆ 祝福池收集进度', 16, CYBER.gold);
+        text(cmds, 'arc-ms-prog', cx + innerW * 0.5 - 88, msTop + 26, `已解锁 ${uCount} / ${BLESSING_DEFS.length}`, 14, CYBER.cyan);
+        const barW = innerW - 36;
+        const barY = msTop + 62;
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 10, fill: '#060a12', stroke: '#24304a', line: 1, radius: 0 });
+        if (uRatio > 0) {
+            const fillW = Math.max(8, Math.round(barW * uRatio));
+            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 6, fill: CYBER.cyan, radius: 0 });
+        }
+        text(cmds, 'arc-ms-tip', cx, msTop + 104, '花费 VISA 核心解锁稀有祝福后，开局三选一即可刷新出强力高收益词条', 14, COLORS.muted);
+    }
+
+    // Single-Column Paginated List (`单列`, 4 rows per page)
+    const listTop = msTop + msH + 14;
+    const pagerY = m.y1 - 38;
+    const listAvailH = Math.max(240, (pagerY - 26) - listTop);
+    const rowGap = 10;
+    const rowH = Math.min(96, Math.floor((listAvailH - rowGap * (ARCHIVE_PAGE_SIZE - 1)) / ARCHIVE_PAGE_SIZE));
+    const row0Y = Math.round(listTop + rowH * 0.5);
+
+    const totalItems = tab === 'ach' ? ACHIEVEMENT_DEFS.length : BLESSING_DEFS.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / ARCHIVE_PAGE_SIZE));
+    const pageIdx = Math.max(0, Math.min(totalPages - 1, Math.floor(rawPage)));
+    const startIdx = pageIdx * ARCHIVE_PAGE_SIZE;
+
+    if (tab === 'ach') {
+        const pageItems = ACHIEVEMENT_DEFS.slice(startIdx, startIdx + ARCHIVE_PAGE_SIZE);
+        for (let i = 0; i < pageItems.length; i++) {
+            const a = pageItems[i];
+            const y = row0Y + i * (rowH + rowGap);
+            const done = meta.achievements.indexOf(a.id) >= 0;
+
+            framePlaque(
+                cmds,
+                `arc-ach-${a.id}`,
+                cx,
+                y,
+                innerW,
+                rowH,
+                done ? '#112922' : COLORS.readoutFill,
+                done ? COLORS.goodBorder : CYBER.steel,
+                done ? COLORS.goodHi : CYBER.cyanMid,
+                { raised: false },
+            );
+            const iconX = cx - innerW * 0.5 + 42;
+            raritySlot(cmds, `arc-ach-well-${a.id}`, iconX, y, 44, 44, done ? COLORS.goodBorder : CYBER.tick, COLORS.well);
+            pushIcon(cmds, `arc-ach-ico-${a.id}`, done ? 'check' : 'medal', iconX, y, done ? COLORS.goodBright : COLORS.muted, 2.3);
+
+            const infoX = cx - 44;
+            shadowText(cmds, `arc-ach-name-${a.id}`, infoX, y - 16, a.name, 19, done ? COLORS.goodBright : COLORS.ink);
+            text(cmds, `arc-ach-desc-${a.id}`, infoX, y + 16, a.desc, 14, COLORS.muted);
+
+            const rightX = cx + innerW * 0.5 - 102;
+            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x: rightX, y: y - 15, w: 172, h: 26, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.84, radius: 0 });
+            cmds.push({ id: `arc-ach-rewbar-${a.id}`, kind: 'rect', x: rightX - 84, y: y - 15, w: 3, h: 22, fill: done ? COLORS.goodBorder : CYBER.gold, radius: 0 });
+            text(cmds, `arc-ach-rew-${a.id}`, rightX + 2, y - 15, `+${a.rewardRice}米饭 +${a.rewardVisa}核心`, 13, CYBER.gold);
+            text(cmds, `arc-ach-st-${a.id}`, rightX, y + 18, done ? '已达成 ✓' : '未达成', 14, done ? COLORS.goodBright : COLORS.dim);
+        }
+    } else {
+        const pageItems = BLESSING_DEFS.slice(startIdx, startIdx + ARCHIVE_PAGE_SIZE);
+        for (let i = 0; i < pageItems.length; i++) {
+            const b = pageItems[i];
+            const y = row0Y + i * (rowH + rowGap);
+            const unlocked = meta.unlockedBlessings.indexOf(b.id) >= 0;
+            const canBuy = !unlocked && meta.visaCores >= b.unlockVisa;
+            const hot = !unlocked && isHot(hover, cx, y, innerW, rowH);
+
+            framePlaque(
+                cmds,
+                `arc-bls-${b.id}`,
+                cx,
+                hot ? y - 1 : y,
+                innerW,
+                rowH,
+                unlocked ? COLORS.readoutFill : canBuy ? COLORS.btnFill : COLORS.disabledFill,
+                hot ? CYBER.gold : unlocked ? CYBER.cyanMid : canBuy ? COLORS.ctaBorder : COLORS.disabledBorder,
+                unlocked ? CYBER.cyan : COLORS.ctaHi,
+                { raised: !unlocked, lip: canBuy ? COLORS.btnLip : COLORS.disabledLip, lipHeight: 4 },
+            );
+            const iconX = cx - innerW * 0.5 + 42;
+            raritySlot(cmds, `arc-bls-well-${b.id}`, iconX, y, 44, 44, unlocked ? CYBER.cyan : CYBER.gold, COLORS.well);
+            pushIcon(cmds, `arc-bls-ico-${b.id}`, unlocked ? 'blessing' : 'lock', iconX, y, unlocked ? COLORS.cyanBright : CYBER.gold, 2.3);
+
+            const infoX = cx - 44;
+            shadowText(cmds, `arc-bls-name-${b.id}`, infoX, y - 24, b.name, 18, unlocked ? COLORS.ink : CYBER.gold);
+            text(cmds, `arc-bls-g-${b.id}`, infoX, y + 1, `▲ ${b.benefitText}`, 13, COLORS.goodBright);
+            text(cmds, `arc-bls-b-${b.id}`, infoX, y + 23, `▼ ${b.costText}`, 13, COLORS.badBright);
+
+            const rightX = cx + innerW * 0.5 - 92;
+            cmds.push({
+                id: `arc-bls-bbg-${b.id}`,
+                kind: 'rect',
+                x: rightX,
+                y,
+                w: 152,
+                h: 36,
+                fill: unlocked ? '#0d2633' : canBuy ? '#4a3108' : COLORS.well,
+                stroke: unlocked ? CYBER.cyan : canBuy ? CYBER.gold : '#24304a',
+                line: 1.5,
+                radius: 0,
+            });
+            text(
+                cmds,
+                `arc-bls-st-${b.id}`,
+                rightX,
+                y,
+                unlocked ? '已解锁 ✓' : `解锁 ${b.unlockVisa}核心`,
+                14,
+                unlocked ? CYBER.cyan : canBuy ? CYBER.gold : COLORS.muted,
+            );
+            if (!unlocked) {
+                hits.push({ id: `unlock-blessing-${b.id}`, x0: cx - innerW * 0.5 - 2, x1: cx + innerW * 0.5 + 2, y0: y - rowH * 0.5 - 2, y1: y + rowH * 0.5 + 2 });
+            }
+        }
+    }
+
+    // Bottom pagination controls
+    const canPrev = pageIdx > 0;
+    const canNext = pageIdx < totalPages - 1;
+    button(
+        cmds, hits, hover, 'archive-page-prev',
+        cx - 156, pagerY, '◀ 上页', 124, 36,
+        canPrev ? COLORS.btnFill : COLORS.disabledFill,
+        canPrev ? COLORS.btnBorder : COLORS.disabledBorder,
+        15, { pad: 2, rivets: false, disabled: !canPrev },
+    );
+    cmds.push({ id: 'arc-page-pill', kind: 'rect', x: cx, y: pagerY, w: 140, h: 32, fill: COLORS.well, stroke: CYBER.steel, line: 1.5, radius: 0 });
+    text(cmds, 'arc-page-txt', cx, pagerY, `${pageIdx + 1} / ${totalPages} 页`, 14, COLORS.muted);
+    button(
+        cmds, hits, hover, 'archive-page-next',
+        cx + 156, pagerY, '下页 ▶', 124, 36,
+        canNext ? COLORS.btnFill : COLORS.disabledFill,
+        canNext ? COLORS.btnBorder : COLORS.disabledBorder,
+        15, { pad: 2, rivets: false, disabled: !canNext },
+    );
+}
 export function archivePage(
     cmds: DrawCommand[],
     hits: OutOfMatchHit[],
@@ -286,46 +607,29 @@ export function settingsModal(
 ) {
     const quality = state.pixelQuality ?? DEFAULT_PIXEL_QUALITY;
     const controlMode = state.controlMode ?? DEFAULT_CONTROL_MODE;
-    const uh = usableHeight(h, safe);
-    const panelW = Math.min(620, 720 - safe.left - safe.right - 24);
-    const panelH = 596;
-    const minY = safe.top + Math.ceil(panelH * 0.5) + 12;
-    const maxY = h - safe.bottom - Math.ceil(panelH * 0.5) - 12;
-    const rawY = Math.round(safe.top + uh * 0.5);
-    const cy = minY <= maxY ? Math.max(minY, Math.min(maxY, rawY)) : Math.round(h * 0.5);
-    const cx = 360;
-    const rowW = panelW - 56;
+    const m = pushCyberModalShell(
+        cmds,
+        hits,
+        hover,
+        'set-modal',
+        'settings-close',
+        620,
+        504,
+        h,
+        safe,
+        { border: CYBER.cyan, accent: CYBER.gold },
+    );
+    const cx = m.cx;
+    const my0 = m.y0;
+    const rowW = m.panelW - 52;
     const leftX = cx - rowW * 0.5;
     const iconX = leftX + 42;
-    const labelX = leftX + 206;
-    const valW = Math.min(188, Math.round(rowW * 0.34));
-    const valX = cx + rowW * 0.5 - valW * 0.5 - 16;
+    const labelX = leftX + 204;
+    const valW = Math.min(184, Math.round(rowW * 0.34));
+    const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
 
-    cmds.push({
-        id: 'set-modal-scrim',
-        kind: 'rect',
-        x: 360,
-        y: h * 0.5,
-        w: 720,
-        h,
-        fill: COLORS.abyss,
-        alpha: 0.62,
-        radius: 0,
-    });
-    framePlaque(
-        cmds,
-        'set-modal-panel',
-        cx,
-        cy,
-        panelW,
-        panelH,
-        COLORS.navy,
-        COLORS.arcane,
-        COLORS.arcaneBright,
-        { raised: false, rivets: true, rivetColor: COLORS.brightGold, soulFlames: true, flameTone: 'cyan' },
-    );
-    shadowText(cmds, 'set-modal-title', cx, cy - 244, '系统设置', 30, COLORS.brightGold);
-    text(cmds, 'set-modal-sub', cx, cy - 204, '调整游戏内像素画质与操作模式', 15, COLORS.arcaneBright);
+    shadowText(cmds, 'set-modal-title', cx, my0 + 40, '系统设置', 28, CYBER.gold);
+    text(cmds, 'set-modal-sub', cx, my0 + 72, '调整游戏内像素画质与操作模式', 14, '#9dd9e6');
 
     const rows: Array<{
         id: string;
@@ -340,8 +644,8 @@ export function settingsModal(
     }> = [
         {
             id: 'setting-quality',
-            y: cy - 118,
-            h: 96,
+            y: my0 + 154,
+            h: 92,
             title: '画质',
             sub: '像素分辨率 · 1 / 1/2 / 1/4',
             value: pixelQualityLabel(quality),
@@ -350,8 +654,8 @@ export function settingsModal(
         },
         {
             id: 'setting-0',
-            y: cy - 4,
-            h: 96,
+            y: my0 + 260,
+            h: 92,
             title: '操作模式',
             sub: controlMode === 'gesture' ? '手指左右拖动 · 跟指换道' : '屏幕左右按键 · 点击换道',
             value: controlModeLabel(controlMode),
@@ -360,8 +664,8 @@ export function settingsModal(
         },
         {
             id: 'setting-reset',
-            y: cy + 102,
-            h: 76,
+            y: my0 + 362,
+            h: 80,
             title: '局外存档',
             sub: state.resetConfirmPending ? '再次点击确认清空全部进度！' : '清空米饭 / 核心 / 天赋进度',
             value: state.resetConfirmPending ? '确认清空' : '重置存档',
@@ -387,12 +691,12 @@ export function settingsModal(
             r.warn ? COLORS.badHi : hot ? COLORS.ctaHi : COLORS.btnHi,
             { raised: true, lip: r.warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
         );
-        raritySlot(cmds, `set-modal-well-${i}`, iconX, drawY, 46, 46, r.warn ? COLORS.badBorder : r.iconColor, COLORS.well);
-        pushIcon(cmds, `set-modal-ico-${i}`, r.icon, iconX, drawY, r.iconColor, 2.5);
-        shadowText(cmds, `set-modal-lbl-${i}`, labelX, drawY - 14, r.title, 22, COLORS.ink);
-        text(cmds, `set-modal-sub-${i}`, labelX, drawY + 16, r.sub, 14, r.warn ? COLORS.badBright : COLORS.muted);
-        raritySlot(cmds, `set-modal-valbg-${i}`, valX, drawY, valW, 42, r.warn ? COLORS.badBorder : COLORS.gold, COLORS.well);
-        text(cmds, `set-modal-val-${i}`, valX, drawY, `${r.value} ▸`, 17, r.warn ? COLORS.badBright : COLORS.brightGold);
+        raritySlot(cmds, `set-modal-well-${i}`, iconX, drawY, 44, 44, r.warn ? COLORS.badBorder : r.iconColor, COLORS.well);
+        pushIcon(cmds, `set-modal-ico-${i}`, r.icon, iconX, drawY, r.iconColor, 2.4);
+        shadowText(cmds, `set-modal-lbl-${i}`, labelX, drawY - 14, r.title, 21, COLORS.ink);
+        text(cmds, `set-modal-sub-${i}`, labelX, drawY + 15, r.sub, 13, r.warn ? COLORS.badBright : COLORS.muted);
+        raritySlot(cmds, `set-modal-valbg-${i}`, valX, drawY, valW, 40, r.warn ? COLORS.badBorder : COLORS.gold, COLORS.well);
+        text(cmds, `set-modal-val-${i}`, valX, drawY, `${r.value} ▸`, 16, r.warn ? COLORS.badBright : COLORS.brightGold);
         hits.push({
             id: r.id,
             x0: cx - rowW * 0.5 - 2,
@@ -402,21 +706,7 @@ export function settingsModal(
         });
     }
 
-    button(
-        cmds,
-        hits,
-        hover,
-        'settings-close',
-        cx,
-        cy + 216,
-        '关闭设置',
-        300,
-        68,
-        COLORS.ctaFill,
-        COLORS.ctaBorder,
-        22,
-        { icon: 'check', iconColor: COLORS.ctaHi, hi: COLORS.ctaHi, lip: COLORS.ctaLip, pad: 2 },
-    );
+    text(cmds, 'set-modal-hint', cx, m.y1 - 36, '点击空白遮罩或右上角 ✕ 关闭', 13, COLORS.dim);
 }
 
 export function settingsPage(

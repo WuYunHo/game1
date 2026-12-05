@@ -963,16 +963,16 @@ function pushFloatText(
     cmds.push({ id, kind: 'text', x, y, text, size, bold: true, fill });
 }
 
-/** Cyberpunk optical corner telemetry ticks for combat modals. */
+/** Cyberpunk optical corner telemetry ticks for combat modals (clear of top-right close button). */
 function pushCombatSoulFlames(cmds: DrawCommand[], id: string, cx: number, cy: number, w: number, h: number) {
     const x1 = cx + w * 0.5;
     const y0 = cy - h * 0.5;
     const x0 = cx - w * 0.5;
     const y1 = cy + h * 0.5;
     const graphicsCommands: DrawCommand[] = [
-        { id: `${id}-tr0`, kind: 'rect', x: x1 - 12, y: y0 + 10, w: 5, h: 5, fill: '#ff2a6d', radius: 0 },
-        { id: `${id}-tr1`, kind: 'rect', x: x1 - 21, y: y0 + 10, w: 4, h: 4, fill: '#00f0ff', radius: 0 },
-        { id: `${id}-tr2`, kind: 'rect', x: x1 - 29, y: y0 + 10, w: 4, h: 4, fill: '#f5d27a', radius: 0 },
+        { id: `${id}-tr0`, kind: 'rect', x: x1 - 62, y: y0 + 10, w: 5, h: 5, fill: '#ff2a6d', radius: 0 },
+        { id: `${id}-tr1`, kind: 'rect', x: x1 - 71, y: y0 + 10, w: 4, h: 4, fill: '#00f0ff', radius: 0 },
+        { id: `${id}-tr2`, kind: 'rect', x: x1 - 79, y: y0 + 10, w: 4, h: 4, fill: '#f5d27a', radius: 0 },
         { id: `${id}-bl0`, kind: 'rect', x: x0 + 12, y: y1 - 10, w: 5, h: 5, fill: '#00f0ff', radius: 0 },
         { id: `${id}-bl1`, kind: 'rect', x: x0 + 21, y: y1 - 10, w: 10, h: 3, fill: '#f5d27a', radius: 0 },
     ];
@@ -1587,16 +1587,21 @@ function drawControlPopup(
     const close = controlCloseHit(H);
     const closeHot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1
         && hover.y >= close.y0 && hover.y <= close.y1);
+    const closeDim = closeHot ? 44 : 40;
     pushPixelPlaque(
-        cmds, 'ctrlClose', close.cx, close.cy,
-        closeHot ? COMBAT_HUD.closeW + 4 : COMBAT_HUD.closeW,
-        closeHot ? COMBAT_HUD.closeH + 4 : COMBAT_HUD.closeH,
-        closeHot ? '#cf972e' : '#b88422',
-        '#f7d883',
-        '#fff3cc',
-        { pixelDots: true, lipHeight: 7 },
+        cmds, 'ctrlClose', close.cx, closeHot ? close.cy - 1 : close.cy,
+        closeDim, closeDim,
+        closeHot ? '#6e162e' : '#151c2c',
+        closeHot ? '#ff2a6d' : '#24c8d8',
+        closeHot ? '#ff94b6' : '#00f0ff',
+        { pixelDots: true, lipHeight: 4 },
     );
-    pushHudText(cmds, 'ctrlCloseText', close.cx, close.cy, '关闭', 24, '#ffffff');
+    pushShadowHudText(cmds, 'ctrlCloseText', close.cx, closeHot ? close.cy - 1 : close.cy, '✕', 20, closeHot ? '#ffffff' : '#f5d27a');
+    cmds.push({
+        id: 'ctrlMaskHint', kind: 'text',
+        x, y: y + COMBAT_HUD.popupH * 0.5 - 30,
+        text: '点击空白遮罩或右上角 ✕ 关闭', size: 13, bold: true, fill: '#5c6b88',
+    });
 }
 
 function drawControlOption(
@@ -2025,18 +2030,19 @@ function drawLeaderboard(
     );
     pushHudText(cmds, 'lbNextText', nextBox.cx, (nextHot ? nextBox.cy - 1 : nextBox.cy) - 2, '下页 ▶', 15, canNext ? '#f5f7fa' : '#58627a');
 
-    // Close Button (champagne-gold CTA)
+    // Top-Right `✕` Close Button anchored to upper-right corner of modal frame
     const close = leaderboardCloseHit(H);
     const hot = hitInBox(hover, close);
     const closeY = hot ? close.cy - 1 : close.cy;
+    const closeDim = hot ? 44 : 40;
     pushPixelPlaque(
-        cmds, 'lbClose', close.cx, closeY, LB_UI.closeW, LB_UI.closeH,
-        hot ? '#cf972e' : '#b88422',
-        '#f7d883',
-        '#fff3cc',
-        { pixel: 4, pixelDots: true, lipHeight: 8 },
+        cmds, 'lbClose', close.cx, closeY, closeDim, closeDim,
+        hot ? '#6e162e' : '#151c2c',
+        hot ? '#ff2a6d' : '#24c8d8',
+        hot ? '#ff94b6' : '#00f0ff',
+        { pixel: 3, pixelDots: true, lipHeight: 4 },
     );
-    pushShadowHudText(cmds, 'lbCloseText', close.cx, closeY - 3, '关闭', 24, '#ffffff');
+    pushShadowHudText(cmds, 'lbCloseText', close.cx, closeY, '✕', 20, hot ? '#ffffff' : '#f5d27a');
 }
 
 /** Compose standalone friend-board overlay for out-of-match screens. */

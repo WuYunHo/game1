@@ -6,7 +6,9 @@ import type { SafeAreaInsets } from '../SafeArea';
 export type OutOfMatchPage =
     | 'lobby'
     | 'heroes'
+    | 'hero-detail'
     | 'weapons'
+    | 'weapon-detail'
     | 'blessing'
     | 'talents'
     | 'armory'
@@ -20,6 +22,35 @@ export type HeroTab = 'roster' | 'talents' | 'armory';
 export type ArchiveTab = 'ach' | 'bless';
 export type MatchResult = 'won' | 'lost' | null;
 export type HeroModelVersion = 'test' | 'legacy';
+
+export type UpgradeCelebrationKind =
+    | 'hero-upgrade'
+    | 'hero-awaken'
+    | 'weapon-upgrade'
+    | 'weapon-awaken'
+    | 'weapon-unlock';
+
+export type UpgradeCelebrationState = {
+    kind: UpgradeCelebrationKind;
+    targetId: HeroId | WeaponId;
+    title: string;
+    subtitle: string;
+    statPopup: string;
+    accent: string;
+    elapsed: number;
+    duration: number;
+    burstId: number;
+    isMaxLevel?: boolean;
+};
+
+export type OutOfMatchFeedbackEvent =
+    | { type: 'hero-upgrade'; heroId: HeroId; newLevel: number; isMax: boolean }
+    | { type: 'hero-awaken'; heroId: HeroId; awakenLevel: number }
+    | { type: 'weapon-upgrade'; weaponId: WeaponId; newLevel: number; isMax: boolean }
+    | { type: 'weapon-awaken'; weaponId: WeaponId; awakenLevel: number }
+    | { type: 'weapon-unlock'; weaponId: WeaponId }
+    | { type: 'talent-awaken'; talentId: string; awakenLevel: number }
+    | { type: 'error' };
 
 export type OutOfMatchState = {
     page: OutOfMatchPage;
@@ -49,12 +80,20 @@ export type OutOfMatchState = {
     heroModelVersion?: HeroModelVersion;
     /** Whether the floating settings modal is currently open over the active page. */
     settingsOpen?: boolean;
+    /** Whether the floating stages modal is currently open over the active page. */
+    stagesOpen?: boolean;
+    /** Whether the floating achievements/archive modal is currently open over the active page. */
+    archiveOpen?: boolean;
+    /** 0-based page index inside the single-column archive modal list. */
+    archivePage?: number;
     resetConfirmPending?: boolean;
     toast?: string;
     /** True in Cocos runtime when CombatTrack3D renders a live 3D voxel backdrop behind UI. */
     hasLive3dBackdrop?: boolean;
     /** Optional monotonic animation clock (seconds) for gentle ambient glow in 2D preview. */
     clock?: number;
+    /** Active exaggerated celebration VFX played when upgrading, awakening, or unlocking a hero/weapon. */
+    upgradeFx?: UpgradeCelebrationState | null;
     /** Optional per-frame safe-area override (defaults to global SafeArea insets). */
     safeArea?: Partial<SafeAreaInsets>;
 };
@@ -70,7 +109,7 @@ export type OutOfMatchHit = {
 export const OUT_UI = Object.freeze({
     width: 720,
     topBarY: 50,
-    navW: 124,
+    navW: 196,
     navH: 84,
     buttonW: 354,
     buttonH: 78,

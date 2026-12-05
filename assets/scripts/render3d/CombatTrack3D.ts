@@ -24,7 +24,7 @@ import { getArmoryDef } from '../meta/index';
 import {
     DEFAULT_PIXEL_QUALITY, pixelQualityScale, type PixelQuality,
 } from '../ui/combat/CombatHudUi';
-import type { HeroModelVersion } from '../ui/out/OutOfMatchTypes';
+import type { HeroModelVersion, UpgradeCelebrationState } from '../ui/out/OutOfMatchTypes';
 
 /** Lane 0 is screen-left. This camera shows world +X on the left, so left lane uses +X. */
 const LANE_X = [2.15, 0, -2.15];
@@ -62,6 +62,7 @@ export type OutOfMatchShowcaseState = {
     initialUnits: number;
     result?: 'won' | 'lost' | null;
     activeAffixesCount?: number;
+    upgradeFx?: UpgradeCelebrationState | null;
 };
 
 const STAGE_ATMOSPHERE_HEX: readonly string[] = [
@@ -755,10 +756,15 @@ export class CombatTrack3D {
         this.applyAtmosphere(state.stage || 1);
 
         const page = state.page;
-        const isHeroTurntable = page === 'heroes' && (!state.heroTab || state.heroTab === 'roster');
-        const isWeaponTurntable = page === 'weapons' || page === 'armory' || (page === 'heroes' && state.heroTab === 'armory');
+        const isHeroTurntable = page === 'hero-detail' || (page === 'heroes' && (!state.heroTab || state.heroTab === 'roster'));
+        const isWeaponTurntable = page === 'weapon-detail' || page === 'weapons' || page === 'armory' || (page === 'heroes' && state.heroTab === 'armory');
         const isStaticVista = page === 'lobby' || isHeroTurntable || isWeaponTurntable || page === 'results';
         const virtualPlayerY = isStaticVista ? 0 : clock * 0.65;
+
+        const fx = (isHeroTurntable || isWeaponTurntable) ? state.upgradeFx : null;
+        const fxT = fx ? Math.max(0, Math.min(1, fx.elapsed / Math.max(0.25, fx.duration))) : 1;
+        const fxActive = Boolean(fx && fxT < 1);
+        const fxAwaken = Boolean(fx && (fx.kind === 'hero-awaken' || fx.kind === 'weapon-awaken'));
 
         this.layoutRoad(virtualPlayerY);
         this.layoutTunnel(virtualPlayerY);
@@ -768,8 +774,13 @@ export class CombatTrack3D {
             this.tmpLookAt.set(0, 0.25, 4.0);
             this.camNode.lookAt(this.tmpLookAt);
         } else if (isHeroTurntable || isWeaponTurntable) {
-            this.camNode.setPosition(0, 2.02, -4.45);
-            this.tmpLookAt.set(0, 0.34, 4.0);
+            const shakeEnv = fxActive ? Math.max(0, 1 - fxT / 0.34) : 0;
+            const shakeAmp = shakeEnv * shakeEnv * (fxAwaken ? 0.26 : 0.16);
+            const sx = shakeAmp > 0.002 ? Math.sin(clock * 64) * shakeAmp : 0;
+            const sy = shakeAmp > 0.002 ? Math.cos(clock * 73) * shakeAmp * 0.72 : 0;
+            const zoomPunch = fxActive ? Math.sin(Math.min(1, fxT / 0.45) * Math.PI) * (fxAwaken ? 0.42 : 0.26) : 0;
+            this.camNode.setPosition(sx, 2.02 + sy, -4.45 + zoomPunch);
+            this.tmpLookAt.set(0, 0.34 + zoomPunch * 0.22, 4.0);
             this.camNode.lookAt(this.tmpLookAt);
         } else if (page === 'results') {
             this.camNode.setPosition(Math.sin(clock * 0.8) * 0.30, 2.15, -5.2);
@@ -790,29 +801,109 @@ export class CombatTrack3D {
         const previewWDef = getArmoryDef(state.previewWeaponId ?? state.weaponId ?? state.equippedWeaponTier);
         const glowTex = this.pixelTexs.lampGlow!;
 
+        const emitShowcaseUpgrade3dFx = (accent: string) => {
+            if (!fx || !fxActive) return;
+            const primary = fxAwaken ? '#e0aaff' : accent;
+            const secondary = fxAwaken ? '#00f0ff' : '#ffd866';
+            const tertiary = fxAwaken ? '#ff4da6' : '#ffffff';
+            const beamFade = fxT < 0.14 ? fxT / 0.14 : Math.pow(1 - (fxT - 0.14) / 0.86, 1.35);
+
+            // Towering additive 3D light pillar & blazing pedestal burst
+            if (beamFade > 0.02) {
+                const pw = (fxAwaken ? 3.2 : 2.5) * (0.65 + beamFade * 0.55);
+                this.glowBatch?.pushUpright(0, 1.9, 4.15, pw, 5.4, primary, beamFade * 0.72);
+                this.glowBatch?.pushUpright(0, 1.8, 4.10, pw * 0.52, 5.0, secondary, beamFade * 0.84);
+                this.glowBatch?.pushUpright(0, 1.6, 4.05, pw * 0.26, 4.4, '#ffffff', beamFade * 0.90);
+                this.glowBatch?.pushUpright(0, ROAD_TOP_Y + 0.55, 3.9, pw * 1.45, pw * 0.85, primary, beamFade * 0.65);
+            }
+
+            // 3D tumbling voxel celebration shards erupting outward + double-helix rising cubes
+            const burst = fx.burstId || 1;
+            const debrisCount = fxAwaken ? 44 : 30;
+            for (let i = 0; i < debrisCount; i++) {
+                const s1 = Math.sin(burst * 91 + i * 17.3) * 43758.5453;
+                const h1 = s1 - Math.floor(s1);
+                const s2 = Math.sin(burst * 37 + i * 29.1) * 43758.5453;
+                const h2 = s2 - Math.floor(s2);
+                const ang = (i / debrisCount) * Math.PI * 2 + (h1 - 0.5) * 0.45;
+                const speed = (fxAwaken ? 2.1 : 1.65) + h2 * 2.2;
+                const drag = 1 - Math.pow(1 - fxT, 2.1);
+                const dx = Math.cos(ang) * speed * drag;
+                const dz = Math.sin(ang) * speed * 0.65 * drag;
+                const dy = ROAD_TOP_Y + 0.65 + (1.6 + h1 * 1.9) * fxT - 2.3 * fxT * fxT;
+                const size = Math.max(0.03, (1 - fxT) * (fxAwaken ? 0.20 : 0.15) * (0.7 + h2 * 0.6));
+                const col = i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? primary : i % 4 === 2 ? secondary : tertiary;
+                if (dy > ROAD_TOP_Y) {
+                    this.cubeBatch?.pushCube(
+                        dx,
+                        dy,
+                        4.0 + dz,
+                        size,
+                        fx.elapsed * 320 + i * 45,
+                        fx.elapsed * 260 + i * 71,
+                        fx.elapsed * 210 + i * 33,
+                        col,
+                    );
+                }
+            }
+
+            // Spiraling rising 3D energy sparks encircling the model
+            const helixCount = fxAwaken ? 18 : 12;
+            for (let i = 0; i < helixCount; i++) {
+                const phase = (fxT * 1.45 + i / helixCount) % 1;
+                const theta = phase * Math.PI * 5.0 + (i % 2 === 0 ? 0 : Math.PI) + fx.elapsed * 4.0;
+                const rad = (1.35 - phase * 0.72) * (fxAwaken ? 1.15 : 1.0);
+                const px = Math.cos(theta) * rad;
+                const pz = 4.0 + Math.sin(theta) * rad * 0.65;
+                const py = ROAD_TOP_Y + 0.15 + phase * 2.85;
+                const sz = (1 - fxT * 0.75) * (fxAwaken ? 0.34 : 0.26);
+                const col = i % 2 === 0 ? secondary : primary;
+                this.sparkBatch?.pushUpright(px, py, pz, sz, sz, col, (1 - fxT * 0.7) * 0.95);
+            }
+        };
+
         if (isHeroTurntable) {
             const previewKey = state.previewHeroId || heroKey;
             const yaw = state.previewYaw ?? (18 + Math.sin(clock * 0.9) * 16);
-            const bob = Math.abs(Math.sin(clock * 2.2)) * 0.04;
-            this.pushShadow(0, ROAD_TOP_Y + 0.006, 4.0, 1.65, 0.80);
-            this.placeQuad('show-hero-pad', 0, ROAD_TOP_Y + 0.012, 4.0, 2.45, 1.38, glowTex, '#64f5ec', false, undefined, -90);
+            const jumpArc = fxActive ? Math.sin(Math.min(1, fxT / 0.58) * Math.PI) * (fxAwaken ? 0.72 : 0.46) : 0;
+            const scalePop = fxActive ? 1 + Math.sin(Math.min(1, fxT / 0.36) * Math.PI) * (fxAwaken ? 0.36 : 0.24) : 1;
+            const bob = Math.abs(Math.sin(clock * 2.2)) * 0.04 + jumpArc;
+            this.pushShadow(0, ROAD_TOP_Y + 0.006, 4.0, Math.max(0.85, 1.65 - jumpArc * 0.7), Math.max(0.45, 0.80 - jumpArc * 0.35));
+            const padMul = fxActive ? 1 + Math.sin(Math.min(1, fxT / 0.5) * Math.PI) * 0.65 : 1;
+            this.placeQuad(
+                'show-hero-pad', 0, ROAD_TOP_Y + 0.012, 4.0,
+                2.45 * padMul, 1.38 * padMul, glowTex,
+                fxActive ? (fxAwaken ? '#e0aaff' : '#ffe566') : '#64f5ec',
+                false, undefined, -90,
+            );
             this.placeHeroActor(
                 'player', previewKey, frames,
                 0, ROAD_TOP_Y + 0.02 + bob, 4.0,
-                1.42, 0, yaw, 0, false,
+                1.42 * scalePop, 0, yaw, 0, false,
             );
+            emitShowcaseUpgrade3dFx(fx?.accent || '#64f5ec');
         } else if (isWeaponTurntable) {
             const yaw = state.previewYaw ?? (18 + Math.sin(clock * 0.9) * 18);
-            const bob = Math.sin(clock * 2.4) * 0.05;
-            this.pushShadow(0, ROAD_TOP_Y + 0.006, 4.0, 1.95, 0.88);
-            this.placeQuad('show-wp-pad', 0, ROAD_TOP_Y + 0.012, 4.0, 2.75, 1.48, glowTex, previewWDef.color, false, undefined, -90);
+            const jumpArc = fxActive ? Math.sin(Math.min(1, fxT / 0.58) * Math.PI) * (fxAwaken ? 0.68 : 0.44) : 0;
+            const scalePop = fxActive ? 1 + Math.sin(Math.min(1, fxT / 0.36) * Math.PI) * (fxAwaken ? 0.38 : 0.26) : 1;
+            const bob = Math.sin(clock * 2.4) * 0.05 + jumpArc;
+            this.pushShadow(0, ROAD_TOP_Y + 0.006, 4.0, Math.max(1.0, 1.95 - jumpArc * 0.7), Math.max(0.48, 0.88 - jumpArc * 0.35));
+            const padMul = fxActive ? 1 + Math.sin(Math.min(1, fxT / 0.5) * Math.PI) * 0.65 : 1;
+            this.placeQuad(
+                'show-wp-pad', 0, ROAD_TOP_Y + 0.012, 4.0,
+                2.75 * padMul, 1.48 * padMul, glowTex,
+                fxActive ? (fxAwaken ? '#e0aaff' : '#ffe566') : previewWDef.color,
+                false, undefined, -90,
+            );
+            const ws = 1.62 * scalePop;
             this.placeVoxelMesh(
                 'show-weapon-main', this.weaponVoxelMesh(previewWDef.id),
                 0, ROAD_TOP_Y + 0.34 + bob, 4.0,
-                1.62, 1.62, 1.62,
+                ws, ws, ws,
                 8, yaw, -10,
                 '#ffffff', false,
             );
+            emitShowcaseUpgrade3dFx(fx?.accent || previewWDef.color);
         } else if (page === 'lobby') {
             for (let lane = 0; lane < 3; lane++) {
                 this.placeQuad(

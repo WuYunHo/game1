@@ -52,19 +52,21 @@ export const COMBAT_HUD = Object.freeze({
     controlY: 112,
     /** @deprecated Left column. Hits use pauseX / controlX. */
     leftSideX: 668,
-    /** Control-mode modal — roomy so title / options / close never collide. */
+    /** Control-mode modal — roomy so title / options / top-right close never collide. */
     popupW: 600,
-    popupH: 540,
+    popupH: 432,
     optionW: 520,
     optionH: 108,
     /** Vertical centers relative to popup center. */
-    titleOffsetY: -206,
-    subOffsetY: -166,
-    option0OffsetY: -74,
-    option1OffsetY: 54,
-    closeOffsetY: 198,
-    closeW: 280,
-    closeH: 68,
+    titleOffsetY: -162,
+    subOffsetY: -124,
+    option0OffsetY: -30,
+    option1OffsetY: 98,
+    /** Top-right close button anchored inside the upper-right corner of the modal panel. */
+    closeOffsetX: 270,
+    closeOffsetY: -186,
+    closeW: 44,
+    closeH: 44,
     /** Pause battle poster (reuse loading-banner art). */
     pauseBannerW: 620,
     pauseBannerH: 348,
@@ -101,10 +103,18 @@ export function controlOptionHit(playH: number, index: 0 | 1, safe: Readonly<Saf
     return { x0: x - hw, x1: x + hw, y0: cy - hh, y1: cy + hh, cx: x, cy };
 }
 
+export function controlPopupRect(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()) {
+    const { x, y } = controlPopupCenter(playH, safe);
+    const hw = COMBAT_HUD.popupW * 0.5;
+    const hh = COMBAT_HUD.popupH * 0.5;
+    return { x0: x - hw, x1: x + hw, y0: y - hh, y1: y + hh, cx: x, cy: y, w: COMBAT_HUD.popupW, h: COMBAT_HUD.popupH };
+}
+
 export function controlCloseHit(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()) {
     const { x, y } = controlPopupCenter(playH, safe);
+    const cx = x + COMBAT_HUD.closeOffsetX;
     const cy = y + COMBAT_HUD.closeOffsetY;
     const hw = COMBAT_HUD.closeW * 0.5;
     const hh = COMBAT_HUD.closeH * 0.5;
-    return { x0: x - hw, x1: x + hw, y0: cy - hh, y1: cy + hh, cx: x, cy };
+    return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh, cx, cy };
 }

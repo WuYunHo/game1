@@ -7,6 +7,7 @@ import {
     awakenMetaTalent,
     awakenMetaWeapon,
     buildRunConfigFromMeta,
+    claimAchievementMilestone,
     createDefaultMetaSave,
     equipMetaWeapon,
     getArmoryDef,
@@ -263,6 +264,11 @@ export class MetaProgressService {
         const res = unlockMetaBlessing(this.state, id);
         const name = getBlessingDef(id)?.name ?? id;
         return this.commit(res, `已解锁稀有祝福「${name}」`);
+    }
+
+    claimAchievementMilestone(needCount: number): MetaServiceActionFeedback {
+        const res = claimAchievementMilestone(this.state, needCount);
+        return this.commit(res, `已领取 ${needCount} 项成就阶段奖励！`);
     }
 
     rollOffer(rng?: () => number): BlessingDef[] {

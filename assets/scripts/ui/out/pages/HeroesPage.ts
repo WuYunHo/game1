@@ -34,8 +34,8 @@ export function heroSubTabs(
     const lvTag = previewAw > 0 ? `觉${previewAw} LV.${previewLv}/${preview.maxLevel}` : `LV.${previewLv}/${preview.maxLevel}`;
     const subtitle = activeTab === 'roster'
         ? (preview.id === deployed.id
-            ? `当前上阵：${deployed.name} · ${deployed.codename}（${lvTag}）`
-            : `预览中：${preview.name}（${lvTag}） · 米饭升级 / 满级核心觉醒`)
+            ? `当前上阵：${deployed.name}（${lvTag}） · 点详情查看属性与升级`
+            : `预览中：${preview.name}（${lvTag}） · 点详情查看属性、升级与觉醒`)
         : `当前上阵：${deployed.name} · 米饭升级天赋，满级耗VISA核心觉醒并重置等级`;
     stationHeader(cmds, '英雄主界面', subtitle, 138, 60, safe);
 
@@ -92,7 +92,6 @@ export function heroRosterPage(
     const live3d = state.hasLive3dBackdrop === true;
     heroSubTabs(cmds, hits, hover, meta, 'roster', previewHero.id, safe);
 
-    const overview = computeMetaOverview(meta, previewHero.id);
     const m = heroDeckMetrics(h, safe);
     const vp = heroShowcaseViewport(h, safe);
     const t = m.t;
@@ -144,21 +143,8 @@ export function heroRosterPage(
         });
     }
 
-    // Lower Command Deck (Lobby-style): Telemetry Strip + Passive & Dual Actions + Left-Aligned Hero List
-    framePlaque(cmds, 'hero-stat-strip', 360, m.stripY, 648, m.stripH, COLORS.readoutFill, COLORS.readoutBorder, COLORS.cyan, { alpha: 0.94, raised: false });
-    const stats: Array<[string, string]> = [
-        [`开局 ${overview.initialUnits}/${overview.maxUnits}`, COLORS.cyanBright],
-        [`火力 ×${overview.damageMul.toFixed(2)}`, COLORS.brightGold],
-        [`射程 ${overview.fireRange.toFixed(1)}格`, COLORS.goodBright],
-        [`英雄 ${heroLvTag}`, heroAw > 0 ? COLORS.awakenBright : previewHero.accent],
-    ];
-    for (let i = 0; i < stats.length; i++) {
-        const [label, col] = stats[i];
-        const sx = 122 + i * 158;
-        text(cmds, `hero-stat-${i}`, sx, m.stripY, label, 14, col);
-    }
-
-    // Left: Recessed Passive & Awakening Preview Plaque (x = 172, w = 272 -> [36, 308])
+    // Lower Command Deck: Concise Trait Summary + Deploy & Hero Detail Entry + Left-Aligned Hero Grid
+    // Left: Recessed Concise Trait Summary Plaque (x = 172, w = 272 -> [36, 308])
     framePlaque(
         cmds,
         'hero-pass-box',
@@ -176,7 +162,7 @@ export function heroRosterPage(
         'hero-pass-title',
         172,
         m.actionY - Math.round(m.actionH * 0.22),
-        heroAw > 0 ? `特性 · ${previewHero.passiveTitle} (觉${heroAw})` : `特性 · ${previewHero.passiveTitle}`,
+        heroAw > 0 ? `${previewHero.name} · 觉${heroAw} LV.${heroLv}` : `${previewHero.name} · LV.${heroLv}/${previewHero.maxLevel}`,
         15,
         heroMaxed ? COLORS.awakenBright : COLORS.brightGold,
     );
@@ -185,9 +171,9 @@ export function heroRosterPage(
         'hero-pass-desc',
         172,
         m.actionY + Math.round(m.actionH * 0.22),
-        heroMaxed ? `觉醒: ${previewHero.awakenShortTrait}` : previewHero.shortTrait,
+        `${previewHero.passiveTitle} · ${previewHero.shortTrait}`,
         13,
-        heroMaxed ? COLORS.awakenHi : COLORS.cream,
+        COLORS.cream,
     );
 
     // Middle-Right: Explicit Deploy ("上阵") Button (x = 412, w = 176 -> hit [322, 502])
@@ -213,52 +199,35 @@ export function heroRosterPage(
         },
     );
 
-    // Far-Right: Hero Rice Upgrade / VISA Awaken Button (x = 598, w = 172 -> hit [510, 686])
+    // Far-Right: Enter Hero Detail Page (Upgrade, Awaken & Detailed Stats live inside Detail Page)
     const canHeroUp = !heroMaxed && heroUpCost !== null && meta.rice >= heroUpCost;
     const canHeroAw = heroMaxed && heroAwCost !== null && meta.visaCores >= heroAwCost;
-    const heroActHitId = heroMaxed ? 'hero-awaken' : 'hero-upgrade';
-    const heroActLabel = !heroMaxed
-        ? `升级 ${heroUpCost}米`
-        : heroAwCost === null
-            ? '已满觉 ✓'
-            : `觉醒 ${heroAwCost}核心`;
-    const heroActFill = !heroMaxed
-        ? (canHeroUp ? COLORS.ctaFill : COLORS.badFill)
-        : heroAwCost === null
-            ? COLORS.goodFill
-            : canHeroAw
-                ? COLORS.awakenFill
-                : COLORS.badFill;
-    const heroActBorder = !heroMaxed
-        ? (canHeroUp ? COLORS.ctaBorder : COLORS.badBorder)
-        : heroAwCost === null
-            ? COLORS.goodBorder
-            : canHeroAw
-                ? COLORS.awakenBorder
-                : COLORS.badBorder;
-    const heroActLip = !heroMaxed
-        ? (canHeroUp ? COLORS.ctaLip : COLORS.badLip)
-        : heroAwCost === null
-            ? COLORS.goodLip
-            : canHeroAw
-                ? COLORS.awakenLip
-                : COLORS.badLip;
+    const detSub = canHeroAw
+        ? '可觉醒突破 ▸'
+        : canHeroUp
+            ? '可升级强化 ▸'
+            : '详情与升级 ▸';
+    const detFill = canHeroAw ? COLORS.awakenFill : canHeroUp ? COLORS.ctaFill : COLORS.activeFill;
+    const detBorder = canHeroAw ? COLORS.awakenBorder : canHeroUp ? COLORS.ctaBorder : COLORS.cyanBright;
+    const detLip = canHeroAw ? COLORS.awakenLip : canHeroUp ? COLORS.ctaLip : COLORS.activeLip;
     button(
         cmds,
         hits,
         hover,
-        heroActHitId,
+        'open-hero-detail',
         598,
         m.actionY,
-        heroActLabel,
+        '人物详情',
         172,
         m.actionH,
-        heroActFill,
-        heroActBorder,
+        detFill,
+        detBorder,
         Math.round(lerp(16, 18, t)),
         {
-            hi: heroMaxed && canHeroAw ? COLORS.awakenHi : undefined,
-            lip: heroActLip,
+            sub: detSub,
+            subColor: canHeroAw ? COLORS.awakenHi : canHeroUp ? COLORS.ctaHi : COLORS.cyanBright,
+            hi: canHeroAw ? COLORS.awakenHi : COLORS.ctaHi,
+            lip: detLip,
             lipHeight: 5,
             pad: 2,
             rivets: false,

@@ -117,12 +117,47 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
         { page: 'lobby', meta: maxedMeta },
         { page: 'heroes', heroTab: 'roster' },
         { page: 'heroes', heroTab: 'roster', meta: maxedMeta },
+        { page: 'hero-detail' },
+        { page: 'hero-detail', meta: maxedMeta },
+        {
+            page: 'hero-detail',
+            meta: maxedMeta,
+            upgradeFx: {
+                kind: 'hero-awaken',
+                targetId: 'fish',
+                title: '✦ ★ 核心觉醒突破 ★ ✦',
+                subtitle: '大肥鱼 觉0 → 觉1',
+                statPopup: '永久获得：伤+18% 上限+6 增益门+1',
+                accent: '#d996ff',
+                elapsed: 0.25,
+                duration: 2.3,
+                burstId: 1,
+            },
+        },
         { page: 'heroes', heroTab: 'talents' },
         { page: 'heroes', heroTab: 'talents', meta: maxedMeta },
         { page: 'heroes', heroTab: 'armory' },
         { page: 'weapons' },
         { page: 'weapons', meta: maxedMeta },
         { page: 'weapons', previewWeaponId: 'dajieguo' },
+        { page: 'weapon-detail' },
+        { page: 'weapon-detail', meta: maxedMeta },
+        { page: 'weapon-detail', previewWeaponId: 'dajieguo' },
+        {
+            page: 'weapon-detail',
+            meta: maxedMeta,
+            upgradeFx: {
+                kind: 'weapon-upgrade',
+                targetId: 'bushaoxin',
+                title: '▲ OVERCLOCK · 武器强化 ▲',
+                subtitle: '不烧心 LV.1 → LV.2',
+                statPopup: '武器伤害 +18% · 射速 +5%',
+                accent: '#5ce1ff',
+                elapsed: 0.22,
+                duration: 1.68,
+                burstId: 2,
+            },
+        },
         { page: 'blessing', blessingOffer: offer },
         { page: 'talents' },
         { page: 'armory' },
@@ -257,12 +292,15 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     const catSave = selectMetaHero(createDefaultMetaSave(), 'cat').save;
     assert.ok(computeMetaOverview(catSave).intervalMul < 0.9);
 
-    // Hero Main Screen UI exposes 2 sub-tabs, 5 preview cards, deploy button, and non-overlapping 3D viewport
+    // Hero Main Screen UI exposes 2 sub-tabs, 5 preview cards, deploy & detail entry button, and non-overlapping 3D viewport
     const hits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'roster', previewHeroId: 'dragon', meta: svc.getState() }, 1280);
     const hitIds = new Set(hits.map(h => h.id));
-    for (const id of ['lobby', 'heroes', 'weapons', 'stages', 'archive', 'hero-tab-roster', 'hero-tab-talents', 'deploy-hero', 'hero-upgrade']) {
+    for (const id of ['lobby', 'heroes', 'weapons', 'hero-tab-roster', 'hero-tab-talents', 'deploy-hero', 'open-hero-detail']) {
         assert.ok(hitIds.has(id), `missing hit target ${id}`);
     }
+    assert.equal(hitIds.has('hero-upgrade'), false, 'hero upgrade should live inside Hero Detail Page');
+    assert.equal(hitIds.has('stages'), false, 'stages is now a Lobby home icon, not a global bottom tab');
+    assert.equal(hitIds.has('archive'), false, 'archive is now a Lobby home icon, not a global bottom tab');
     assert.equal(hitIds.has('talents'), false, 'talents should live inside Hero Main Screen, not bottom nav');
     assert.equal(hitIds.has('hero-tab-armory'), false, 'weapons now lives in top-level bottom nav');
     for (const h of HERO_DEFS) {
@@ -347,11 +385,16 @@ test('lobby page defaults to minimalist CTA + foldable bar and expands pre-battl
 
     const collapsedHits = outOfMatchHitTargets({ page: 'lobby', meta }, 1280);
     const collapsedIds = collapsedHits.map(h => h.id);
-    // Only topBar (leaderboard, settings), 5-tab bottomNav (lobby, heroes, weapons, stages, archive), foldable bar, and Start CTA
+    // TopBar (stages, archive, leaderboard, settings), 3-tab bottomNav (lobby, heroes, weapons), foldable bar, and Start CTA
     assert.deepEqual(
         collapsedIds.slice().sort(),
         ['archive', 'heroes', 'leaderboard', 'lobby', 'settings', 'stages', 'start-flow', 'toggle-lobby-info', 'weapons'],
     );
+    const lbHit = collapsedHits.find(h => h.id === 'leaderboard');
+    const stgHit = collapsedHits.find(h => h.id === 'stages');
+    const arcHit = collapsedHits.find(h => h.id === 'archive');
+    assert.equal(stgHit.y0, lbHit.y0, 'stages icon should share top-row tier with leaderboard on Lobby');
+    assert.equal(arcHit.y0, lbHit.y0, 'archive icon should share top-row tier with leaderboard on Lobby');
 
     const collapsedCmds = composeOutOfMatchUi({ page: 'lobby', meta, hasLive3dBackdrop: true }, null, 1280);
     const collapsedRail = collapsedCmds.find(c => c.id === 'live3d-deck-rail');
@@ -407,9 +450,12 @@ test('meme weapons main screen, 2D pixel PNG assets, 3D turntable viewport, and 
     save.rice = 600;
     const hits = outOfMatchHitTargets({ page: 'weapons', previewWeaponId: 'hangbao', meta: save }, 1280);
     const hitIds = new Set(hits.map(h => h.id));
-    for (const id of ['lobby', 'heroes', 'weapons', 'stages', 'archive', 'weapon-primary']) {
+    for (const id of ['lobby', 'heroes', 'weapons', 'weapon-primary', 'open-weapon-detail']) {
         assert.ok(hitIds.has(id), `missing hit target ${id} on weapons page`);
     }
+    assert.equal(hitIds.has('weapon-upgrade'), false, 'weapon upgrade should live inside Weapon Detail Page');
+    assert.equal(hitIds.has('stages'), false, 'stages should not clutter bottom nav on weapons page');
+    assert.equal(hitIds.has('archive'), false, 'archive should not clutter bottom nav on weapons page');
     for (const w of ARMORY_DEFS) {
         assert.ok(hitIds.has(`preview-weapon-${w.id}`), `missing weapon preview hit preview-weapon-${w.id}`);
     }
@@ -431,8 +477,8 @@ test('meme weapons main screen, 2D pixel PNG assets, 3D turntable viewport, and 
     const hangbaoOv = computeMetaOverview(save);
     assert.ok(hangbaoOv.damageMul > baseOv.damageMul * 1.35, '夯爆 should deal heavy damage');
 
-    const unlockedHits = outOfMatchHitTargets({ page: 'weapons', previewWeaponId: 'hangbao', meta: save }, 1280);
-    assert.ok(unlockedHits.some(h => h.id === 'weapon-upgrade'), 'unlocked weapon should expose rice upgrade button');
+    const unlockedDetailHits = outOfMatchHitTargets({ page: 'weapon-detail', previewWeaponId: 'hangbao', meta: save }, 1280);
+    assert.ok(unlockedDetailHits.some(h => h.id === 'weapon-upgrade'), 'unlocked weapon should expose rice upgrade button on weapon-detail page');
     const wpCmds = composeOutOfMatchUi({ page: 'weapons', previewWeaponId: 'hangbao', meta: save }, null, 1280);
     assert.ok(wpCmds.some(c => c.id === 'wp-name' && String(c.text).includes('夯爆')));
 
@@ -476,35 +522,51 @@ test('OutOfMatchController and UI expose awakening buttons and execute awakening
     svc.getState().rice = 5000;
     svc.getState().visaCores = 30;
 
-    // 1. Hero upgrade LV.1 -> LV.5 then awaken via controller
+    // 1. Hero detail page: upgrade LV.1 -> LV.5 then awaken via controller
     ctrl.handleAction('heroes');
-    for (let i = 1; i < 5; i++) ctrl.handleAction('hero-upgrade');
+    ctrl.handleAction('open-hero-detail');
+    assert.equal(ctrl.page, 'hero-detail');
+    const feedbackLog = [];
+    const hooks = { onFeedback: (ev) => feedbackLog.push(ev) };
+    for (let i = 1; i < 5; i++) ctrl.handleAction('hero-upgrade', hooks);
     assert.equal(svc.getState().heroLevels.fish, 5);
-    const heroMaxHits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'roster', previewHeroId: 'fish', meta: svc.getState() }, 1280);
+    assert.equal(ctrl.upgradeFx.kind, 'hero-upgrade');
+    assert.equal(ctrl.upgradeFx.isMaxLevel, true);
+    const heroMaxHits = outOfMatchHitTargets({ page: 'hero-detail', previewHeroId: 'fish', meta: svc.getState() }, 1280);
     assert.ok(heroMaxHits.some(h => h.id === 'hero-awaken'));
-    ctrl.handleAction('hero-awaken');
+    ctrl.handleAction('hero-awaken', hooks);
     assert.equal(svc.getState().heroAwakenings.fish, 1);
     assert.equal(svc.getState().heroLevels.fish, 1);
+    assert.equal(ctrl.upgradeFx.kind, 'hero-awaken');
 
     // 2. Talent upgrade 0 -> 5 then awaken via controller
     ctrl.handleAction('hero-tab-talents');
-    for (let i = 0; i < 5; i++) ctrl.handleAction('upgrade-talent-firepower');
+    for (let i = 0; i < 5; i++) ctrl.handleAction('upgrade-talent-firepower', hooks);
     assert.equal(svc.getState().talents.firepower, 5);
     const talMaxHits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'talents', meta: svc.getState() }, 1280);
     assert.ok(talMaxHits.some(h => h.id === 'awaken-talent-firepower'));
-    ctrl.handleAction('awaken-talent-firepower');
+    ctrl.handleAction('awaken-talent-firepower', hooks);
     assert.equal(svc.getState().talentAwakenings.firepower, 1);
     assert.equal(svc.getState().talents.firepower, 0);
 
-    // 3. Weapon upgrade LV.1 -> LV.5 then awaken via controller
+    // 3. Weapon detail page: upgrade LV.1 -> LV.5 then awaken via controller
     ctrl.handleAction('weapons');
-    for (let i = 1; i < 5; i++) ctrl.handleAction('weapon-upgrade');
+    ctrl.handleAction('open-weapon-detail');
+    assert.equal(ctrl.page, 'weapon-detail');
+    for (let i = 1; i < 5; i++) ctrl.handleAction('weapon-upgrade', hooks);
     assert.equal(svc.getState().weaponLevels.bushaoxin, 5);
-    const wpMaxHits = outOfMatchHitTargets({ page: 'weapons', previewWeaponId: 'bushaoxin', meta: svc.getState() }, 1280);
+    assert.equal(ctrl.upgradeFx.kind, 'weapon-upgrade');
+    const wpMaxHits = outOfMatchHitTargets({ page: 'weapon-detail', previewWeaponId: 'bushaoxin', meta: svc.getState() }, 1280);
     assert.ok(wpMaxHits.some(h => h.id === 'weapon-awaken'));
-    ctrl.handleAction('weapon-awaken');
+    ctrl.handleAction('weapon-awaken', hooks);
     assert.equal(svc.getState().weaponAwakenings.bushaoxin, 1);
     assert.equal(svc.getState().weaponLevels.bushaoxin, 1);
+    assert.equal(ctrl.upgradeFx.kind, 'weapon-awaken');
+    assert.ok(feedbackLog.some(e => e.type === 'hero-upgrade'));
+    assert.ok(feedbackLog.some(e => e.type === 'hero-awaken'));
+    assert.ok(feedbackLog.some(e => e.type === 'weapon-upgrade'));
+    assert.ok(feedbackLog.some(e => e.type === 'weapon-awaken'));
+    assert.ok(feedbackLog.some(e => e.type === 'talent-awaken'));
 });
 
 test('mobile safe area adapts in-game and out-of-match buttons across notch, capsule, and home-indicator profiles', () => {
@@ -622,9 +684,14 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
             { page: 'lobby' },
             { page: 'lobby', lobbyInfoOpen: true },
             { page: 'lobby', settingsOpen: true },
+            { page: 'lobby', stagesOpen: true, stagePage: 0 },
+            { page: 'lobby', archiveOpen: true, archiveTab: 'ach', archivePage: 0 },
+            { page: 'lobby', archiveOpen: true, archiveTab: 'bless', archivePage: 0 },
             { page: 'heroes', heroTab: 'roster' },
+            { page: 'hero-detail' },
             { page: 'heroes', heroTab: 'talents' },
             { page: 'weapons' },
+            { page: 'weapon-detail' },
             { page: 'blessing', blessingOffer: offer },
             { page: 'stages', stagePage: 0 },
             { page: 'archive', archiveTab: 'ach' },
@@ -700,7 +767,10 @@ test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gestur
 
     const modalState = ctrl.toViewState(model, { controlMode, pixelQuality });
     const modalHits = outOfMatchHitTargets(modalState, 1280).map(h => h.id).sort();
-    assert.deepEqual(modalHits, ['setting-0', 'setting-quality', 'setting-reset', 'settings-close']);
+    assert.deepEqual(modalHits, [
+        'setting-0', 'setting-quality', 'setting-reset', 'settings-close',
+        'settings-close-mask-b', 'settings-close-mask-l', 'settings-close-mask-r', 'settings-close-mask-t',
+    ]);
 
     const initialCmds = composeOutOfMatchUi(modalState, null, 1280);
     assert.ok(initialCmds.some(c => c.id === 'set-modal-val-0' && String(c.text).includes('1 分辨率')));
@@ -779,6 +849,237 @@ test('hero roster exposes test button to switch between high-detail new model an
     ctrl.handleAction('toggle-hero-model', hooks);
     assert.equal(heroModelVersion, 'test');
 });
+
+test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and layered AudioFeedback fanfares', () => {
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { composeOutOfMatchUi, detailShowcaseViewport, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { AudioFeedback } = require('../assets/scripts/platform/AudioFeedback.ts');
+    const { DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+
+    const svc = new MetaProgressService(createMemoryStorageAdapter());
+    svc.getState().rice = 2000;
+    svc.getState().visaCores = 20;
+    const ctrl = new OutOfMatchController(svc);
+    const model = new ZombieGateModel();
+
+    // 1. Navigate Heroes -> Hero Detail -> switch hero -> upgrade -> verify VFX & detailShowcaseViewport
+    ctrl.handleAction('heroes');
+    ctrl.handleAction('open-hero-detail');
+    assert.equal(ctrl.page, 'hero-detail');
+    assert.equal(ctrl.isTurntablePage(), true);
+    assert.equal(ctrl.previewHeroId, 'fish');
+
+    ctrl.handleAction('detail-next-hero');
+    assert.equal(ctrl.previewHeroId, 'dragon');
+    ctrl.handleAction('detail-prev-hero');
+    assert.equal(ctrl.previewHeroId, 'fish');
+
+    const hHits = outOfMatchHitTargets(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE, pixelQuality: DEFAULT_PIXEL_QUALITY }), 1280);
+    const hHitIds = new Set(hHits.map(h => h.id));
+    for (const id of ['detail-back', 'detail-prev-hero', 'detail-next-hero', 'deploy-hero', 'hero-upgrade']) {
+        assert.ok(hHitIds.has(id), `missing ${id} on hero-detail`);
+    }
+    const vp = detailShowcaseViewport(1280);
+    assert.ok(vp.w >= 600 && vp.h >= 340, `detail showcase viewport too small: ${JSON.stringify(vp)}`);
+    for (const h of hHits) {
+        const overlapVp = h.x0 < vp.x1 && h.x1 > vp.x0 && h.y0 < vp.y1 && h.y1 > vp.y0;
+        assert.equal(overlapVp, false, `hit ${h.id} overlaps detailShowcaseViewport`);
+    }
+
+    const events = [];
+    ctrl.handleAction('hero-upgrade', { onFeedback: (e) => events.push(e) });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].type, 'hero-upgrade');
+    assert.ok(ctrl.upgradeFx && ctrl.upgradeFx.kind === 'hero-upgrade');
+
+    const yawBefore = ctrl.previewYaw;
+    const dirty = ctrl.tick(0.18, false, false);
+    assert.equal(dirty, true, 'active upgradeFx should mark frame dirty');
+    assert.notEqual(ctrl.previewYaw, yawBefore, 'upgrade celebration should boost preview spin');
+
+    const fxCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE }), null, 1280);
+    for (const id of ['upfx-beam-outer', 'upfx-ray-0', 'upfx-ring-0', 'upfx-particles', 'upfx-title', 'upfx-pop', 'hdet-stat-dmg-val', 'hdet-pass-desc']) {
+        assert.ok(fxCmds.some(c => c.id === id), `expected DrawCommand ${id} during hero upgrade celebration`);
+    }
+
+    // Expire upgradeFx cleanly
+    ctrl.tick(2.5, false, false);
+    assert.equal(ctrl.upgradeFx, null);
+
+    // Back returns to heroes roster
+    ctrl.handleAction('detail-back');
+    assert.equal(ctrl.page, 'heroes');
+
+    // 2. Navigate Weapons -> Weapon Detail -> unlock & upgrade -> verify VFX & detail commands
+    ctrl.handleAction('weapons');
+    ctrl.handleAction('preview-weapon-hangbao');
+    ctrl.handleAction('open-weapon-detail');
+    assert.equal(ctrl.page, 'weapon-detail');
+    assert.equal(ctrl.previewWeaponId, 'hangbao');
+    ctrl.handleAction('weapon-primary', { onFeedback: (e) => events.push(e) });
+    assert.equal(events[events.length - 1].type, 'weapon-unlock');
+    assert.equal(ctrl.upgradeFx.kind, 'weapon-unlock');
+    ctrl.handleAction('weapon-upgrade', { onFeedback: (e) => events.push(e) });
+    assert.equal(events[events.length - 1].type, 'weapon-upgrade');
+    assert.equal(ctrl.upgradeFx.kind, 'weapon-upgrade');
+
+    ctrl.tick(0.20, false, false);
+    const wFxCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE }), null, 1280);
+    for (const id of ['upfx-beam-outer', 'upfx-particles', 'upfx-title', 'wdet-stat-dmg-val', 'wdet-pass-desc']) {
+        assert.ok(wFxCmds.some(c => c.id === id), `expected DrawCommand ${id} during weapon upgrade celebration`);
+    }
+
+    ctrl.handleAction('detail-back');
+    assert.equal(ctrl.page, 'weapons');
+
+    // 3. Verify AudioFeedback upgrade/awaken/unlock/error SFX schedule rich layered WebAudio nodes
+    const origAudioCtx = globalThis.AudioContext;
+    let oscCount = 0;
+    let noiseCount = 0;
+    let filterSweepCount = 0;
+    try {
+        globalThis.AudioContext = class FakeAudioContext {
+            constructor() {
+                this.currentTime = 1.0;
+                this.sampleRate = 44100;
+                this.destination = {};
+            }
+            createOscillator() {
+                oscCount++;
+                return {
+                    type: 'sine',
+                    frequency: {
+                        value: 440,
+                        setValueAtTime() {},
+                        exponentialRampToValueAtTime() {},
+                    },
+                    connect() {},
+                    start() {},
+                    stop() {},
+                };
+            }
+            createGain() {
+                return {
+                    gain: {
+                        value: 1,
+                        setValueAtTime() {},
+                        linearRampToValueAtTime() {},
+                        exponentialRampToValueAtTime() {},
+                    },
+                    connect() {},
+                };
+            }
+            createBuffer(_ch, len) {
+                return { getChannelData: () => new Float32Array(len) };
+            }
+            createBufferSource() {
+                noiseCount++;
+                return { buffer: null, connect() {}, start() {}, stop() {} };
+            }
+            createBiquadFilter() {
+                return {
+                    type: 'lowpass',
+                    frequency: {
+                        value: 1000,
+                        setValueAtTime() {},
+                        exponentialRampToValueAtTime() { filterSweepCount++; },
+                    },
+                    connect() {},
+                };
+            }
+        };
+        const af = new AudioFeedback();
+        af.playHeroUpgrade(3, false);
+        const afterHeroOsc = oscCount;
+        assert.ok(afterHeroOsc >= 15, `expected layered hero upgrade fanfare oscillators, got ${afterHeroOsc}`);
+        af.playWeaponUpgrade(5, true);
+        assert.ok(oscCount - afterHeroOsc >= 15, 'expected layered weapon upgrade forge SFX');
+        const beforeAwaken = oscCount;
+        af.playAwakenFanfare('hero', 1);
+        assert.ok(oscCount - beforeAwaken >= 20, 'expected grand layered awakening fanfare');
+        af.playWeaponUnlock();
+        af.playUiError();
+        assert.ok(noiseCount >= 4, 'expected filtered noise whoosh/forge bursts');
+        assert.ok(filterSweepCount >= 4, 'expected frequency-swept filter bursts');
+    } finally {
+        if (origAudioCtx === undefined) delete globalThis.AudioContext;
+        else globalThis.AudioContext = origAudioCtx;
+    }
+});
+
+test('stages and achievements open as large modals with top-right close, mask-click dismiss, single-column list, and claimable stage rewards', () => {
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { ACHIEVEMENT_MILESTONES } = require('../assets/scripts/meta/index.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { leaderboardCloseHit, leaderboardPanelRect } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
+    const { controlCloseHit, controlPopupRect } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+
+    const svc = new MetaProgressService(createMemoryStorageAdapter());
+    const ctrl = new OutOfMatchController(svc);
+
+    // 1. Stages opens as a modal over Lobby, with top-right close & mask-click close
+    ctrl.handleAction('stages');
+    assert.equal(ctrl.page, 'lobby');
+    assert.equal(ctrl.stagesOpen, true);
+    const stgHits = outOfMatchHitTargets({ page: 'lobby', stagesOpen: true, meta: svc.getState() }, 1280);
+    const stgClose = stgHits.find(h => h.id === 'stages-close');
+    assert.ok(stgClose, 'stages modal must expose top-right close button');
+    assert.ok(stgClose.x0 > 550 && stgClose.y0 < 400, `stages close should be in upper-right corner, got ${JSON.stringify(stgClose)}`);
+    assert.ok(stgHits.some(h => h.id.startsWith('stages-close-mask-')), 'stages modal must expose clickable backdrop mask');
+    ctrl.handleAction('stages-close-mask-t');
+    assert.equal(ctrl.stagesOpen, false);
+
+    // 2. Achievements opens as a large modal with single-column paginated list and claimable stage rewards
+    svc.getState().achievements = ['first_run', 'first_win'];
+    ctrl.handleAction('archive');
+    assert.equal(ctrl.page, 'lobby');
+    assert.equal(ctrl.archiveOpen, true);
+    const arcCmds = composeOutOfMatchUi({ page: 'lobby', archiveOpen: true, archiveTab: 'ach', archivePage: 0, meta: svc.getState() }, null, 1280);
+    assert.ok(arcCmds.some(c => c.id === 'arc-ms-title' && String(c.text).includes('阶段性奖励')));
+    const rowCenters = ['first_run', 'first_win', 'kills_50', 'kills_250']
+        .map(id => arcCmds.find(c => c.id === `arc-ach-${id}-body`))
+        .filter(Boolean);
+    assert.equal(rowCenters.length, 4, 'single-column archive page 0 should show 4 achievement rows');
+    assert.ok(rowCenters.every(c => c.x === 360), 'single-column archive rows should be horizontally centered');
+
+    const arcHits = outOfMatchHitTargets({ page: 'lobby', archiveOpen: true, archiveTab: 'ach', archivePage: 0, meta: svc.getState() }, 1280);
+    const arcClose = arcHits.find(h => h.id === 'archive-close');
+    assert.ok(arcClose && arcClose.x0 > 550 && arcClose.y0 < 350, `archive close should be in upper-right corner, got ${JSON.stringify(arcClose)}`);
+    assert.ok(arcHits.some(h => h.id.startsWith('archive-close-mask-')), 'archive modal must expose clickable backdrop mask');
+
+    // Claiming 2-achievement milestone grants Rice + VISA cores once
+    const riceBefore = svc.getState().rice;
+    const visaBefore = svc.getState().visaCores;
+    ctrl.handleAction('claim-milestone-2');
+    assert.equal(svc.getState().rice, riceBefore + ACHIEVEMENT_MILESTONES[0].rewardRice);
+    assert.equal(svc.getState().visaCores, visaBefore + ACHIEVEMENT_MILESTONES[0].rewardVisa);
+    assert.deepEqual(svc.getState().claimedAchievementMilestones, [2]);
+    // Second claim is rejected
+    ctrl.handleAction('claim-milestone-2');
+    assert.equal(svc.getState().rice, riceBefore + ACHIEVEMENT_MILESTONES[0].rewardRice);
+
+    // Mask click closes archive modal
+    ctrl.handleAction('archive-close-mask-b');
+    assert.equal(ctrl.archiveOpen, false);
+
+    // 3. Settings, Leaderboard, and Control modals all place close button in upper-right of modal panel
+    const setHits = outOfMatchHitTargets({ page: 'lobby', settingsOpen: true, meta: svc.getState() }, 1280);
+    const setClose = setHits.find(h => h.id === 'settings-close');
+    assert.ok(setClose && setClose.x0 > 550 && setClose.y0 < 500, `settings close should be upper-right, got ${JSON.stringify(setClose)}`);
+    assert.ok(setHits.some(h => h.id.startsWith('settings-close-mask-')), 'settings modal must expose clickable mask');
+
+    const lbPanel = leaderboardPanelRect(1280);
+    const lbClose = leaderboardCloseHit(1280);
+    assert.ok(lbClose.cx > lbPanel.cx && lbClose.cy < lbPanel.cy, 'leaderboard close must be in upper-right quadrant');
+
+    const ctrlPanel = controlPopupRect(1280);
+    const ctrlClose = controlCloseHit(1280);
+    assert.ok(ctrlClose.cx > ctrlPanel.cx && ctrlClose.cy < ctrlPanel.cy, 'control popup close must be in upper-right quadrant');
+});
+
+
 
 
 
