@@ -13,8 +13,8 @@ import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, usableHeight, weaponShowcaseViewport,
+    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
+    stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function blessingPage(
     cmds: DrawCommand[],
@@ -61,19 +61,21 @@ export function blessingPage(
 
         const wellX = 104;
         const wellH = cardH - 36;
-        cmds.push({ id: `bless-well-${i}`, kind: 'rect', x: wellX, y, w: 98, h: wellH, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `bless-well-${i}`, wellX, y, 96, wellH, accent, COLORS.well);
         pushIcon(cmds, `bless-ico-${i}`, 'blessing', wellX, y - 16, accent, 3.6);
         text(cmds, `bless-tag-${i}`, wellX, y + wellH * 0.5 - 20, rare ? '稀有协议' : '常规协议', 15, accent);
 
         const cx = 390;
-        shadowText(cmds, `bless-name-${i}`, cx, y - Math.round(cardH * 0.28), b.name, 26, COLORS.ink);
-        const stripH = Math.round(lerp(38, 46, t));
-        cmds.push({ id: `bless-good-bg-${i}`, kind: 'rect', x: cx, y: y + 2, w: 384, h: stripH, fill: '#123828', radius: 0 });
+        shadowText(cmds, `bless-name-${i}`, cx, y - Math.round(cardH * 0.28), b.name, 26, rare ? COLORS.brightGold : COLORS.ink);
+        const stripH = Math.round(lerp(36, 44, t));
+        cmds.push({ id: `bless-good-bg-${i}`, kind: 'rect', x: cx, y: y + 2, w: 380, h: stripH, fill: '#0c261f', alpha: 0.80, radius: 0 });
+        cmds.push({ id: `bless-good-bar-${i}`, kind: 'rect', x: cx - 188, y: y + 2, w: 4, h: stripH, fill: COLORS.goodBorder, radius: 0 });
         text(cmds, `bless-good-${i}`, cx, y + 2, `▲ ${b.benefitText}`, 19, COLORS.goodBright);
-        cmds.push({ id: `bless-bad-bg-${i}`, kind: 'rect', x: cx, y: y + stripH + 10, w: 384, h: stripH - 2, fill: '#3a1620', radius: 0 });
+        cmds.push({ id: `bless-bad-bg-${i}`, kind: 'rect', x: cx, y: y + stripH + 10, w: 380, h: stripH - 2, fill: '#2e0f1c', alpha: 0.80, radius: 0 });
+        cmds.push({ id: `bless-bad-bar-${i}`, kind: 'rect', x: cx - 188, y: y + stripH + 10, w: 4, h: stripH - 2, fill: COLORS.badBorder, radius: 0 });
         text(cmds, `bless-bad-${i}`, cx, y + stripH + 10, `▼ ${b.costText}`, 17, COLORS.badBright);
 
-        framePlaque(cmds, `bless-go-${i}`, 632, y + 18, 86, 42, COLORS.activeFill, accent, COLORS.ink, { raised: false });
+        framePlaque(cmds, `bless-go-${i}`, 632, y + 18, 86, 42, rare ? COLORS.ctaFill : COLORS.activeFill, accent, COLORS.ink, { raised: true, pixelDots: true });
         text(cmds, `bless-go-txt-${i}`, 632, y + 18, '选定 ▸', 16, COLORS.ink);
 
         hits.push({ id: `pick-blessing-${i}`, x0: 34, x1: 686, y0: y - cardH * 0.5 - 3, y1: y + cardH * 0.5 + 3 });

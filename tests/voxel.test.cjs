@@ -15,7 +15,7 @@ test('3D combat pixel art bitmaps have valid RGBA buffers and non-empty pixels',
         'trackCenter', 'trackSide', 'platformCurb', 'tunnelWall', 'tunnelPillar',
         'tunnelCeiling', 'crate0', 'crate1', 'crate2', 'shadow', 'lamp', 'lampGlow',
         'shot', 'muzzle', 'spark', 'aggro', 'exitGate', 'startLine',
-        'gateCurtain', 'energyBeam',
+        'gateCurtain', 'energyBeam', 'roadDetail', 'stoneDetail',
     ];
     for (const key of required) {
         const bmp = bitmaps[key];
@@ -210,6 +210,108 @@ test('voxel models support 1, 1/2, and 1/4 resolution downsampling with grounded
             assert.ok(Math.abs(g.minPos.y) < 1e-6, `weapon ${weaponId}@${label} minY=${g.minPos.y}`);
             assert.ok(g.positions.length > 0);
         }
+    }
+});
+
+test('test 3D voxel hero models build valid grounded geometries across 1, 1/2, and 1/4 resolutions', () => {
+    const {
+        buildTestFishGeometry, buildTestDragonGeometry, buildTestBookGeometry,
+        buildTestCatGeometry, buildTestAxeGeometry, buildTestHeroVoxelGeometry,
+        buildTestHeroLodGeometry, buildHeroVoxelGeometry,
+    } = require('../assets/scripts/render3d/voxel/index.ts');
+
+    const builders = [
+        ['fish', buildTestFishGeometry],
+        ['dragon', buildTestDragonGeometry],
+        ['book', buildTestBookGeometry],
+        ['cat', buildTestCatGeometry],
+        ['axe', buildTestAxeGeometry],
+    ];
+
+    for (const [heroId, fn] of builders) {
+        const g1 = fn(1);
+        const g2 = buildTestHeroVoxelGeometry(heroId, 2);
+        const g4 = buildTestHeroVoxelGeometry(heroId, 4);
+        const lod = buildTestHeroLodGeometry(heroId);
+        const legacy = buildHeroVoxelGeometry(heroId, 1);
+
+        assert.ok(legacy.faceCount > 50, `legacy ${heroId} must remain preserved`);
+        assert.equal(lod.faceCount, g2.faceCount, `test ${heroId} LOD matches 1/2 resolution`);
+        assert.ok(g1.voxelCount > g2.voxelCount && g2.voxelCount > g4.voxelCount, `test ${heroId} voxel count should shrink across 1 -> 1/2 -> 1/4`);
+        assert.ok(g1.faceCount > g2.faceCount && g2.faceCount > g4.faceCount, `test ${heroId} face count should shrink across 1 -> 1/2 -> 1/4`);
+
+        for (const [label, g] of [['1', g1], ['1/2', g2], ['1/4', g4]]) {
+            const vertCount = g.positions.length / 3;
+            assert.ok(vertCount > 0 && vertCount < 65535, `test ${heroId}@${label} vertex count ${vertCount}`);
+            assert.equal(g.normals.length, vertCount * 3);
+            assert.equal(g.uvs.length, vertCount * 2);
+            assert.equal(g.colors.length, vertCount * 4);
+            assert.equal(g.indices.length, g.faceCount * 6);
+            assert.ok(g.faceCount < g.voxelCount * 6, `test ${heroId}@${label} did not cull internal faces`);
+            assert.ok(Math.abs(g.minPos.y) < 1e-6, `test ${heroId}@${label} should ground at y=0, got ${g.minPos.y}`);
+            assert.ok(g.maxPos.y >= 1.15 && g.maxPos.y <= 1.65, `test ${heroId}@${label} height ${g.maxPos.y}`);
+        }
+    }
+});
+
+test('baked tunnel/road lighting stays in [0, 1], adds smooth warm falloff, and procedural glows have soft gradients', () => {
+    const {
+        buildArchBayGeometry, buildWallBayGeometry, buildWallLanternGeometry, buildPlatformSegGeometry,
+        buildRoadSegGeometry, buildCoralGeometry, mergeVoxelGeometries,
+        bakeTunnelBayLighting, bakeRoadChunkLighting,
+    } = require('../assets/scripts/render3d/voxel/index.ts');
+    const { getCombatPixelBitmaps } = require('../assets/scripts/render3d/CombatPixelArt.ts');
+
+    const lanternGeo = buildWallLanternGeometry();
+    assert.ok(lanternGeo.faceCount > 80 && lanternGeo.positions.length / 3 < 4000, `wallLantern faceCount=${lanternGeo.faceCount}`);
+
+    const rawBay = mergeVoxelGeometries([
+        { geo: buildWallBayGeometry(), x: 4.95, y: 0, z: 0, rotYDeg: 0 },
+        { geo: buildWallBayGeometry(), x: -4.95, y: 0, z: 4.7, rotYDeg: 180 },
+        { geo: buildArchBayGeometry(), x: 0, y: 0, z: 0, rotYDeg: 0 },
+        { geo: lanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+        { geo: lanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
+        { geo: buildCoralGeometry(false), x: 3.82, y: 0.63, z: 2.256, rotYDeg: -30, scale: 1.08 },
+        { geo: buildCoralGeometry(true), x: -3.82, y: 0.63, z: 2.256, rotYDeg: 20, scale: 1.08 },
+    ]);
+    const beforeColors = rawBay.colors.slice();
+    const bakedBay = bakeTunnelBayLighting(rawBay, { bayLen: 4.7, coralZ: 2.256, leftCoralRose: false });
+    const bayVerts = bakedBay.positions.length / 3;
+    assert.ok(bayVerts < 36000, `baked tunnel bay should stay well within mobile vertex budget, got ${bayVerts}`);
+
+    let warmLiftCount = 0;
+    for (let i = 0; i < bakedBay.colors.length; i += 4) {
+        for (let ch = 0; ch < 4; ch++) {
+            const v = bakedBay.colors[i + ch];
+            assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `bay vertex color out of range: ${v}`);
+        }
+        if (bakedBay.colors[i] > beforeColors[i] + 0.03) warmLiftCount++;
+    }
+    assert.ok(warmLiftCount > 200, `lantern baking should warmly illuminate surrounding masonry, got ${warmLiftCount} verts`);
+
+    const roadRow = buildRoadSegGeometry();
+    const platSeg = buildPlatformSegGeometry();
+    const roadChunk = bakeRoadChunkLighting(mergeVoxelGeometries([
+        { geo: roadRow, x: 0, y: 0, z: 0, rotYDeg: 0 },
+        { geo: platSeg, x: 3.28, y: 0.06, z: 0, rotYDeg: 0 },
+        { geo: platSeg, x: -3.28, y: 0.06, z: 2.35, rotYDeg: 180 },
+    ]));
+    for (let i = 0; i < roadChunk.colors.length; i++) {
+        const v = roadChunk.colors[i];
+        assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `roadChunk color out of range: ${v}`);
+    }
+
+    const bitmaps = getCombatPixelBitmaps();
+    for (const key of ['lampGlow', 'shadow', 'gateCurtain', 'energyBeam']) {
+        const bmp = bitmaps[key];
+        const alphas = new Set();
+        for (let i = 3; i < bmp.data.length; i += 4) alphas.add(bmp.data[i]);
+        assert.ok(alphas.size >= 12, `${key} should have smooth multi-step alpha falloff, got ${alphas.size} levels`);
+    }
+    for (const key of ['roadDetail', 'stoneDetail']) {
+        const bmp = bitmaps[key];
+        assert.equal(bmp.width, 128, `${key} width should be 128`);
+        assert.equal(bmp.height, 128, `${key} height should be 128`);
     }
 });
 

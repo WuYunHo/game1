@@ -4,14 +4,14 @@
 import { getSafeAreaInsets, type SafeAreaInsets } from '../SafeArea';
 
 export const MOVE_PAD = Object.freeze({
-    buttonW: 120,
-    buttonH: 108,
-    /** Both lane buttons stack on the right, above the skill bar. */
-    rightX: 632,
+    buttonW: 92,
+    buttonH: 92,
+    /** Both circular lane pads float lightly on the right, clear above the skill orbs. */
+    rightX: 650,
     /** 换左道, distance from the bottom. */
-    topInset: 520,
+    topInset: 360,
     /** 换右道, distance from the bottom. */
-    bottomInset: 390,
+    bottomInset: 244,
 });
 
 export function movePadCenters(playH: number, safe: Readonly<SafeAreaInsets> = getSafeAreaInsets()) {

@@ -284,19 +284,60 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     assert.ok(heroCmds.some(c => c.id === 'btn-deploy-hero-txt' && String(c.text).includes('设为上阵')));
 });
 
-test('cleared-stages leaderboard sorts descending and formats cleared stage counts', () => {
-    const { buildFallbackClearedBoard, formatClearedStagesLabel } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
+test('dual-board leaderboard sorts descending, paginates, formats metrics, and renders self summary', () => {
+    const {
+        buildFallbackClearedBoard,
+        buildFallbackDailyBoard,
+        formatClearedStagesLabel,
+        formatDailyScoreLabel,
+        formatSelfHint,
+        paginateLeaderboard,
+    } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
     const { composeLeaderboardOverlay } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
-    const rows = buildFallbackClearedBoard(7);
-    assert.equal(rows.length, 3);
-    for (let i = 1; i < rows.length; i++) {
-        assert.ok((rows[i - 1].clearedStages ?? rows[i - 1].score) >= (rows[i].clearedStages ?? rows[i].score));
+
+    // 1. Cleared stages board (multi-page + sorted descending)
+    const stageRows = buildFallbackClearedBoard(7);
+    assert.ok(stageRows.length >= 6, `expected multi-page fallback board, got ${stageRows.length}`);
+    for (let i = 1; i < stageRows.length; i++) {
+        assert.ok((stageRows[i - 1].clearedStages ?? stageRows[i - 1].score) >= (stageRows[i].clearedStages ?? stageRows[i].score));
     }
     assert.equal(formatClearedStagesLabel({ name: '我', score: 7, clearedStages: 7, self: true }), '7 关');
-    const cmds = composeLeaderboardOverlay(rows, null, 1280);
-    assert.ok(cmds.some(c => c.id === 'lbTitle' && c.text === '好友通关榜'));
-    assert.ok(cmds.some(c => c.id === 'lbSub' && c.text === '微信好友 · 最高通关数'));
-    assert.ok(cmds.some(c => c.id === 'lbScore0' && typeof c.text === 'string' && c.text.endsWith(' 关')));
+
+    const page0 = paginateLeaderboard(stageRows, 'stages', 0, 5);
+    const page1 = paginateLeaderboard(stageRows, 'stages', 1, 5);
+    assert.equal(page0.rows.length, 5);
+    assert.equal(page0.totalPages, 2);
+    assert.equal(page1.startRank, 6);
+    assert.ok(page0.selfSummary.rank !== null && page0.selfSummary.rank >= 1);
+    assert.ok(formatSelfHint(page0.selfSummary, 'stages').length > 0);
+
+    const stageCmds = composeLeaderboardOverlay(stageRows, null, 1280, { tab: 'stages', page: 0 });
+    assert.ok(stageCmds.some(c => c.id === 'lbTitle' && c.text === '好友通关榜'));
+    assert.ok(stageCmds.some(c => c.id === 'lbSub' && c.text === '微信好友 · 最高通关数'));
+    assert.ok(stageCmds.some(c => c.id === 'lbScore0' && typeof c.text === 'string' && c.text.endsWith(' 关')));
+    assert.ok(stageCmds.some(c => c.id === 'lbSelfRank'));
+    assert.ok(stageCmds.some(c => c.id === 'lbPageText' && c.text === '1 / 2 页'));
+
+    // 2. Daily score board
+    const dailyRows = buildFallbackDailyBoard(2150);
+    assert.equal(formatDailyScoreLabel({ name: '我', score: 2150, dailyScore: 2150, self: true }), '2,150 分');
+    for (let i = 1; i < dailyRows.length; i++) {
+        assert.ok((dailyRows[i - 1].dailyScore ?? dailyRows[i - 1].score) >= (dailyRows[i].dailyScore ?? dailyRows[i].score));
+    }
+    const dailyCmds = composeLeaderboardOverlay(dailyRows, null, 1280, { tab: 'daily', page: 0, dateKey: '20261206' });
+    assert.ok(dailyCmds.some(c => c.id === 'lbTitle' && c.text === '每日积分榜'));
+    assert.ok(dailyCmds.some(c => c.id === 'lbSub' && c.text === '微信好友 · 今日积分 (12-06)'));
+    assert.ok(dailyCmds.some(c => c.id === 'lbScore0' && typeof c.text === 'string' && c.text.endsWith(' 分')));
+
+    // 3. WeChat sub-context mode leaves inner viewport clear for SubContextView
+    const wxCmds = composeLeaderboardOverlay(stageRows, null, 1280, { tab: 'stages', page: 0, useSubContext: true });
+    assert.ok(wxCmds.some(c => c.id === 'lbViewport'));
+    assert.equal(wxCmds.some(c => c.id === 'lbRow0-body'), false);
+    assert.ok(wxCmds.some(c => c.id === 'lbClose-body') && wxCmds.some(c => c.id === 'lbCloseText'));
+
+    // 4. All DrawCommand IDs are unique
+    const ids = stageCmds.map(c => c.id);
+    assert.equal(new Set(ids).size, ids.length, 'leaderboard DrawCommand ids should be unique');
 });
 
 test('lobby page defaults to minimalist CTA + foldable bar and expands pre-battle info on demand', () => {
@@ -473,7 +514,10 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
     const {
         controlIconHit, pauseIconHit, controlCloseHit,
     } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
-    const { leaderboardButtonHit, leaderboardCloseHit } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
+    const {
+        leaderboardButtonHit, leaderboardCloseHit, leaderboardTabHit,
+        leaderboardPagerHit, leaderboardViewportRect,
+    } = require('../assets/scripts/ui/combat/LeaderboardUi.ts');
     const { movePadHit } = require('../assets/scripts/ui/combat/MovePadUi.ts');
     const { skillButtonHit, combatHudFrameSignature, setPlayHeight } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
     const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
@@ -545,9 +589,30 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
                 }
             }
             const ctrlClose = controlCloseHit(p.playH);
-            const lbClose = leaderboardCloseHit(p.playH);
+            const lbControls = [
+                { id: 'lbTabStages', ...leaderboardTabHit('stages', p.playH) },
+                { id: 'lbTabDaily', ...leaderboardTabHit('daily', p.playH) },
+                { id: 'lbViewport', ...leaderboardViewportRect(p.playH) },
+                { id: 'lbPrev', ...leaderboardPagerHit('prev', p.playH) },
+                { id: 'lbNext', ...leaderboardPagerHit('next', p.playH) },
+                { id: 'lbClose', ...leaderboardCloseHit(p.playH) },
+            ];
             assert.ok(ctrlClose.y1 <= p.playH - applied.bottom && ctrlClose.y0 >= applied.top);
-            assert.ok(lbClose.y1 <= p.playH - applied.bottom && lbClose.y0 >= applied.top);
+            for (const c of lbControls) {
+                assert.ok(
+                    c.y1 <= p.playH - applied.bottom && c.y0 >= applied.top
+                    && c.x0 >= applied.left && c.x1 <= 720 - applied.right,
+                    `leaderboard control ${c.id} violated safe area on ${p.name}: ${JSON.stringify(c)}`,
+                );
+            }
+            for (let i = 0; i < lbControls.length; i++) {
+                for (let j = i + 1; j < lbControls.length; j++) {
+                    const a = lbControls[i];
+                    const b = lbControls[j];
+                    const overlap = a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+                    assert.equal(overlap, false, `leaderboard overlap ${a.id} vs ${b.id} on ${p.name}`);
+                }
+            }
         }
 
         // 4. Out-of-match buttons across all pages stay inside safe area and never overlap
@@ -668,6 +733,51 @@ test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gestur
     ctrl.handleAction('settings-close', hooks);
     assert.equal(ctrl.settingsOpen, false);
     assert.equal(ctrl.page, 'lobby');
+});
+
+test('hero roster exposes test button to switch between high-detail new model and legacy model', () => {
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+
+    const svc = new MetaProgressService(createMemoryStorageAdapter());
+    const ctrl = new OutOfMatchController(svc);
+    const model = new ZombieGateModel();
+    let heroModelVersion = 'test';
+
+    ctrl.handleAction('heroes');
+    const hooks = {
+        onToggleHeroModelVersion: () => {
+            heroModelVersion = heroModelVersion === 'legacy' ? 'test' : 'legacy';
+            return heroModelVersion;
+        },
+    };
+
+    const stateTest = ctrl.toViewState(model, {
+        controlMode: DEFAULT_CONTROL_MODE,
+        pixelQuality: DEFAULT_PIXEL_QUALITY,
+        heroModelVersion,
+    });
+    const hits = outOfMatchHitTargets(stateTest, 1280);
+    assert.ok(hits.some(h => h.id === 'toggle-hero-model'), 'hero roster should include toggle-hero-model test button');
+    const cmdsTest = composeOutOfMatchUi(stateTest, null, 1280);
+    assert.ok(cmdsTest.some(c => c.id === 'hero-model-test-title' && c.text === '切回原版'));
+    assert.ok(cmdsTest.some(c => c.id === 'hero-model-test-stat' && c.text === '当前：新版高精'));
+
+    ctrl.handleAction('toggle-hero-model', hooks);
+    assert.equal(heroModelVersion, 'legacy');
+    const stateLegacy = ctrl.toViewState(model, {
+        controlMode: DEFAULT_CONTROL_MODE,
+        pixelQuality: DEFAULT_PIXEL_QUALITY,
+        heroModelVersion,
+    });
+    const cmdsLegacy = composeOutOfMatchUi(stateLegacy, null, 1280);
+    assert.ok(cmdsLegacy.some(c => c.id === 'hero-model-test-title' && c.text === '切回新版'));
+    assert.ok(cmdsLegacy.some(c => c.id === 'hero-model-test-stat' && c.text === '当前：原版模型'));
+
+    ctrl.handleAction('toggle-hero-model', hooks);
+    assert.equal(heroModelVersion, 'test');
 });
 
 

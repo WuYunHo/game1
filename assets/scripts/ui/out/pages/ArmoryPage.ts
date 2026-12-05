@@ -13,8 +13,8 @@ import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, weaponShowcaseViewport,
+    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
+    stationHeader, text, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function weaponsPage(
     cmds: DrawCommand[],
@@ -71,7 +71,7 @@ export function weaponsPage(
         badgeY,
         200,
         44,
-        isEquipped ? '#143828' : unlocked ? COLORS.readoutFill : '#2a1d2e',
+        isEquipped ? '#133325' : unlocked ? COLORS.readoutFill : '#1d2230',
         isEquipped ? COLORS.goodBorder : unlocked ? COLORS.cyanBright : COLORS.brightGold,
         isEquipped ? COLORS.goodHi : COLORS.cyanBright,
         { alpha: 0.90, raised: false },
@@ -280,7 +280,7 @@ export function weaponsPage(
         const fill = previewing
             ? COLORS.activeFill
             : itemEquipped
-                ? '#173b36'
+                ? '#172c26'
                 : hot
                     ? COLORS.btnHover
                     : itemUnlocked
@@ -321,8 +321,7 @@ export function weaponsPage(
         const bodyCenterY = Math.round((y - cardH * 0.5 + (pillY - pillH * 0.5)) * 0.5);
         const wellS = Math.round(lerp(52, 74, t));
         const portX = x - Math.round(lerp(58, 54, t));
-        cmds.push({ id: `wp-cwell-${item.id}`, kind: 'rect', x: portX, y: bodyCenterY, w: wellS + 6, h: wellS + 6, fill: COLORS.well, radius: 0 });
-        cmds.push({ id: `wp-crim-${item.id}`, kind: 'rect', x: portX, y: bodyCenterY - wellS * 0.5 - 1, w: wellS + 2, h: 3, fill: itemUnlocked ? item.color : COLORS.disabledBorder, radius: 0 });
+        raritySlot(cmds, `wp-cwell-${item.id}`, portX, bodyCenterY, wellS + 2, wellS + 2, itemUnlocked ? (previewing ? COLORS.brightGold : item.color) : COLORS.disabledBorder, COLORS.well);
         cmds.push({
             id: `wp-cart-${item.id}`,
             kind: 'image',
@@ -344,7 +343,7 @@ export function weaponsPage(
             text(cmds, `wp-ccode-${item.id}`, txtX, bodyCenterY + 30, item.codename, 12, COLORS.dim);
         }
 
-        const pillFill = itemEquipped ? '#143828' : previewing ? '#6e4910' : itemMaxed ? '#36194f' : COLORS.well;
+        const pillFill = itemEquipped ? '#133325' : previewing ? '#4f3912' : itemMaxed ? '#2a1b42' : COLORS.well;
         const pillBorder = itemEquipped ? COLORS.goodBorder : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBorder : itemUnlocked ? item.color : COLORS.disabledBorder;
         const pillText = itemEquipped
             ? (itemMaxed ? '已装备 · 可觉醒' : '已装备 ✓')

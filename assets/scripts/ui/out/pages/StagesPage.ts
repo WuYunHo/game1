@@ -13,8 +13,8 @@ import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, usableHeight, weaponShowcaseViewport,
+    lerp, lobbyDeckMetrics, pushIcon, raritySlot, sectionDivider, segmentedBar,
+    shadowText, stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function stagesPage(
     cmds: DrawCommand[],
@@ -107,7 +107,8 @@ export function stagesPage(
     const nodeH = Math.round(lerp(82, 108, t));
     const nodeY = safe.top + Math.round(lerp(274, 294, t));
     const nodeW = 120;
-    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: 360, y: nodeY, w: 540, h: 6, fill: '#1a3044', radius: 0 });
+    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: 360, y: nodeY, w: 540, h: 8, fill: '#0b1220', radius: 0 });
+    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: 360, y: nodeY, w: 536, h: 2, fill: '#00f0ff', alpha: 0.72, radius: 0 });
 
     for (let i = 0; i < chapterStages.length; i++) {
         const s = chapterStages[i];
@@ -120,7 +121,7 @@ export function stagesPage(
         const fill = selected
             ? COLORS.activeFill
             : cleared
-                ? '#183f36'
+                ? '#172c26'
                 : unlocked
                     ? COLORS.btnFill
                     : COLORS.disabledFill;
@@ -195,7 +196,7 @@ export function stagesPage(
         });
     }
 
-    // Selected stage detail plaque
+    // Selected stage detail plaque (My Heroes Boss / Dungeon Stage Card with 4 corner soul-flames)
     const detailH = Math.round(lerp(114, 148, t));
     const detailY = nodeY + Math.round(nodeH * 0.5 + detailH * 0.5 + lerp(16, 24, t));
     framePlaque(
@@ -206,9 +207,15 @@ export function stagesPage(
         648,
         detailH,
         COLORS.navy,
-        selectedDef.isMilestone ? COLORS.brightGold : COLORS.cyan,
-        COLORS.ctaHi,
-        { raised: false, rivets: true, rivetColor: selectedDef.isMilestone ? COLORS.brightGold : COLORS.cyan },
+        selectedDef.isMilestone ? COLORS.brightGold : COLORS.arcane,
+        selectedDef.isMilestone ? COLORS.ctaHi : COLORS.arcaneBright,
+        {
+            raised: false,
+            rivets: true,
+            rivetColor: selectedDef.isMilestone ? COLORS.brightGold : COLORS.arcaneBright,
+            soulFlames: true,
+            flameTone: selectedDef.isMilestone ? 'gold' : 'cyan',
+        },
     );
 
     const showJump = meta.selectedStage !== maxUnlocked || pageIdx !== Math.floor((maxUnlocked - 1) / STAGES_PER_CHAPTER);
@@ -241,7 +248,7 @@ export function stagesPage(
     }
 
     const specY = detailY + Math.round(detailH * 0.03);
-    cmds.push({ id: 'stg-det-well', kind: 'rect', x: 360, y: specY, w: 616, h: 30, fill: COLORS.well, radius: 0 });
+    cmds.push({ id: 'stg-det-well', kind: 'rect', x: 360, y: specY, w: 608, h: 30, fill: COLORS.well, alpha: 0.65, radius: 15 });
     text(
         cmds,
         'stg-det-spec',
@@ -264,7 +271,7 @@ export function stagesPage(
     );
 
     const afxHdrY = detailY + Math.round(detailH * 0.5 + lerp(24, 34, t));
-    text(cmds, 'stg-affix-hdr', 360, afxHdrY, '危险词条（可选叠加 · 提升敌人强度与米饭倍率，不改变关卡地图）', 14, COLORS.brightGold);
+    sectionDivider(cmds, 'stg-affix-hdr', 360, afxHdrY, 640, '危险词条 · 叠加增伤与米饭倍率', COLORS.brightGold, COLORS.readoutBorder);
 
     const afxH = Math.round(lerp(72, 102, t));
     const afxStep = Math.round(lerp(84, 118, t));
@@ -291,7 +298,7 @@ export function stagesPage(
             on ? COLORS.badHi : COLORS.btnHi,
             { raised: true, lip: on ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true, rivetColor: on ? COLORS.badBorder : COLORS.btnBorder },
         );
-        cmds.push({ id: `afx-well-${a.id}`, kind: 'rect', x: x - 116, y, w: 44, h: 44, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `afx-well-${a.id}`, x - 116, y, 44, 44, on ? COLORS.badBorder : COLORS.readoutBorder, COLORS.well);
         pushIcon(cmds, `afx-ico-${a.id}`, 'skull', x - 116, y, on ? COLORS.badBright : COLORS.dim, 2.4);
         shadowText(cmds, `afx-name-${a.id}`, x - 20, y - 15, a.name, 19, on ? COLORS.brightGold : COLORS.ink);
         text(cmds, `afx-pct-${a.id}`, x + 104, y - 15, `+${a.riceBonusPct}%`, 15, COLORS.goodBright);

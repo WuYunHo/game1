@@ -15,8 +15,8 @@ import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, usableHeight, weaponShowcaseViewport,
+    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
+    stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function heroSubTabs(
     cmds: DrawCommand[],
@@ -281,7 +281,7 @@ export function heroRosterPage(
         const itemMaxed = itemLv >= item.maxLevel;
         const hot = isHot(hover, x, y, cardW, cardH);
 
-        const fill = previewing ? COLORS.activeFill : deployed ? '#173b36' : hot ? COLORS.btnHover : COLORS.btnFill;
+        const fill = previewing ? COLORS.activeFill : deployed ? '#172c26' : hot ? COLORS.btnHover : COLORS.btnFill;
         const border = previewing ? COLORS.brightGold : deployed ? COLORS.goodBorder : hot ? COLORS.ctaHi : item.accent;
         const lip = previewing ? COLORS.activeLip : deployed ? COLORS.goodLip : COLORS.btnLip;
 
@@ -303,8 +303,7 @@ export function heroRosterPage(
         const bodyCenterY = Math.round((y - cardH * 0.5 + (pillY - pillH * 0.5)) * 0.5);
         const wellS = Math.round(lerp(52, 74, t));
         const portX = x - Math.round(lerp(58, 54, t));
-        cmds.push({ id: `hero-cwell-${item.id}`, kind: 'rect', x: portX, y: bodyCenterY, w: wellS + 6, h: wellS + 6, fill: COLORS.well, radius: 0 });
-        cmds.push({ id: `hero-crim-${item.id}`, kind: 'rect', x: portX, y: bodyCenterY - wellS * 0.5 - 1, w: wellS + 2, h: 3, fill: item.accent, radius: 0 });
+        raritySlot(cmds, `hero-cwell-${item.id}`, portX, bodyCenterY, wellS + 2, wellS + 2, previewing ? COLORS.brightGold : item.accent, COLORS.well);
         cmds.push({
             id: `hero-cart-${item.id}`,
             kind: 'image',
@@ -323,7 +322,7 @@ export function heroRosterPage(
             text(cmds, `hero-ccode-${item.id}`, txtX, bodyCenterY + 30, item.codename, 12, COLORS.dim);
         }
 
-        const pillFill = deployed ? '#143828' : previewing ? '#6e4910' : itemMaxed ? '#36194f' : COLORS.well;
+        const pillFill = deployed ? '#133325' : previewing ? '#4f3912' : itemMaxed ? '#2a1b42' : COLORS.well;
         const pillBorder = deployed ? COLORS.goodBorder : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBorder : item.accent;
         const pillText = deployed
             ? (itemMaxed ? '已上阵 · 可觉醒' : '已上阵 ✓')
@@ -355,6 +354,93 @@ export function heroRosterPage(
             y1: y + cardH * 0.5 + 3,
         });
     }
+
+    // 6th Grid Slot (Row 1, Col 2): Test Button to toggle between High-Detail New Model & Legacy Original Model
+    const isLegacyModel = state.heroModelVersion === 'legacy';
+    const testX = 136 + 2 * 224;
+    const testY = m.row1Y;
+    const testHot = isHot(hover, testX, testY, cardW, cardH);
+    const testFill = isLegacyModel ? COLORS.awakenFill : testHot ? COLORS.btnHover : '#1c2230';
+    const testBorder = testHot ? COLORS.brightGold : isLegacyModel ? COLORS.awakenBorder : COLORS.cyanBright;
+    const testHi = testHot ? COLORS.ctaHi : isLegacyModel ? COLORS.awakenHi : COLORS.btnHi;
+    const testLip = isLegacyModel ? COLORS.awakenLip : COLORS.btnLip;
+    framePlaque(
+        cmds,
+        'hero-model-test-card',
+        testX,
+        testHot ? testY - 1 : testY,
+        cardW,
+        cardH,
+        testFill,
+        testBorder,
+        testHi,
+        { raised: true, lip: testLip, lipHeight: 5, rivets: true, rivetColor: testBorder },
+    );
+
+    const testPillH = 24;
+    const testPillY = testY + cardH * 0.5 - 16;
+    const testBodyY = Math.round((testY - cardH * 0.5 + (testPillY - testPillH * 0.5)) * 0.5);
+    const testWellS = Math.round(lerp(46, 62, t));
+    const testIcoX = testX - Math.round(lerp(60, 56, t));
+    raritySlot(cmds, 'hero-model-test-well', testIcoX, testBodyY, testWellS + 2, testWellS + 2, isLegacyModel ? COLORS.awakenBorder : COLORS.cyan, COLORS.well);
+    pushIcon(
+        cmds,
+        'hero-model-test-ico',
+        'dice',
+        testIcoX,
+        testBodyY,
+        isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
+        cardH >= 132 ? 2.8 : 2.3,
+    );
+
+    const testTxtX = testX + Math.round(lerp(30, 34, t));
+    shadowText(
+        cmds,
+        'hero-model-test-title',
+        testTxtX,
+        testBodyY - Math.round(lerp(13, 17, t)),
+        isLegacyModel ? '切回新版' : '切回原版',
+        Math.round(lerp(18, 21, t)),
+        testHot ? COLORS.brightGold : COLORS.ink,
+    );
+    text(
+        cmds,
+        'hero-model-test-sub',
+        testTxtX,
+        testBodyY + Math.round(lerp(12, 11, t)),
+        '模型对比测试',
+        13,
+        isLegacyModel ? COLORS.awakenHi : COLORS.cyanBright,
+    );
+
+    framePlaque(
+        cmds,
+        'hero-model-test-pill',
+        testX,
+        testPillY,
+        182,
+        testPillH,
+        isLegacyModel ? '#2a1b42' : COLORS.well,
+        isLegacyModel ? COLORS.awakenBorder : COLORS.cyan,
+        COLORS.ink,
+        { raised: false },
+    );
+    text(
+        cmds,
+        'hero-model-test-stat',
+        testX,
+        testPillY,
+        isLegacyModel ? '当前：原版模型' : '当前：新版高精',
+        13,
+        isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
+    );
+    hits.push({
+        id: 'toggle-hero-model',
+        x0: testX - cardW * 0.5 - 2,
+        x1: testX + cardW * 0.5 + 2,
+        y0: testY - cardH * 0.5 - 3,
+        y1: testY + cardH * 0.5 + 3,
+    });
 }
 
 export function talentsPage(
@@ -438,7 +524,7 @@ export function talentsPage(
         );
 
         const topY = y - Math.round(cardH * 0.28);
-        cmds.push({ id: `tal-well-${def.id}`, kind: 'rect', x: x - 114, y: topY, w: 44, h: 44, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `tal-well-${def.id}`, x - 114, topY, 44, 44, maxed && canAwaken ? COLORS.awakenBorder : def.accent, COLORS.well);
         pushIcon(cmds, `tal-ico-${def.id}`, TALENT_ICON_MAP[def.id], x - 114, topY, maxed && canAwaken ? COLORS.awakenBright : def.accent, 2.5);
         shadowText(cmds, `tal-name-${def.id}`, x - 24, topY, def.name, 20, COLORS.ink);
         const lvLabel = aw > 0 ? `觉${aw} ${lv}/${def.maxLevel}` : `${lv}/${def.maxLevel}`;

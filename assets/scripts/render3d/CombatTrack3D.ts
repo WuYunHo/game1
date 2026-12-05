@@ -12,17 +12,19 @@ import { BATTLE_CONFIG, resolveEnemyDef } from '../core/ZombieGateConfig';
 import { ZombieGateModel, ZG_RULES, WEAPONS, evalShotPhase } from '../core/ZombieGateModel';
 import { getCombatPixelBitmaps, type CombatPixelKey, type PixelBitmap } from './CombatPixelArt';
 import {
+    bakeRoadChunkLighting, bakeTunnelBayLighting,
     buildArchBayGeometry, buildCoralGeometry, buildCrateGeometry, buildCrateGlowGeometry,
     buildExitGateGeometry, buildGateArchGeometry, buildGateGlowGeometry,
-    buildGatePedestalGeometry, buildHeroVoxelGeometry, buildPlatformSegGeometry,
-    buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry,
-    buildWallBayGeometry, buildWeaponVoxelGeometry, mergeVoxelGeometries,
+    buildGatePedestalGeometry, buildHeroVoxelGeometry, buildTestHeroVoxelGeometry,
+    buildPlatformSegGeometry, buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry,
+    buildWallBayGeometry, buildWallLanternGeometry, buildWeaponVoxelGeometry, mergeVoxelGeometries,
     type VoxelGateKind, type VoxelGeometryData, type VoxelMergePart,
 } from './voxel/index';
 import { getArmoryDef } from '../meta/index';
 import {
     DEFAULT_PIXEL_QUALITY, pixelQualityScale, type PixelQuality,
 } from '../ui/combat/CombatHudUi';
+import type { HeroModelVersion } from '../ui/out/OutOfMatchTypes';
 
 /** Lane 0 is screen-left. This camera shows world +X on the left, so left lane uses +X. */
 const LANE_X = [2.15, 0, -2.15];
@@ -38,7 +40,7 @@ const PLATFORM_TOP_Y = 0.60;
 const ROAD_TOP_Y = 0.068;
 const MAX_VISIBLE_SHOT_MESHES = 44;
 const MAX_FEEDBACK_SLOTS = 16;
-const TUNNEL_CLEAR_COLOR = new Color(7, 20, 32, 255);
+const TUNNEL_CLEAR_COLOR = new Color(10, 28, 43, 255);
 const SQUAD_OFFSETS = [
     [-0.56, -0.88], [0.56, -0.88],
     [-1.02, -1.5], [0.04, -1.42], [1.02, -1.5],
@@ -63,12 +65,38 @@ export type OutOfMatchShowcaseState = {
 };
 
 const STAGE_ATMOSPHERE_HEX: readonly string[] = [
-    '#071420', // 珊瑚隧道
-    '#061822', // 旧水站
-    '#061c1d', // 酸液沟壑
-    '#0a1424', // 沉船装甲库
-    '#05111c', // 深海闸口
+    '#0a1c2b', // 珊瑚隧道
+    '#091f2c', // 旧水站
+    '#092226', // 酸液沟壑
+    '#0d1a2c', // 沉船装甲库
+    '#081624', // 深海闸口
 ];
+
+const STAGE_TUNNEL_TINT_HEX: readonly string[] = [
+    '#ffffff', // 珊瑚隧道
+    '#f2f8fc', // 旧水站
+    '#edf9f4', // 酸液沟壑
+    '#eef2fc', // 沉船装甲库
+    '#e7eef7', // 深海闸口
+];
+
+const LINEAR_FILTER_TEXTURES = new Set<CombatPixelKey>([
+    'lampGlow',
+    'shadow',
+    'gateCurtain',
+    'energyBeam',
+    'tunnelCeiling',
+    'roadDetail',
+    'stoneDetail',
+]);
+
+const CLAMP_WRAP_TEXTURES = new Set<CombatPixelKey>([
+    'lampGlow',
+    'shadow',
+    'muzzle',
+    'spark',
+    'aggro',
+]);
 
 type ArtFrames = Partial<Record<
     'fish' | 'chatgpt-dragon' | 'claude-book' | 'gemini-cat' | 'grok-axe'
@@ -93,6 +121,7 @@ type TunnelBay = {
 
 type RoadSeg = {
     node: Node;
+    renderer: MeshRenderer;
 };
 
 type FeedbackSlot = {
@@ -499,6 +528,7 @@ export class CombatTrack3D {
         gateGlowDiv?: Mesh;
     } = {};
     private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
+    private heroModelVersion: HeroModelVersion = 'test';
     private heroMeshCache = new Map<string, Mesh>();
     private weaponMeshCache = new Map<string, Mesh>();
     private squirrelMeshCache = new Map<PixelQuality, Mesh>();
@@ -513,6 +543,7 @@ export class CombatTrack3D {
     private seenShotKeys = new Set<number>();
     private seenDmgCells = new Set<number>();
     private bed: Node | null = null;
+    private bedRenderer: MeshRenderer | null = null;
     private tunnelCeil: Node | null = null;
     private shadowBatch: QuadBatch3D | null = null;
     private hpBarBatch: QuadBatch3D | null = null;
@@ -525,6 +556,7 @@ export class CombatTrack3D {
     private spriteMats = new Map<string, Material>();
     private texMats = new Map<string, Material>();
     private vertexMats = new Map<string, Material>();
+    private texturedVertexMats = new Map<string, Material>();
     private addVertexMats = new Map<string, Material>();
     private staticAddQuadMats = new Map<string, Material>();
     private scrollAddMats = new Map<string, { mat: Material; updatedClock: number }>();
@@ -598,10 +630,27 @@ export class CombatTrack3D {
         const themeIdx = Math.floor((Math.max(1, Math.floor(stage || 1)) - 1) / 5) % STAGE_ATMOSPHERE_HEX.length;
         if (themeIdx === this.atmosphereStage) return;
         this.atmosphereStage = themeIdx;
-        const color = new Color().fromHEX(STAGE_ATMOSPHERE_HEX[themeIdx] ?? '#071420');
+        const atmHex = STAGE_ATMOSPHERE_HEX[themeIdx] ?? '#0a1c2b';
+        const tintHex = STAGE_TUNNEL_TINT_HEX[themeIdx] ?? '#ffffff';
+        const color = new Color().fromHEX(atmHex);
         this.camera.clearColor = color.clone();
         const fog = (this.sceneNode as unknown as Scene | null)?.globals?.fog;
         if (fog) fog.fogColor = color.clone();
+        if (this.bedRenderer) {
+            this.bedRenderer.material = this.colorMat(atmHex);
+        }
+        const bayMat = this.texturedVertexMat('stone', this.pixelTexs.stoneDetail!, tintHex);
+        for (let i = 0; i < this.bays.length; i++) {
+            if (this.bays[i].renderer.sharedMaterial !== bayMat) {
+                this.bays[i].renderer.material = bayMat;
+            }
+        }
+        const roadMat = this.texturedVertexMat('road', this.pixelTexs.roadDetail!, tintHex);
+        for (let i = 0; i < this.roadSegs.length; i++) {
+            if (this.roadSegs[i].renderer.sharedMaterial !== roadMat) {
+                this.roadSegs[i].renderer.material = roadMat;
+            }
+        }
     }
 
     private beginBatches() {
@@ -822,13 +871,13 @@ export class CombatTrack3D {
             }
             if (state.stage >= 5 && state.stage % 5 === 0) {
                 const pulse = 1 + Math.sin(clock * 4) * 0.04;
-                this.glowBatch?.pushUpright(0, 2.0, 26.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec');
+                this.glowBatch?.pushUpright(0, 2.0, 26.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
                 this.placeVoxelMesh('exit-portal', this.voxelMeshes.exitGate!, 0, ROAD_TOP_Y + 0.05, 26, 1, 1, 1, 0, 0, 0, '#ffffff', false);
             }
         } else if (page === 'results') {
             if (state.result === 'won') {
                 const pulse = 1 + Math.sin(clock * 4) * 0.05;
-                this.glowBatch?.pushUpright(0, 2.0, 9.85, 5.8 * pulse, 4.4 * pulse, '#64f5ec');
+                this.glowBatch?.pushUpright(0, 2.0, 9.85, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
                 this.placeVoxelMesh('exit-portal', this.voxelMeshes.exitGate!, 0, ROAD_TOP_Y + 0.05, 9.5, 1, 1, 1, 0, 0, 0, '#ffffff', false);
                 const joyBob = Math.abs(Math.sin(clock * 5.2)) * 0.16;
                 this.pushShadow(0, ROAD_TOP_Y + 0.006, 5.4, 1.32 - joyBob * 1.2, 0.62);
@@ -875,8 +924,8 @@ export class CombatTrack3D {
         fog.enabled = true;
         fog.type = FogInfo.FogType.LINEAR;
         fog.fogColor = TUNNEL_CLEAR_COLOR.clone();
-        fog.fogStart = 24;
-        fog.fogEnd = 50;
+        fog.fogStart = 14;
+        fog.fogEnd = 46;
     }
 
     private initPixelTextures() {
@@ -908,8 +957,8 @@ export class CombatTrack3D {
         this.glowBatch = new QuadBatch3D(
             this.root,
             'BatchGlows',
-            this.batchedSpriteMat('batch-glow', this.pixelTexs.lampGlow!, false),
-            96,
+            this.batchedAdditiveSpriteMat('batch-glow-add', this.pixelTexs.lampGlow!),
+            160,
         );
         this.sparkBatch = new QuadBatch3D(
             this.root,
@@ -943,27 +992,32 @@ export class CombatTrack3D {
                 { geo: platSegGeo, x: -3.28, y: 0.06, z: zOff + ROW_Z, rotYDeg: 180 },
             );
         }
-        this.voxelMeshes.roadChunk = this.toMesh(mergeVoxelGeometries(roadParts));
+        this.voxelMeshes.roadChunk = this.toMesh(bakeRoadChunkLighting(mergeVoxelGeometries(roadParts)));
 
         const wallGeo = buildWallBayGeometry();
         const archGeo = buildArchBayGeometry();
+        const wallLanternGeo = buildWallLanternGeometry();
         const coralRoseGeo = buildCoralGeometry(true);
         const coralJadeGeo = buildCoralGeometry(false);
         const coralZ = BAY_LEN * 0.48;
-        this.voxelMeshes.bayEven = this.toMesh(mergeVoxelGeometries([
+        this.voxelMeshes.bayEven = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
             { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
             { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
             { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
             { geo: coralJadeGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -30, scale: 1.08 },
             { geo: coralRoseGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 20, scale: 1.08 },
-        ]));
-        this.voxelMeshes.bayOdd = this.toMesh(mergeVoxelGeometries([
+        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: false }));
+        this.voxelMeshes.bayOdd = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
             { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
             { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
             { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
             { geo: coralRoseGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 28, scale: 1.08 },
             { geo: coralJadeGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -12, scale: 1.08 },
-        ]));
+        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: true }));
 
         this.voxelMeshes.crate0 = this.toMesh(buildCrateGeometry(0));
         this.voxelMeshes.crate1 = this.toMesh(buildCrateGeometry(1));
@@ -995,6 +1049,14 @@ export class CombatTrack3D {
         return this.pixelQuality;
     }
 
+    setHeroModelVersion(version: HeroModelVersion) {
+        this.heroModelVersion = version === 'legacy' ? 'legacy' : 'test';
+    }
+
+    getHeroModelVersion(): HeroModelVersion {
+        return this.heroModelVersion;
+    }
+
     private toMesh(geo: VoxelGeometryData): Mesh {
         return utils.createMesh({
             positions: geo.positions,
@@ -1007,15 +1069,17 @@ export class CombatTrack3D {
         });
     }
 
-    private bitmapToTexture(name: string, bmp: PixelBitmap): Texture2D {
+    private bitmapToTexture(name: CombatPixelKey, bmp: PixelBitmap): Texture2D {
         const tex = new Texture2D(name);
         tex.reset({
             width: bmp.width,
             height: bmp.height,
             format: Texture2D.PixelFormat.RGBA8888,
         });
-        tex.setFilters(Texture2D.Filter.NEAREST, Texture2D.Filter.NEAREST);
-        tex.setWrapMode(Texture2D.WrapMode.REPEAT, Texture2D.WrapMode.REPEAT);
+        const filter = LINEAR_FILTER_TEXTURES.has(name) ? Texture2D.Filter.LINEAR : Texture2D.Filter.NEAREST;
+        const wrap = CLAMP_WRAP_TEXTURES.has(name) ? Texture2D.WrapMode.CLAMP_TO_EDGE : Texture2D.WrapMode.REPEAT;
+        tex.setFilters(filter, filter);
+        tex.setWrapMode(wrap, wrap);
         tex.uploadData(bmp.data);
         return tex;
     }
@@ -1031,18 +1095,19 @@ export class CombatTrack3D {
             widthSegments: 1,
             lengthSegments: 1,
         }));
-        bedRenderer.material = this.colorMat('#091520');
+        bedRenderer.material = this.colorMat(STAGE_ATMOSPHERE_HEX[0]);
         this.bed = bed;
+        this.bedRenderer = bedRenderer;
 
-        const vMat = this.vertexMat('#ffffff', false);
+        const roadMat = this.texturedVertexMat('road', this.pixelTexs.roadDetail!, '#ffffff');
         for (let i = 0; i < ROAD_CHUNKS; i++) {
             const seg = new Node(`road-chunk-${i}`);
             seg.layer = Layers.Enum.DEFAULT;
             this.root.addChild(seg);
             const r = seg.addComponent(MeshRenderer);
             r.mesh = this.voxelMeshes.roadChunk!;
-            r.material = vMat;
-            this.roadSegs.push({ node: seg });
+            r.material = roadMat;
+            this.roadSegs.push({ node: seg, renderer: r });
         }
     }
 
@@ -1061,7 +1126,7 @@ export class CombatTrack3D {
     }
 
     private buildTunnel() {
-        const vMat = this.vertexMat('#ffffff', false);
+        const bayMat = this.texturedVertexMat('stone', this.pixelTexs.stoneDetail!, '#ffffff');
         const totalCeilLen = BAY_LEN * TUNNEL_SEGS;
         if (this.boxMesh) {
             const ceil = new Node('tunnel-ceil');
@@ -1080,7 +1145,7 @@ export class CombatTrack3D {
             this.root.addChild(bay);
             const renderer = bay.addComponent(MeshRenderer);
             renderer.mesh = this.voxelMeshes.bayEven!;
-            renderer.material = vMat;
+            renderer.material = bayMat;
             this.bays.push({ node: bay, renderer });
         }
     }
@@ -1112,16 +1177,35 @@ export class CombatTrack3D {
             const z = bay.node.position.z;
             if (z < -1.5 || z > 40) continue;
 
-            const pulse = 0.92 + Math.sin(clock * 2.8 + row * 0.7) * 0.08;
-            const glowSize = 1.3 * pulse;
+            const pulse = 0.93 + Math.sin(clock * 2.4 + row * 0.7) * 0.07;
+            const distFade = z > 22 ? Math.max(0.15, 1 - (z - 22) / 22) : 1;
+            const haloSize = 1.95 * pulse;
+            const coreSize = 0.72 * pulse;
             const coralZ = z + BAY_LEN * 0.48;
-            const showCoralSh = coralZ > -1.2 && coralZ < 40;
+            const showCoralSh = coralZ > -1.2 && coralZ < 36;
+            const even = (Math.abs(Math.round(row / ARCH_EVERY)) % 2) === 0;
 
-            this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.16, glowSize, glowSize, '#ffffff');
-            this.glowBatch?.pushUpright(4.20, 2.24, z - 0.16, glowSize, glowSize, '#ffffff');
+            // Layered warm lantern halo + crisp core (single additive draw call)
+            this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.16, haloSize, haloSize, '#ffca6e', 0.34 * distFade);
+            this.glowBatch?.pushUpright(4.20, 2.24, z - 0.16, haloSize, haloSize, '#ffca6e', 0.34 * distFade);
+            if (z < 28) {
+                this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.18, coreSize, coreSize, '#fff7dc', 0.54 * distFade);
+                this.glowBatch?.pushUpright(4.20, 2.24, z - 0.18, coreSize, coreSize, '#fff7dc', 0.54 * distFade);
+                // Soft warm light pool projected onto platform deck below each lantern
+                this.glowBatch?.pushGround(-3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, '#ffcf7a', 0.22 * pulse * distFade);
+                this.glowBatch?.pushGround(3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, '#ffcf7a', 0.22 * pulse * distFade);
+            }
             if (showCoralSh) {
                 this.pushShadow(-3.82, PLATFORM_TOP_Y + 0.01, coralZ, 0.85, 0.48);
                 this.pushShadow(3.82, PLATFORM_TOP_Y + 0.01, coralZ, 0.85, 0.48);
+                if (coralZ < 28) {
+                    const coralPulse = 0.88 + Math.sin(clock * 1.9 + row * 1.1) * 0.12;
+                    const cFade = coralZ > 18 ? Math.max(0.2, 1 - (coralZ - 18) / 14) : 1;
+                    const leftHex = even ? '#5aece0' : '#ff8ec0';
+                    const rightHex = even ? '#ff8ec0' : '#5aece0';
+                    this.glowBatch?.pushUpright(3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, leftHex, 0.18 * coralPulse * cFade);
+                    this.glowBatch?.pushUpright(-3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, rightHex, 0.18 * coralPulse * cFade);
+                }
             }
         }
     }
@@ -1141,7 +1225,7 @@ export class CombatTrack3D {
         const finishZ = (finishRow - model.playerY) * ROW_Z;
         if (finishZ > -2 && finishZ < 40) {
             const pulse = 1 + Math.sin(model.clock * 4) * 0.04;
-            this.glowBatch?.pushUpright(0, 2.0, finishZ + 0.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec');
+            this.glowBatch?.pushUpright(0, 2.0, finishZ + 0.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
             this.placeVoxelMesh(
                 'exit-portal', this.voxelMeshes.exitGate!,
                 0, ROAD_TOP_Y + 0.05, finishZ,
@@ -1192,10 +1276,14 @@ export class CombatTrack3D {
     private heroVoxelMesh(heroKey: string, lod = false): Mesh {
         void lod;
         const id = this.canonicalHeroId(heroKey);
-        const cacheKey = `${id}@${this.pixelQuality}`;
+        const cacheKey = `${this.heroModelVersion}:${id}@${this.pixelQuality}`;
         let mesh = this.heroMeshCache.get(cacheKey);
         if (!mesh) {
-            mesh = this.toMesh(buildHeroVoxelGeometry(id, pixelQualityScale(this.pixelQuality)));
+            const scale = pixelQualityScale(this.pixelQuality);
+            const geo = this.heroModelVersion === 'legacy'
+                ? buildHeroVoxelGeometry(id, scale)
+                : buildTestHeroVoxelGeometry(id, scale);
+            mesh = this.toMesh(geo);
             this.heroMeshCache.set(cacheKey, mesh);
         }
         return mesh;
@@ -1278,7 +1366,7 @@ export class CombatTrack3D {
             : 1;
         if (model.squadPopTimer > 0) {
             const ringScale = 2.6 + (1 - model.squadPopTimer / 0.36) * 1.4;
-            this.glowBatch?.pushGround(px, ROAD_TOP_Y + 0.018, 0.15, ringScale, ringScale * 0.65, '#9dffb0', 0.85);
+            this.glowBatch?.pushGround(px, ROAD_TOP_Y + 0.018, 0.15, ringScale, ringScale * 0.65, '#9dffb0', 0.62);
         }
 
         this.pushShadow(px, ROAD_TOP_Y + 0.006, 0.15, 1.15 - leaderBob * 1.2, 0.54);
@@ -1649,7 +1737,7 @@ export class CombatTrack3D {
                 1.35, 1.35, 1.35, 0, 180, 0,
                 p.color, true,
             );
-            this.glowBatch?.pushUpright(x, 0.72, z, 0.75, 0.75, p.color);
+            this.glowBatch?.pushUpright(x, 0.72, z, 0.78, 0.78, p.color, 0.62);
         }
     }
 
@@ -1797,13 +1885,15 @@ export class CombatTrack3D {
     }
 
     private syncAmbientMotesAt(clock: number) {
-        for (let i = 0; i < 12; i++) {
-            const phase = (clock * (0.28 + (i % 3) * 0.09) + i * 0.37) % 1;
-            const x = Math.sin(i * 2.1 + clock * 0.6) * 3.6;
-            const y = 0.6 + phase * 3.6;
-            const z = 3 + ((i * 2.9 + (1 - phase) * 4) % 28);
-            const s = 0.14 + (i % 3) * 0.04;
-            this.glowBatch?.pushUpright(x, y, z, s, s, i % 2 === 0 ? '#7ae8e2' : '#ffe89e');
+        for (let i = 0; i < 18; i++) {
+            const phase = (clock * (0.20 + (i % 4) * 0.06) + i * 0.31) % 1;
+            const fade = Math.sin(phase * Math.PI);
+            const x = Math.sin(i * 2.1 + clock * 0.45) * 3.8;
+            const y = 0.55 + phase * 3.7;
+            const z = 2.5 + ((i * 2.4 + (1 - phase) * 3.6) % 27);
+            const s = (0.14 + (i % 3) * 0.05) * (0.75 + fade * 0.35);
+            const hex = i % 3 === 0 ? '#7aece6' : i % 3 === 1 ? '#ffe29e' : '#ffa8cc';
+            this.glowBatch?.pushUpright(x, y, z, s, s, hex, fade * 0.48);
         }
     }
 
@@ -2189,6 +2279,33 @@ export class CombatTrack3D {
         return mat;
     }
 
+    private batchedAdditiveSpriteMat(key: string, tex: Texture2D): Material {
+        const cached = this.spriteMats.get(key);
+        if (cached) return cached;
+        const mat = new Material();
+        mat.initialize({
+            effectName: 'builtin-unlit',
+            defines: { USE_TEXTURE: true, USE_VERTEX_COLOR: true },
+            states: {
+                rasterizerState: { cullMode: gfx.CullMode.NONE },
+                blendState: {
+                    targets: [{
+                        blend: true,
+                        blendSrc: gfx.BlendFactor.SRC_ALPHA,
+                        blendDst: gfx.BlendFactor.ONE,
+                        blendSrcAlpha: gfx.BlendFactor.ONE,
+                        blendDstAlpha: gfx.BlendFactor.ONE_MINUS_SRC_ALPHA,
+                    }],
+                },
+                depthStencilState: { depthTest: true, depthWrite: false },
+            },
+        });
+        mat.setProperty('mainTexture', tex);
+        mat.setProperty('mainColor', new Color(255, 255, 255, 255));
+        this.spriteMats.set(key, mat);
+        return mat;
+    }
+
     private batchedSpriteMat(key: string, tex: Texture2D, depthWrite: boolean): Material {
         const cached = this.spriteMats.get(key);
         if (cached) return cached;
@@ -2213,6 +2330,23 @@ export class CombatTrack3D {
         mat.setProperty('mainTexture', tex);
         mat.setProperty('mainColor', new Color(255, 255, 255, 255));
         this.spriteMats.set(key, mat);
+        return mat;
+    }
+
+    private texturedVertexMat(tag: string, tex: Texture2D, tintHex: string): Material {
+        const key = `${tag}|${tintHex}`;
+        const cached = this.texturedVertexMats.get(key);
+        if (cached) return cached;
+        const mat = new Material();
+        mat.initialize({
+            effectName: 'builtin-unlit',
+            defines: { USE_TEXTURE: true, USE_VERTEX_COLOR: true },
+            states: { rasterizerState: { cullMode: gfx.CullMode.BACK } },
+        });
+        mat.setProperty('mainTexture', tex);
+        mat.setProperty('mainColor', new Color().fromHEX(tintHex));
+        mat.setProperty('colorScale', new Vec3(1.08, 1.08, 1.08));
+        this.texturedVertexMats.set(key, mat);
         return mat;
     }
 

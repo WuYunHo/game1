@@ -42,32 +42,32 @@ export function controlModeLabel(mode: ControlMode): string {
 }
 
 export const COMBAT_HUD = Object.freeze({
-    /** Square Soul Knight utility plaques (icon, not text bar). */
-    iconW: 56,
-    iconH: 56,
-    /** Pause sits on the top-right, control mode just under it. */
-    pauseX: 656,
-    pauseY: 46,
-    controlX: 656,
-    controlY: 122,
+    /** Compact floating circular utility buttons (icon-only, airy). */
+    iconW: 48,
+    iconH: 48,
+    /** Pause sits on the top-right, control mode neatly under it. */
+    pauseX: 668,
+    pauseY: 42,
+    controlX: 668,
+    controlY: 112,
     /** @deprecated Left column. Hits use pauseX / controlX. */
-    leftSideX: 656,
+    leftSideX: 668,
     /** Control-mode modal — roomy so title / options / close never collide. */
-    popupW: 620,
-    popupH: 560,
-    optionW: 540,
-    optionH: 112,
+    popupW: 600,
+    popupH: 540,
+    optionW: 520,
+    optionH: 108,
     /** Vertical centers relative to popup center. */
-    titleOffsetY: -214,
-    subOffsetY: -172,
-    option0OffsetY: -78,
+    titleOffsetY: -206,
+    subOffsetY: -166,
+    option0OffsetY: -74,
     option1OffsetY: 54,
-    closeOffsetY: 206,
-    closeW: 300,
-    closeH: 76,
+    closeOffsetY: 198,
+    closeW: 280,
+    closeH: 68,
     /** Pause battle poster (reuse loading-banner art). */
-    pauseBannerW: 640,
-    pauseBannerH: 360,
+    pauseBannerW: 620,
+    pauseBannerH: 348,
 });
 
 export function combatIconHit(cx: number, cy: number, pad = 10) {

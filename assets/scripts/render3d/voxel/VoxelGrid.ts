@@ -254,6 +254,7 @@ export class VoxelGrid {
         originY = 0,
         originZ = 0,
         symmetricZShade = false,
+        maxMergeSpan = 0,
     ): VoxelGeometryData {
         const positions: number[] = [];
         const normals: number[] = [];
@@ -393,13 +394,14 @@ export class VoxelGrid {
 
                         let w = 1;
                         let h = 1;
+                        const spanCap = maxMergeSpan > 0 ? maxMergeSpan : 1e9;
                         if (anchor.mode === 3) {
-                            while (lu + w < spanU) {
+                            while (lu + w < spanU && w < spanCap) {
                                 const next = grid[rowOff + lu + w];
                                 if (!next || next.sig !== anchor.sig) break;
                                 w++;
                             }
-                            outerV: while (lv + h < spanV) {
+                            outerV: while (lv + h < spanV && h < spanCap) {
                                 const nextRow = (lv + h) * spanU;
                                 for (let k = 0; k < w; k++) {
                                     const next = grid[nextRow + lu + k];
@@ -408,13 +410,13 @@ export class VoxelGrid {
                                 h++;
                             }
                         } else if (anchor.mode === 2) {
-                            while (lu + w < spanU) {
+                            while (lu + w < spanU && w < spanCap) {
                                 const next = grid[rowOff + lu + w];
                                 if (!next || next.sig !== anchor.sig) break;
                                 w++;
                             }
                         } else if (anchor.mode === 1) {
-                            while (lv + h < spanV) {
+                            while (lv + h < spanV && h < spanCap) {
                                 const next = grid[(lv + h) * spanU + lu];
                                 if (!next || next.sig !== anchor.sig) break;
                                 h++;

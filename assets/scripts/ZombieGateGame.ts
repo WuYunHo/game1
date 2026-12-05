@@ -9,11 +9,15 @@ import { ZombieGateModel, type SkillId } from './core/ZombieGateModel';
 import {
     combatHudFrameSignature, composeLeaderboardOverlay, composeZombieGate, controlCloseHit,
     controlIconHit, controlOptionHit, DrawCommand, getPlayHeight, colFromX, hitMovePad,
-    leaderboardButtonHit, leaderboardCloseHit, movePadHit, pauseIconHit, setPlayHeight,
-    SKILL_BAR, skillButtonHit, W, type ControlMode,
+    leaderboardButtonHit, leaderboardCloseHit, leaderboardPagerHit, leaderboardTabHit,
+    leaderboardViewportRect, movePadHit, pauseIconHit, setPlayHeight,
+    SKILL_BAR, skillButtonHit, W, type ControlMode, type LeaderboardViewState,
 } from './ui/combat/ZombieGatePresentation';
 import { LeaderboardRow, LeaderboardService } from './platform/LeaderboardService';
-import { buildFallbackClearedBoard, LB_UI } from './ui/combat/LeaderboardUi';
+import {
+    buildFallbackClearedBoard, buildFallbackDailyBoard, formatDailyDateKey, LB_UI,
+    paginateLeaderboard, type LeaderboardTab,
+} from './ui/combat/LeaderboardUi';
 import { composeLoadingScreen, LOAD_UI } from './ui/combat/LoadingUi';
 import { MOVE_PAD } from './ui/combat/MovePadUi';
 import {
@@ -25,7 +29,7 @@ import { AudioFeedback } from './platform/AudioFeedback';
 import { CombatTrack3D } from './render3d/CombatTrack3D';
 import {
     composeOutOfMatchUi, heroShowcaseViewport, outOfMatchHitTargets, weaponShowcaseViewport,
-    type OutOfMatchState,
+    type HeroModelVersion, type OutOfMatchState,
 } from './ui/out/OutOfMatchUi';
 import { OutOfMatchController } from './ui/out/OutOfMatchController';
 import { MetaProgressService } from './meta/MetaProgressService';
@@ -38,6 +42,7 @@ import {
 } from './ui/SafeArea';
 
 const { ccclass } = _decorator;
+const HERO_MODEL_VERSION_KEY = 'deepsea_hero_model_version';
 type ArtKey = 'fish' | 'chatgpt-dragon' | 'claude-book' | 'gemini-cat' | 'grok-axe'
     | 'weapon-bushaoxin' | 'weapon-shaoxin' | 'weapon-hangbao' | 'weapon-hongwen' | 'weapon-dajieguo'
     | 'squirrel' | 'banner' | 'gate-add' | 'gate-sub' | 'gate-mul' | 'gate-div'
@@ -68,10 +73,16 @@ export class ZombieGateGame extends Component {
     private hover: { x: number; y: number } | null = null;
     private leaderboard = new LeaderboardService();
     private leaderboardOpen = false;
+    private leaderboardTab: LeaderboardTab = 'stages';
+    private leaderboardPage = 0;
     private leaderboardRows: LeaderboardRow[] = [];
     private subContextNode: Node | null = null;
     private subContextShowTimer: ReturnType<typeof setTimeout> | null = null;
     private lbHitNode: Node | null = null;
+    private lbTabStagesHitNode: Node | null = null;
+    private lbTabDailyHitNode: Node | null = null;
+    private lbPrevHitNode: Node | null = null;
+    private lbNextHitNode: Node | null = null;
     private lbCloseHitNode: Node | null = null;
     private lbToggleAt = 0;
     private moveLeftHitNode: Node | null = null;
@@ -87,6 +98,7 @@ export class ZombieGateGame extends Component {
     private padPointer = false;
     private controlMode: ControlMode = DEFAULT_CONTROL_MODE;
     private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
+    private heroModelVersion: HeroModelVersion = 'test';
     private controlPopupOpen = false;
     private paused = false;
     private playHeight = 1280;
@@ -109,9 +121,11 @@ export class ZombieGateGame extends Component {
         this.ensureCanvasWidget();
         this.controlMode = this.readControlMode();
         this.pixelQuality = this.readPixelQuality();
+        this.heroModelVersion = this.readHeroModelVersion();
         this.outCtrl.syncFromSave();
         this.track = new CombatTrack3D(this.node.scene, this.node);
         this.track.setPixelQuality(this.pixelQuality);
+        this.track.setHeroModelVersion(this.heroModelVersion);
         this.track.setVisible(false);
         this.ensureLeaderboardHitNodes();
         this.ensureMovePadHitNodes();
@@ -213,8 +227,23 @@ export class ZombieGateGame extends Component {
         this.readyRendered = false;
     }
 
+    private readHeroModelVersion(): HeroModelVersion {
+        try {
+            return sys.localStorage.getItem(HERO_MODEL_VERSION_KEY) === 'legacy' ? 'legacy' : 'test';
+        } catch { /* preview */ }
+        return 'test';
+    }
+
+    private setHeroModelVersion(version: HeroModelVersion) {
+        this.heroModelVersion = version === 'legacy' ? 'legacy' : 'test';
+        try { sys.localStorage.setItem(HERO_MODEL_VERSION_KEY, this.heroModelVersion); } catch { /* preview */ }
+        this.track?.setHeroModelVersion(this.heroModelVersion);
+        this.renderDirty = true;
+        this.readyRendered = false;
+    }
+
     private isFrozen(): boolean {
-        return this.paused || this.controlPopupOpen;
+        return this.paused || this.controlPopupOpen || this.leaderboardOpen;
     }
 
     private inCombat(): boolean {
@@ -345,10 +374,46 @@ export class ZombieGateGame extends Component {
         if (!this.lbHitNode?.isValid) {
             this.lbHitNode = createClickButton(this.node, {
                 name: 'LbOpenHit',
-                width: LB_UI.buttonW + 36,
-                height: LB_UI.buttonH + 36,
+                width: LB_UI.buttonW + 28,
+                height: LB_UI.buttonH + 28,
                 onClick: () => { void this.toggleLeaderboard(); },
             }).node;
+        }
+        if (!this.lbTabStagesHitNode?.isValid) {
+            this.lbTabStagesHitNode = createClickButton(this.node, {
+                name: 'LbTabStagesHit',
+                width: LB_UI.tabW + 8,
+                height: LB_UI.tabH + 8,
+                onClick: () => { if (this.leaderboardOpen) this.setLeaderboardTab('stages'); },
+            }).node;
+            this.lbTabStagesHitNode.active = false;
+        }
+        if (!this.lbTabDailyHitNode?.isValid) {
+            this.lbTabDailyHitNode = createClickButton(this.node, {
+                name: 'LbTabDailyHit',
+                width: LB_UI.tabW + 8,
+                height: LB_UI.tabH + 8,
+                onClick: () => { if (this.leaderboardOpen) this.setLeaderboardTab('daily'); },
+            }).node;
+            this.lbTabDailyHitNode.active = false;
+        }
+        if (!this.lbPrevHitNode?.isValid) {
+            this.lbPrevHitNode = createClickButton(this.node, {
+                name: 'LbPrevHit',
+                width: LB_UI.pagerBtnW + 12,
+                height: LB_UI.pagerBtnH + 12,
+                onClick: () => { if (this.leaderboardOpen) this.stepLeaderboardPage(-1); },
+            }).node;
+            this.lbPrevHitNode.active = false;
+        }
+        if (!this.lbNextHitNode?.isValid) {
+            this.lbNextHitNode = createClickButton(this.node, {
+                name: 'LbNextHit',
+                width: LB_UI.pagerBtnW + 12,
+                height: LB_UI.pagerBtnH + 12,
+                onClick: () => { if (this.leaderboardOpen) this.stepLeaderboardPage(1); },
+            }).node;
+            this.lbNextHitNode.active = false;
         }
         if (!this.lbCloseHitNode?.isValid) {
             this.lbCloseHitNode = createClickButton(this.node, {
@@ -364,15 +429,45 @@ export class ZombieGateGame extends Component {
 
     private layoutLeaderboardHitNodes() {
         const h = this.playHeight;
+        const modalActive = this.bootDone && this.leaderboardOpen;
         if (this.lbHitNode?.isValid) {
             const open = leaderboardButtonHit();
             placeUiButton(this.lbHitNode, open.cx, open.cy, W, h);
-            this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat());
+            this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat() && !this.leaderboardOpen);
+        }
+        if (this.subContextNode?.isValid) {
+            const vp = leaderboardViewportRect(h);
+            const ui = this.subContextNode.getComponent(UITransform);
+            ui?.setContentSize(vp.w, vp.h);
+            placeUiButton(this.subContextNode, vp.cx, vp.cy, W, h);
+            if (modalActive && this.subContextNode.active) {
+                this.subContextNode.setSiblingIndex(this.node.children.length - 1);
+            }
+        }
+        if (this.lbTabStagesHitNode?.isValid) {
+            const box = leaderboardTabHit('stages', h);
+            placeUiButton(this.lbTabStagesHitNode, box.cx, box.cy, W, h);
+            this.bringHitFront(this.lbTabStagesHitNode, modalActive);
+        }
+        if (this.lbTabDailyHitNode?.isValid) {
+            const box = leaderboardTabHit('daily', h);
+            placeUiButton(this.lbTabDailyHitNode, box.cx, box.cy, W, h);
+            this.bringHitFront(this.lbTabDailyHitNode, modalActive);
+        }
+        if (this.lbPrevHitNode?.isValid) {
+            const box = leaderboardPagerHit('prev', h);
+            placeUiButton(this.lbPrevHitNode, box.cx, box.cy, W, h);
+            this.bringHitFront(this.lbPrevHitNode, modalActive);
+        }
+        if (this.lbNextHitNode?.isValid) {
+            const box = leaderboardPagerHit('next', h);
+            placeUiButton(this.lbNextHitNode, box.cx, box.cy, W, h);
+            this.bringHitFront(this.lbNextHitNode, modalActive);
         }
         if (this.lbCloseHitNode?.isValid) {
             const close = leaderboardCloseHit(h);
             placeUiButton(this.lbCloseHitNode, close.cx, close.cy, W, h);
-            this.bringHitFront(this.lbCloseHitNode, this.bootDone && this.leaderboardOpen);
+            this.bringHitFront(this.lbCloseHitNode, modalActive);
         }
     }
 
@@ -380,6 +475,7 @@ export class ZombieGateGame extends Component {
         return this.outCtrl.toViewState(this.model, {
             controlMode: this.controlMode,
             pixelQuality: this.pixelQuality,
+            heroModelVersion: this.heroModelVersion,
             hasLive3dBackdrop: Boolean(this.track?.isReady()),
         });
     }
@@ -390,7 +486,7 @@ export class ZombieGateGame extends Component {
             for (const handle of this.outHitPool) {
                 if (handle.node?.isValid) handle.node.active = false;
             }
-            this.bringHitFront(this.lbCloseHitNode, this.bootDone && this.leaderboardOpen);
+            if (this.leaderboardOpen) this.layoutLeaderboardHitNodes();
             return;
         }
         const hits = outOfMatchHitTargets(this.outOfMatchState(), this.playHeight);
@@ -458,6 +554,11 @@ export class ZombieGateGame extends Component {
             onCyclePixelQuality: () => {
                 const next = nextPixelQuality(this.pixelQuality);
                 this.setPixelQuality(next);
+                return next;
+            },
+            onToggleHeroModelVersion: () => {
+                const next: HeroModelVersion = this.heroModelVersion === 'legacy' ? 'test' : 'legacy';
+                this.setHeroModelVersion(next);
                 return next;
             },
         });
@@ -693,13 +794,24 @@ export class ZombieGateGame extends Component {
         this.closeControlPopup();
     }
 
+    private leaderboardViewState(): LeaderboardViewState {
+        return {
+            open: this.leaderboardOpen,
+            rows: this.leaderboardRows,
+            tab: this.leaderboardTab,
+            page: this.leaderboardPage,
+            dateKey: formatDailyDateKey(),
+            useSubContext: this.leaderboard.isWechatEnv(),
+        };
+    }
+
     private flushLeaderboardFrame() {
         this.renderDirty = true;
         const commands = this.inCombat()
             ? composeZombieGate(
                 this.model,
                 this.hover,
-                { open: this.leaderboardOpen, rows: this.leaderboardRows },
+                this.leaderboardViewState(),
                 { left: this.left, right: this.right },
                 this.combatHudState(),
                 { hideWorld: true },
@@ -716,7 +828,12 @@ export class ZombieGateGame extends Component {
     private composeOutFrame(): DrawCommand[] {
         const cmds = composeOutOfMatchUi(this.outOfMatchState(), this.hover, this.playHeight);
         if (this.leaderboardOpen) {
-            const overlay = composeLeaderboardOverlay(this.leaderboardRows, this.hover, this.playHeight);
+            const overlay = composeLeaderboardOverlay(this.leaderboardRows, this.hover, this.playHeight, {
+                tab: this.leaderboardTab,
+                page: this.leaderboardPage,
+                dateKey: formatDailyDateKey(),
+                useSubContext: this.leaderboard.isWechatEnv(),
+            });
             for (const c of overlay) cmds.push(c);
         }
         return cmds;
@@ -808,9 +925,10 @@ export class ZombieGateGame extends Component {
         if (this.model.phase !== this.lastPhase) {
             if (this.model.phase === 'won' || this.model.phase === 'lost') {
                 const { highestClearedStage } = this.outCtrl.recordRunResult(this.model);
-                if (this.model.phase === 'won') {
-                    void this.leaderboard.saveClearedStages(highestClearedStage);
-                }
+                void this.leaderboard.saveRunProgress({
+                    clearedStages: this.model.phase === 'won' ? highestClearedStage : undefined,
+                    dailyScore: Math.floor(this.model.score),
+                });
             }
             if (!this.inCombat()) {
                 this.paused = false;
@@ -875,7 +993,7 @@ export class ZombieGateGame extends Component {
             ? composeZombieGate(
                 this.model,
                 this.hover,
-                { open: this.leaderboardOpen, rows: this.leaderboardRows },
+                this.leaderboardViewState(),
                 movePadState,
                 hudState,
                 { hideWorld: true },
@@ -929,7 +1047,28 @@ export class ZombieGateGame extends Component {
     private tap(x: number, y: number) {
         if (!this.bootDone) return;
         if (this.leaderboardOpen) {
-            const close = leaderboardCloseHit(this.playHeight);
+            const h = this.playHeight;
+            const tabStages = leaderboardTabHit('stages', h);
+            if (x >= tabStages.x0 && x <= tabStages.x1 && y >= tabStages.y0 && y <= tabStages.y1) {
+                this.setLeaderboardTab('stages');
+                return;
+            }
+            const tabDaily = leaderboardTabHit('daily', h);
+            if (x >= tabDaily.x0 && x <= tabDaily.x1 && y >= tabDaily.y0 && y <= tabDaily.y1) {
+                this.setLeaderboardTab('daily');
+                return;
+            }
+            const prev = leaderboardPagerHit('prev', h);
+            if (x >= prev.x0 && x <= prev.x1 && y >= prev.y0 && y <= prev.y1) {
+                this.stepLeaderboardPage(-1);
+                return;
+            }
+            const next = leaderboardPagerHit('next', h);
+            if (x >= next.x0 && x <= next.x1 && y >= next.y0 && y <= next.y1) {
+                this.stepLeaderboardPage(1);
+                return;
+            }
+            const close = leaderboardCloseHit(h);
             if (x >= close.x0 && x <= close.x1 && y >= close.y0 && y <= close.y1) {
                 this.closeLeaderboard();
             }
@@ -990,6 +1129,47 @@ export class ZombieGateGame extends Component {
         }
     }
 
+    private setLeaderboardTab(tab: LeaderboardTab) {
+        if (this.leaderboardTab === tab && this.leaderboardPage === 0) return;
+        this.leaderboardTab = tab;
+        this.leaderboardPage = 0;
+        void this.refreshLeaderboardData();
+    }
+
+    private stepLeaderboardPage(delta: number) {
+        const useSubContext = this.leaderboard.isWechatEnv();
+        const maxPage = useSubContext
+            ? 3
+            : Math.max(0, paginateLeaderboard(this.leaderboardRows, this.leaderboardTab, this.leaderboardPage).totalPages - 1);
+        const next = Math.max(0, Math.min(maxPage, this.leaderboardPage + delta));
+        if (next === this.leaderboardPage) return;
+        this.leaderboardPage = next;
+        void this.refreshLeaderboardData();
+    }
+
+    private async refreshLeaderboardData() {
+        const dateKey = formatDailyDateKey();
+        const cleared = this.meta.getState().highestClearedStage;
+        const dailyScore = this.leaderboard.readLocalDailyBest(dateKey);
+        this.leaderboardRows = this.leaderboardTab === 'daily'
+            ? buildFallbackDailyBoard(dailyScore)
+            : buildFallbackClearedBoard(cleared);
+        this.flushLeaderboardFrame();
+        try {
+            this.leaderboardRows = await this.leaderboard.requestFriendBoard({
+                tab: this.leaderboardTab,
+                page: this.leaderboardPage,
+                pageSize: LB_UI.maxRows,
+                currentCleared: cleared,
+                currentDailyScore: dailyScore,
+                dateKey,
+            });
+        } catch {
+            /* preview keeps fallback rows */
+        }
+        if (this.leaderboardOpen) this.flushLeaderboardFrame();
+    }
+
     private async toggleLeaderboard() {
         if (!this.bootDone) return;
         // Node hit + global input can both fire for one click — debounce.
@@ -1002,6 +1182,7 @@ export class ZombieGateGame extends Component {
             return;
         }
         this.leaderboardOpen = true;
+        this.leaderboardPage = 0;
         this.readyRendered = false;
         this.ensureLeaderboardHitNodes();
         this.ensureWechatSubContext();
@@ -1009,19 +1190,14 @@ export class ZombieGateGame extends Component {
             clearTimeout(this.subContextShowTimer);
             this.subContextShowTimer = null;
         }
-        const cleared = this.meta.getState().highestClearedStage;
-        this.leaderboardRows = buildFallbackClearedBoard(cleared);
-        this.flushLeaderboardFrame();
         this.subContextShowTimer = setTimeout(() => {
-            if (this.leaderboardOpen && this.subContextNode?.isValid) this.subContextNode.active = true;
+            if (this.leaderboardOpen && this.subContextNode?.isValid) {
+                this.subContextNode.active = true;
+                this.layoutLeaderboardHitNodes();
+            }
             this.subContextShowTimer = null;
-        }, 250);
-        try {
-            this.leaderboardRows = await this.leaderboard.requestFriendBoard(cleared);
-        } catch {
-            /* preview keeps placeholder rows */
-        }
-        if (this.leaderboardOpen) this.flushLeaderboardFrame();
+        }, 160);
+        await this.refreshLeaderboardData();
     }
 
     private closeLeaderboard() {
@@ -1039,8 +1215,10 @@ export class ZombieGateGame extends Component {
         if (!wx || this.subContextNode?.isValid) return;
         const node = new Node('LeaderboardSubContext');
         node.layer = Layers.Enum.UI_2D;
+        const vp = leaderboardViewportRect(this.playHeight);
         const ui = node.addComponent(UITransform);
-        ui.setContentSize(LB_UI.panelW, LB_UI.panelH);
+        ui.setContentSize(vp.w, vp.h);
+        placeUiButton(node, vp.cx, vp.cy, W, this.playHeight);
         this.node.addChild(node);
         try { node.addComponent('cc.SubContextView' as never); } catch (error) {
             console.warn('SubContextView unavailable until WeChat build', error);
@@ -1199,12 +1377,12 @@ export class ZombieGateGame extends Component {
     private onKeyDown(e: EventKeyboard) {
         this.audio.unlock();
         if (e.keyCode === KeyCode.KEY_P || e.keyCode === KeyCode.ESCAPE) {
+            if (this.leaderboardOpen) { this.closeLeaderboard(); return; }
             if (this.inCombat()) {
                 if (this.controlPopupOpen) { this.closeControlPopup(); return; }
                 this.togglePause();
                 return;
             }
-            if (this.leaderboardOpen) { this.closeLeaderboard(); return; }
             if (this.outCtrl.settingsOpen) {
                 this.outCtrl.settingsOpen = false;
                 this.outCtrl.resetConfirmPending = false;
@@ -1227,6 +1405,10 @@ export class ZombieGateGame extends Component {
             }
             return;
         }
+        if (e.keyCode === KeyCode.KEY_T && !this.paused && !this.controlPopupOpen) {
+            void this.toggleLeaderboard();
+            return;
+        }
         if (this.isFrozen()) return;
         if ((e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) && !this.left) this.pressLaneDir(-1);
         if ((e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) && !this.right) this.pressLaneDir(1);
@@ -1234,10 +1416,6 @@ export class ZombieGateGame extends Component {
             if (e.keyCode === KeyCode.DIGIT_1 || e.keyCode === KeyCode.KEY_J) { this.triggerSkill(0); return; }
             if (e.keyCode === KeyCode.DIGIT_2 || e.keyCode === KeyCode.KEY_K) { this.triggerSkill(1); return; }
             if (e.keyCode === KeyCode.DIGIT_3 || e.keyCode === KeyCode.KEY_L) { this.triggerSkill(2); return; }
-        }
-        if (e.keyCode === KeyCode.KEY_T) {
-            void this.toggleLeaderboard();
-            return;
         }
         if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen && !this.outCtrl.settingsOpen) {
             if (this.outCtrl.page === 'lobby') this.handleOutOfMatchAction('start-flow');

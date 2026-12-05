@@ -4,10 +4,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>深海地铁 · 轻度肉鸽预览</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0d1c24;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
-canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;display:block;box-shadow:0 0 80px #041018}
-#status{position:fixed;bottom:8px;left:12px;color:#9ec8d4;font:12px sans-serif;pointer-events:none}
-@media(max-width:740px){#status{display:none}}
+*{box-sizing:border-box}body{margin:0;background:#05070c;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
+canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;display:block;box-shadow:0 0 60px rgba(0,240,255,0.14),0 0 90px rgba(245,210,122,0.10)}
+#status{position:fixed;bottom:8px;left:12px;color:#9da8bf;font:12px sans-serif;pointer-events:none}
+@media(max-width:1100px){#status{display:none}}
 </style>
 <canvas id="game" width="720" height="1280" aria-label="深海地铁轻度肉鸽预览" tabindex="0"></canvas>
 <div id="status">米饭 & VISA核心 肉鸽外循环 · ←→ / A D 换道 · P 暂停 · Esc 返回</div>
@@ -24,8 +24,12 @@ const {
   heroShowcaseViewport,
   weaponShowcaseViewport,
   buildHeroVoxelGeometry,
+  buildTestHeroVoxelGeometry,
   buildWeaponVoxelGeometry,
   buildFallbackClearedBoard,
+  buildFallbackDailyBoard,
+  formatDailyDateKey,
+  paginateLeaderboard,
   getHeroDef,
   getArmoryDef,
   isWeaponUnlocked,
@@ -48,6 +52,8 @@ const {
   pixelQualityScale,
   leaderboardButtonHit,
   leaderboardCloseHit,
+  leaderboardTabHit,
+  leaderboardPagerHit,
   computeMobileSafeAreaInsets,
   setSafeAreaInsets,
 } = ZombieGate;
@@ -80,6 +86,7 @@ function syncPreviewSafeArea() {
 window.addEventListener('resize', syncPreviewSafeArea);
 const CONTROL_KEY = CONTROL_MODE_KEY || 'deepsea_control_mode';
 const QUALITY_KEY = PIXEL_QUALITY_KEY || 'deepsea_pixel_quality';
+const HERO_MODEL_KEY = 'deepsea_hero_model_version';
 const model = new ZombieGateModel();
 const meta = new MetaProgressService();
 const outCtrl = new OutOfMatchController(meta, 8);
@@ -102,6 +109,8 @@ let previewDragMoved = false;
 let previewDragLast = { x: 0, y: 0 };
 let lastPhase = model.phase;
 let leaderboardOpen = false;
+let leaderboardTab = 'stages';
+let leaderboardPage = 0;
 let controlPopupOpen = false;
 let paused = false;
 let controlMode = (() => {
@@ -109,6 +118,7 @@ let controlMode = (() => {
   return saved === 'buttons' || saved === 'gesture' ? saved : DEFAULT_CONTROL_MODE;
 })();
 let pixelQuality = normalizePixelQuality(localStorage.getItem(QUALITY_KEY));
+let heroModelVersion = localStorage.getItem(HERO_MODEL_KEY) === 'legacy' ? 'legacy' : 'test';
 
 Promise.all([
   'fish', 'chatgpt-dragon', 'claude-book', 'gemini-cat', 'grok-axe',
@@ -130,11 +140,45 @@ function inCombat() {
 }
 
 function outOfMatchState() {
-  return outCtrl.toViewState(model, { controlMode, pixelQuality });
+  return outCtrl.toViewState(model, { controlMode, pixelQuality, heroModelVersion });
+}
+
+const DAILY_SCORE_KEY = 'deepsea_daily_score';
+
+function readDailyBestScore() {
+  const key = formatDailyDateKey();
+  try {
+    const raw = localStorage.getItem(DAILY_SCORE_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.date === key) return Math.max(0, Math.floor(Number(parsed.score) || 0));
+  } catch (_) {}
+  return 0;
+}
+
+function saveDailyBestScore(score) {
+  const key = formatDailyDateKey();
+  const best = Math.max(readDailyBestScore(), Math.max(0, Math.floor(score || 0)));
+  if (best > 0) {
+    try { localStorage.setItem(DAILY_SCORE_KEY, JSON.stringify({ date: key, score: best })); } catch (_) {}
+  }
+  return best;
 }
 
 function leaderboardRows() {
-  return buildFallbackClearedBoard(meta.getState().highestClearedStage);
+  return leaderboardTab === 'daily'
+    ? buildFallbackDailyBoard(readDailyBestScore())
+    : buildFallbackClearedBoard(meta.getState().highestClearedStage);
+}
+
+function leaderboardViewState() {
+  return {
+    open: leaderboardOpen,
+    rows: leaderboardRows(),
+    tab: leaderboardTab,
+    page: leaderboardPage,
+    dateKey: formatDailyDateKey(),
+  };
 }
 
 function startRogueliteRun(blessingId) {
@@ -162,6 +206,11 @@ function handleOutOfMatchAction(id) {
       pixelQuality = nextPixelQuality(pixelQuality);
       localStorage.setItem(QUALITY_KEY, pixelQuality);
       return pixelQuality;
+    },
+    onToggleHeroModelVersion: () => {
+      heroModelVersion = heroModelVersion === 'legacy' ? 'test' : 'legacy';
+      localStorage.setItem(HERO_MODEL_KEY, heroModelVersion);
+      return heroModelVersion;
     },
   });
 }
@@ -221,6 +270,14 @@ function hitBox(p, b) {
 
 function handleTap(p) {
   if (leaderboardOpen) {
+    if (hitBox(p, leaderboardTabHit('stages', PLAY_H))) { leaderboardTab = 'stages'; leaderboardPage = 0; return; }
+    if (hitBox(p, leaderboardTabHit('daily', PLAY_H))) { leaderboardTab = 'daily'; leaderboardPage = 0; return; }
+    if (hitBox(p, leaderboardPagerHit('prev', PLAY_H))) { leaderboardPage = Math.max(0, leaderboardPage - 1); return; }
+    if (hitBox(p, leaderboardPagerHit('next', PLAY_H))) {
+      const totalPages = paginateLeaderboard(leaderboardRows(), leaderboardTab, leaderboardPage).totalPages;
+      leaderboardPage = Math.min(totalPages - 1, leaderboardPage + 1);
+      return;
+    }
     if (hitBox(p, leaderboardCloseHit(PLAY_H))) leaderboardOpen = false;
     return;
   }
@@ -289,8 +346,9 @@ function buildCachedVoxelQuads(cacheKey, geo) {
 
 function getHeroVoxelMesh(heroId) {
   const scale = pixelQualityScale(pixelQuality);
-  const key = 'hero:' + heroId + '@' + scale;
-  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildHeroVoxelGeometry(heroId, scale));
+  const key = 'hero:' + heroModelVersion + ':' + heroId + '@' + scale;
+  const builder = heroModelVersion === 'legacy' ? buildHeroVoxelGeometry : buildTestHeroVoxelGeometry;
+  return voxelCache.get(key) || buildCachedVoxelQuads(key, builder(heroId, scale));
 }
 
 function getWeaponVoxelMesh(weaponId) {
@@ -524,6 +582,7 @@ function frame(t) {
   if (model.phase !== lastPhase) {
     if (model.phase === 'won' || model.phase === 'lost') {
       outCtrl.recordRunResult(model);
+      saveDailyBestScore(model.score);
       paused = false;
       controlPopupOpen = false;
       padPointer = false;
@@ -542,14 +601,18 @@ function frame(t) {
     commands = composeZombieGate(
       model,
       hover,
-      { open: leaderboardOpen, rows: leaderboardRows() },
+      leaderboardViewState(),
       { left, right },
       { controlMode, controlPopupOpen, paused },
     );
   } else {
     commands = composeOutOfMatchUi(outOfMatchState(), hover, PLAY_H);
     if (leaderboardOpen) {
-      commands.push(...composeLeaderboardOverlay(leaderboardRows(), hover, PLAY_H));
+      commands.push(...composeLeaderboardOverlay(leaderboardRows(), hover, PLAY_H, {
+        tab: leaderboardTab,
+        page: leaderboardPage,
+        dateKey: formatDailyDateKey(),
+      }));
     }
   }
   commands.forEach(draw);

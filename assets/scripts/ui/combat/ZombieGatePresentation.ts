@@ -6,8 +6,10 @@ import {
     type WeaponCrateEntity, type Feedback, type ShotEvent,
 } from '../../core/ZombieGateModel';
 import {
-    formatClearedStagesLabel, LB_UI, leaderboardButtonHit, leaderboardCloseHit, leaderboardPanelCenter,
-    type LeaderboardRowView,
+    formatDailyDateKey, formatDailyDateLabel, formatLeaderboardMetric, formatSelfHint,
+    LB_UI, leaderboardButtonHit, leaderboardCloseHit, leaderboardPagerHit,
+    leaderboardPanelCenter, leaderboardTabHit, leaderboardViewportRect, paginateLeaderboard,
+    type LeaderboardRowView, type LeaderboardTab,
 } from './LeaderboardUi';
 import { MOVE_PAD, hitMovePad, movePadCenters, movePadHit } from './MovePadUi';
 import {
@@ -22,9 +24,10 @@ import {
     getSafeAreaInsets, setSafeAreaInsets, type SafeAreaInsets,
 } from '../SafeArea';
 
-export type { LeaderboardRowView, ControlMode, SafeAreaInsets };
+export type { LeaderboardRowView, LeaderboardTab, ControlMode, SafeAreaInsets };
 export {
-    leaderboardButtonHit, leaderboardCloseHit, hitMovePad, movePadHit,
+    leaderboardButtonHit, leaderboardCloseHit, leaderboardTabHit, leaderboardPagerHit,
+    leaderboardViewportRect, hitMovePad, movePadHit,
     controlIconHit, pauseIconHit, controlOptionHit, controlCloseHit,
     getSafeAreaInsets, setSafeAreaInsets,
 };
@@ -149,10 +152,10 @@ function buildFloorTiles(floorSnap: number): DrawCommand[] {
         for (let col = 0; col < BOARD_COLS; col++) {
             const isBorder = col === BORDER_LEFT || col === BORDER_RIGHT;
             const dark = (row + col) % 2 === 0;
-            // Quiet stone — tiny contrast, no hard outline look.
+            // Gilded Obsidian cool matte charcoal flagstones — quiet contrast so sprites & gold/cyan effects pop.
             const fill = isBorder
-                ? (dark ? '#121820' : '#151c24')
-                : (dark ? '#3a4a56' : '#3e4e5a');
+                ? (dark ? '#0b0e14' : '#0f131b')
+                : (dark ? '#1c2230' : '#212838');
             pushFloor(`f-${row}-${col}`, colToX(col), y, tw, th, fill);
         }
     }
@@ -172,11 +175,11 @@ export function startButtonHit(safe: Readonly<SafeAreaInsets> = getSafeAreaInset
 }
 
 export const SKILL_BAR = Object.freeze({
-    x0: 292,
-    stepX: 150,
-    bottomInset: 118,
-    cardW: 138,
-    cardH: 136,
+    x0: 416,
+    stepX: 114,
+    bottomInset: 72,
+    cardW: 102,
+    cardH: 102,
 });
 
 export function skillButtonHit(
@@ -198,6 +201,10 @@ export function skillButtonHit(
 export type LeaderboardViewState = {
     open: boolean;
     rows: LeaderboardRowView[];
+    tab?: LeaderboardTab;
+    page?: number;
+    dateKey?: string;
+    useSubContext?: boolean;
 };
 
 export type MovePadViewState = {
@@ -302,7 +309,7 @@ export function composeZombieGate(
     }
 
     if (combatHud.controlPopupOpen) drawControlPopup(cmds, combatHud.controlMode, hover);
-    if (leaderboard.open) drawLeaderboard(cmds, leaderboard.rows, hover);
+    if (leaderboard.open) drawLeaderboard(cmds, leaderboard, hover);
 
     return cmds;
 }
@@ -717,7 +724,104 @@ function drawSquad(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number)
     }
 }
 
-/** Soul Knight UI: hard black outline plaque (no rounded app chrome). */
+type PixelPlaqueOptions = {
+    lip?: string;
+    lipHeight?: number;
+    pixel?: number;
+    /** Bold, vivid, chunky pixel-art outline for primary & navigation buttons. */
+    pixelDots?: boolean;
+    /** Flat recessed slab without drop shadow or heavy 3D lip. */
+    recessed?: boolean;
+};
+
+const PIXEL_LIP_MAP: Record<string, string> = {
+    '#b88422': '#5c3f0c',
+    '#cf972e': '#6e4c10',
+    '#143f4d': '#091f29',
+    '#161b26': '#0a0c12',
+    '#1e2433': '#0d1018',
+    '#2a3247': '#121622',
+    '#181c26': '#0b0d12',
+    '#141822': '#090b10',
+};
+
+function inferPixelLip(fill: string): string {
+    return PIXEL_LIP_MAP[fill.toLowerCase()] ?? '#0a0c12';
+}
+
+/**
+ * Emits horizontal scan-slices forming an asymmetric 45° Cyberpunk chamfered plate
+ * (top-left and bottom-right corners clipped) inside a single batched Graphics call.
+ */
+function pushCombatCyberSlices(
+    target: DrawCommand[],
+    idPrefix: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    cut: number,
+    fill: string,
+    step = 1,
+) {
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const x0 = x - hw;
+    const y0 = y - hh;
+    const c = Math.max(0, Math.min(Math.floor(cut), Math.floor(Math.min(w, h) * 0.42)));
+    let idx = 0;
+
+    for (let dy = 0; dy < c; dy += step) {
+        const sh = Math.min(step, c - dy);
+        const trimL = Math.max(0, c - dy - sh * 0.5);
+        const sw = Math.max(1, w - trimL);
+        target.push({
+            id: `${idPrefix}-t${idx++}`,
+            kind: 'rect',
+            x: x0 + trimL + sw * 0.5,
+            y: y0 + dy + sh * 0.5,
+            w: sw,
+            h: sh + 0.5,
+            fill,
+            radius: 0,
+        });
+    }
+
+    const midH = h - c * 2;
+    if (midH > 0) {
+        target.push({
+            id: `${idPrefix}-m`,
+            kind: 'rect',
+            x,
+            y,
+            w,
+            h: midH + 0.5,
+            fill,
+            radius: 0,
+        });
+    }
+
+    for (let dy = 0; dy < c; dy += step) {
+        const sh = Math.min(step, c - dy);
+        const trimR = Math.max(0, dy + sh * 0.5);
+        const sw = Math.max(1, w - trimR);
+        target.push({
+            id: `${idPrefix}-b${idx++}`,
+            kind: 'rect',
+            x: x0 + sw * 0.5,
+            y: y + hh - c + dy + sh * 0.5,
+            w: sw,
+            h: sh + 0.5,
+            fill,
+            radius: 0,
+        });
+    }
+}
+
+/**
+ * Cyberpunk × Gilded Obsidian asymmetric 45° chamfered plaque & button renderer
+ * for combat modals (Leaderboard, Control Mode, Pause, Ready/Result).
+ */
 function pushPixelPlaque(
     cmds: DrawCommand[],
     id: string,
@@ -726,19 +830,157 @@ function pushPixelPlaque(
     w: number,
     h: number,
     fill: string,
-    hi = '#6a7a88',
+    border = '#35486b',
+    hi?: string,
+    opts?: PixelPlaqueOptions | number,
+    _alpha?: number,
 ) {
+    const cfg: PixelPlaqueOptions = typeof opts === 'object' && opts !== null ? opts : {};
+    const recessed = cfg.recessed === true;
+    const isButton = cfg.pixelDots === true;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const x0 = rx - rw * 0.5;
+    const x1 = rx + rw * 0.5;
+    const y0 = ry - rh * 0.5;
+    const y1 = ry + rh * 0.5;
+    const cut = Math.max(7, Math.min(18, Math.round(Math.min(rw, rh) * (isButton ? 0.22 : 0.08))));
+    const lowFill = fill.toLowerCase();
+    const isGoldCta = lowFill === '#b88422' || lowFill === '#cf972e';
+    const isActiveTeal = lowFill === '#143f4d' || lowFill === '#0e2c3a';
+    const isDisabled = lowFill === '#141822' || lowFill === '#121621';
+
+    const rimTL = isDisabled
+        ? '#242c3e'
+        : isGoldCta
+            ? '#f5d27a'
+            : isActiveTeal || border.toLowerCase() === '#f5d27a' || border.toLowerCase() === '#d9ab4c'
+                ? '#00f0ff'
+                : border;
+    const rimBR = isDisabled
+        ? '#242c3e'
+        : isGoldCta
+            ? '#00f0ff'
+            : isActiveTeal || border.toLowerCase() === '#f5d27a' || border.toLowerCase() === '#d9ab4c'
+                ? '#f5d27a'
+                : '#3f537a';
+
+    const coreFill = isGoldCta
+        ? (lowFill === '#cf972e' ? '#8f6416' : '#785212')
+        : lowFill === '#161b26'
+            ? '#0c101a'
+            : lowFill === '#1e2433'
+                ? '#121929'
+                : lowFill === '#2a3247'
+                    ? '#17263a'
+                    : fill;
+    const bezelCol = isDisabled ? '#181e2c' : isGoldCta ? '#3d2908' : '#102938';
+
+    if (isButton && !isDisabled && (isGoldCta || isActiveTeal)) {
+        cmds.push({
+            id: `${id}-aura`,
+            kind: 'rect',
+            x: rx,
+            y: ry + 1,
+            w: rw + 8,
+            h: rh + 6,
+            fill: isGoldCta ? '#f5d27a' : '#00f0ff',
+            alpha: 0.13,
+            radius: 4,
+        });
+    }
+
+    const sub: DrawCommand[] = [];
+    if (!recessed) {
+        pushCombatCyberSlices(sub, `${id}-sh`, rx + 1, ry + 4, rw + 2, rh, cut, '#04060a', 2);
+    }
+    pushCombatCyberSlices(sub, `${id}-bd`, rx, ry, rw, rh, cut, bezelCol, 1);
+    pushCombatCyberSlices(sub, `${id}-in`, rx, ry, Math.max(8, rw - 4), Math.max(8, rh - 4), Math.max(4, cut - 2), coreFill, 1);
+
+    if (!isDisabled && rh >= 32) {
+        sub.push({
+            id: `${id}-laser`,
+            kind: 'rect',
+            x: rx + cut * 0.35,
+            y: y0 + 3,
+            w: Math.max(20, rw - cut - 14),
+            h: isButton ? 2.5 : 2,
+            fill: isGoldCta ? (hi ?? '#fff4cc') : rimTL,
+            radius: 0,
+        });
+    }
+    if (!isDisabled && rw >= 60 && rh >= 36) {
+        sub.push({
+            id: `${id}-led`,
+            kind: 'rect',
+            x: x0 + 10,
+            y: y1 - 9,
+            w: 5,
+            h: 5,
+            fill: isGoldCta ? '#ff2a6d' : '#00f0ff',
+            radius: 0,
+        });
+    }
+    if (isButton && !isDisabled && rw >= 240 && rh >= 56) {
+        const barY = y1 - 8;
+        sub.push(
+            { id: `${id}-tb0`, kind: 'rect', x: rx - 42, y: barY, w: 14, h: 3, fill: '#ff2a6d', radius: 0 },
+            { id: `${id}-tb1`, kind: 'rect', x: rx + 2, y: barY, w: 58, h: 3, fill: '#00f0ff', radius: 0 },
+            { id: `${id}-tb2`, kind: 'rect', x: rx + 46, y: barY, w: 18, h: 3, fill: '#f5d27a', radius: 0 },
+        );
+    }
+
     cmds.push({
-        id: `${id}-out`, kind: 'rect',
-        x, y, w: w + 6, h: h + 6, fill: '#141414', radius: 0,
+        id: `${id}-body`,
+        kind: 'graphicsBatch',
+        fill: `cpx:${rx}:${ry}:${rw}:${rh}:${cut}:${coreFill}:${rimTL}:${rimBR}:${isButton ? 1 : 0}`,
+        graphicsCommands: sub,
     });
+
+    const lwMain = isButton ? 2 : 1.5;
+    const lwDiag = isButton ? 2.5 : 2;
+    cmds.push({ id: `${id}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: rimTL, line: lwDiag });
+    cmds.push({ id: `${id}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: rimTL, line: lwMain, alpha: 0.92 });
+    cmds.push({ id: `${id}-e-l`, kind: 'line', x: x0, y: y0 + cut, x2: x0, y2: y1, stroke: rimTL, line: 1.5, alpha: 0.72 });
+    cmds.push({ id: `${id}-e-r`, kind: 'line', x: x1, y: y0, x2: x1, y2: y1 - cut, stroke: rimBR, line: 1.5, alpha: 0.78 });
+    cmds.push({ id: `${id}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwDiag });
+    cmds.push({ id: `${id}-e-b`, kind: 'line', x: x0, y: y1, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwMain, alpha: 0.88 });
+}
+
+/** Crisp shadowed floating text directly over the battlefield (no box required). */
+function pushFloatText(
+    cmds: DrawCommand[],
+    id: string,
+    x: number,
+    y: number,
+    text: string,
+    size: number,
+    fill: string,
+) {
+    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text, size, bold: true, fill: '#05070c' });
+    cmds.push({ id, kind: 'text', x, y, text, size, bold: true, fill });
+}
+
+/** Cyberpunk optical corner telemetry ticks for combat modals. */
+function pushCombatSoulFlames(cmds: DrawCommand[], id: string, cx: number, cy: number, w: number, h: number) {
+    const x1 = cx + w * 0.5;
+    const y0 = cy - h * 0.5;
+    const x0 = cx - w * 0.5;
+    const y1 = cy + h * 0.5;
+    const graphicsCommands: DrawCommand[] = [
+        { id: `${id}-tr0`, kind: 'rect', x: x1 - 12, y: y0 + 10, w: 5, h: 5, fill: '#ff2a6d', radius: 0 },
+        { id: `${id}-tr1`, kind: 'rect', x: x1 - 21, y: y0 + 10, w: 4, h: 4, fill: '#00f0ff', radius: 0 },
+        { id: `${id}-tr2`, kind: 'rect', x: x1 - 29, y: y0 + 10, w: 4, h: 4, fill: '#f5d27a', radius: 0 },
+        { id: `${id}-bl0`, kind: 'rect', x: x0 + 12, y: y1 - 10, w: 5, h: 5, fill: '#00f0ff', radius: 0 },
+        { id: `${id}-bl1`, kind: 'rect', x: x0 + 21, y: y1 - 10, w: 10, h: 3, fill: '#f5d27a', radius: 0 },
+    ];
     cmds.push({
-        id: `${id}-body`, kind: 'rect',
-        x, y, w, h, fill, radius: 0,
-    });
-    cmds.push({
-        id: `${id}-hi`, kind: 'rect',
-        x, y: y - h * 0.5 + 2, w: w - 4, h: 3, fill: hi, radius: 0,
+        id: `${id}-flames`,
+        kind: 'graphicsBatch',
+        fill: `ctk:${Math.round(cx)}:${Math.round(cy)}:${Math.round(w)}:${Math.round(h)}`,
+        graphicsCommands,
     });
 }
 
@@ -807,57 +1049,95 @@ function drawHud(
     const topOff = safe.top;
     const leftOff = safe.left;
     const inCombat = model.phase === 'playing' || model.phase === 'intro';
-    pushPixelPlaque(cmds, 'hudUnits', 96 + leftOff, 48 + topOff, 164, 68, '#16324a', '#e2b657');
-    cmds.push({
-        id: 'hudUnitsMark', kind: 'text',
-        x: 52 + leftOff, y: 48 + topOff, text: '鱼', size: 22, bold: true, fill: '#7fd0ff',
-    });
-    pushHudText(cmds, 'hudUnitsLabel', 118 + leftOff, 34 + topOff, '鱼小队', 15, '#d6e8f4');
-    pushHudText(cmds, 'hudUnitsText', 118 + leftOff, 60 + topOff, `${model.unitCount}`, 26, '#fff6e8');
 
-    pushPixelPlaque(cmds, 'hudTitle', 372, 36 + topOff, 430, 48, '#10283c', '#e2b657');
-    pushHudText(cmds, 'hudTitleText', 372, 36 + topOff, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 16, '#fff6e8');
+    // Top-left: Floating Cyberpunk circular hero orb + angled cyan/gold squad wing readout
+    const avX = 48 + leftOff;
+    const avY = 44 + topOff;
+    cmds.push({
+        id: 'hudUnitsPill', kind: 'rect',
+        x: avX + 58, y: avY, w: 108, h: 38,
+        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.78,
+    });
+    cmds.push({ id: 'hudUnitsTop', kind: 'line', x: avX + 18, y: avY - 19, x2: avX + 112, y2: avY - 19, stroke: '#00f0ff', line: 1.5, alpha: 0.88 });
+    cmds.push({ id: 'hudUnitsBR', kind: 'line', x: avX + 112, y: avY + 11, x2: avX + 104, y2: avY + 19, stroke: '#f5d27a', line: 2 });
+    cmds.push({ id: 'hudUnitsBot', kind: 'line', x: avX + 18, y: avY + 19, x2: avX + 104, y2: avY + 19, stroke: '#f5d27a', line: 1.5, alpha: 0.82 });
+    cmds.push({
+        id: 'hudUnitsRing', kind: 'ellipse',
+        x: avX, y: avY, w: 56, h: 56,
+        fill: '#0c111d', stroke: '#00f0ff', line: 2.5, alpha: 0.94,
+    });
+    cmds.push({
+        id: 'hudUnitsMark', kind: 'image',
+        x: avX, y: avY, w: 42, h: 42, asset: model.heroAsset || 'fish',
+    });
+    pushFloatText(cmds, 'hudUnitsText', avX + 68, avY, `×${model.unitCount}`, 26, '#f5d27a');
+
+    // Top-center: Open floating Cyberpunk bracketed stage title + razor-slim neon progress track
+    const stageCenterX = 392;
+    cmds.push({
+        id: 'hudTitleRibbon', kind: 'rect',
+        x: stageCenterX, y: 26 + topOff, w: 282, h: 24,
+        fill: '#080c14', radius: 0, alpha: 0.62,
+    });
+    cmds.push({ id: 'hudTitleL', kind: 'line', x: stageCenterX - 141, y: 14 + topOff, x2: stageCenterX - 141, y2: 38 + topOff, stroke: '#00f0ff', line: 2 });
+    cmds.push({ id: 'hudTitleR', kind: 'line', x: stageCenterX + 141, y: 14 + topOff, x2: stageCenterX + 141, y2: 38 + topOff, stroke: '#f5d27a', line: 2 });
+    pushFloatText(cmds, 'hudTitleText', stageCenterX, 26 + topOff, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 15, '#f5f8fc');
 
     drawStationRail(cmds, model, topOff);
 
+    // Compact floating Cyberpunk Leaderboard orb tucked cleanly under avatar
     const boardBtn = leaderboardButtonHit(undefined, undefined, safe);
     const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
         && hover.y >= boardBtn.y0 && hover.y <= boardBtn.y1);
-    pushPixelPlaque(
-        cmds,
-        'hudBoard',
-        boardBtn.cx,
-        boardBtn.cy,
-        boardHot || boardOpen ? LB_UI.buttonW + 6 : LB_UI.buttonW,
-        boardHot || boardOpen ? LB_UI.buttonH + 4 : LB_UI.buttonH,
-        boardOpen ? '#2a7f94' : '#16324a',
-        boardHot ? '#7fd0e0' : '#e2b657',
-    );
-    pushHudText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '排行', 16, '#fff6e8');
+    const bdSize = boardHot || boardOpen ? LB_UI.buttonW + 4 : LB_UI.buttonW;
+    cmds.push({
+        id: 'hudBoardOrb', kind: 'ellipse',
+        x: boardBtn.cx, y: boardBtn.cy, w: bdSize, h: bdSize,
+        fill: boardOpen ? '#0e2c3a' : '#0b0f18',
+        stroke: boardHot || boardOpen ? '#00f0ff' : '#f5d27a',
+        line: 2,
+        alpha: boardOpen || boardHot ? 0.94 : 0.78,
+    });
+    pushFloatText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '榜', 18, boardHot || boardOpen ? '#00f0ff' : '#f5d27a');
 
     if (inCombat && !boardOpen) {
         drawCombatUtilityIcons(cmds, hover, combatHud);
         const spdMul = model.speedMultiplier;
-        const spdColor = spdMul >= 1.5 ? '#ff9a4d' : spdMul >= 1.25 ? '#ffe566' : '#7fd0e0';
-        pushPixelPlaque(cmds, 'hudSpeed', 88 + leftOff, 108 + topOff, 132, 34, '#10283c', spdColor);
-        pushHudText(cmds, 'hudSpeedText', 88 + leftOff, 108 + topOff, `速度 ×${spdMul.toFixed(1)}`, 15, spdColor);
+        const spdColor = spdMul >= 1.5 ? '#ff2a6d' : spdMul >= 1.25 ? '#f5d27a' : '#00f0ff';
+        cmds.push({
+            id: 'hudSpeedPill', kind: 'rect',
+            x: 124 + leftOff, y: 112 + topOff, w: 76, h: 24,
+            fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.74,
+        });
+        cmds.push({
+            id: 'hudSpeedBar', kind: 'rect',
+            x: 88 + leftOff, y: 112 + topOff, w: 4, h: 22, fill: spdColor, radius: 0,
+        });
+        pushFloatText(cmds, 'hudSpeedText', 126 + leftOff, 112 + topOff, `×${spdMul.toFixed(1)}`, 14, spdColor);
 
         if (model.feverActive || model.combo >= 3) {
             const comboText = model.feverActive
                 ? `狂热射速 ${model.feverTimer.toFixed(1)}s`
                 : `连击 ×${model.combo}`;
-            pushPixelPlaque(
-                cmds, 'hudCombo', 196 + leftOff, 150 + topOff, 224, 34,
-                model.feverActive ? '#7a2f12' : '#16324a',
-                model.feverActive ? '#ffe566' : '#7fd0e0',
-            );
-            pushHudText(cmds, 'hudComboText', 196 + leftOff, 150 + topOff, comboText, 16, '#fff6e8');
+            const cbRim = model.feverActive ? '#f5d27a' : '#00f0ff';
+            cmds.push({
+                id: 'hudComboPill', kind: 'rect',
+                x: stageCenterX, y: 106 + topOff, w: 176, h: 26,
+                fill: model.feverActive ? '#4a3108' : '#0b1524',
+                stroke: cbRim,
+                line: 1.5, radius: 0, alpha: 0.80,
+            });
+            pushFloatText(cmds, 'hudComboText', stageCenterX, 106 + topOff, comboText, 15, model.feverActive ? '#fff4cc' : '#00f0ff');
         }
 
         const alertText = combatAlertText(model);
         if (alertText) {
-            pushPixelPlaque(cmds, 'hudAlert', 196 + leftOff, 196 + topOff, 248, 52, '#8e2430', '#ffd0a8');
-            pushHudText(cmds, 'hudAlertText', 196 + leftOff, 196 + topOff, alertText, 20, '#fff6e8');
+            cmds.push({
+                id: 'hudAlertPill', kind: 'rect',
+                x: stageCenterX, y: 142 + topOff, w: 214, h: 30,
+                fill: '#4a0d20', stroke: '#ff2a6d', line: 2, radius: 0, alpha: 0.88,
+            });
+            pushFloatText(cmds, 'hudAlertText', stageCenterX, 142 + topOff, alertText, 17, '#ffffff');
         }
         drawSkillBar(cmds, model, hover);
     }
@@ -927,20 +1207,24 @@ export function combatHudFrameSignature(
     ].join('|');
 }
 
-/** 起点 — 1 — 2 — 3 — 终点, filled by elapsed time. */
+/** Razor-slim Cyberpunk electric-cyan & cyber-gold optical progress track. */
 function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel, topOff = 0) {
-    const labels = ['起点', '1', '2', '3', '终点'];
-    const y = 108 + topOff;
-    const x0 = 188;
-    const x1 = 548;
+    const labels = ['起', '1', '2', '3', '终'];
+    const y = 58 + topOff;
+    const x0 = 224;
+    const x1 = 560;
     const progress = Math.min(1, model.elapsed / Math.max(1, model.duration));
-    cmds.push({ id: 'hudRailBg', kind: 'rect', x: (x0 + x1) / 2, y, w: x1 - x0, h: 8, fill: '#1a3044', radius: 0 });
+    cmds.push({
+        id: 'hudRailBg', kind: 'rect',
+        x: (x0 + x1) / 2, y, w: x1 - x0, h: 8,
+        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.84,
+    });
     if (progress > 0) {
-        const fillW = Math.max(6, Math.round((x1 - x0) * progress));
+        const fillW = Math.max(8, Math.round((x1 - x0) * progress));
         cmds.push({
             id: 'hudRailFill', kind: 'rect',
-            x: Math.round(x0 + fillW * 0.5), y, w: fillW, h: 8,
-            fill: '#e2b657', radius: 0,
+            x: Math.round(x0 + fillW * 0.5), y, w: fillW, h: 4,
+            fill: '#00f0ff', radius: 0,
         });
     }
     const cursor = progress * (labels.length - 1);
@@ -948,33 +1232,48 @@ function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel, topOff = 0
         const x = x0 + (x1 - x0) * (i / (labels.length - 1));
         const reached = cursor + 0.02 >= i;
         const current = Math.abs(cursor - i) < 0.55;
-        pushPixelPlaque(
-            cmds, `hudStop${i}`, x, y, current ? 58 : 46, current ? 40 : 32,
-            reached ? '#c9842a' : '#16324a',
-            current ? '#ffe566' : '#e2b657',
-        );
-        pushHudText(cmds, `hudStopText${i}`, x, y, labels[i], i === 0 || i === 4 ? 13 : 16, '#fff6e8');
+        const d = current ? 14 : 10;
+        cmds.push({
+            id: `hudStop${i}`, kind: 'rect',
+            x, y, w: d, h: d,
+            fill: current ? '#f5d27a' : reached ? '#00f0ff' : '#121826',
+            stroke: current ? '#ffffff' : reached ? '#f5d27a' : '#35486b',
+            line: 1.5, radius: 0,
+        });
+        pushFloatText(cmds, `hudStopText${i}`, x, y + 18, labels[i], 11, current ? '#f5d27a' : reached ? '#00f0ff' : '#7b8aa8');
     }
 }
 
-/** Bottom weapon card plus the three active skill plaques. */
+/** Bottom: Floating Cyberpunk weapon orb + angled cyber-wing (left) & 3 floating neon circular skill orbs (right). */
 function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: number; y: number } | null) {
     const safe = getSafeAreaInsets();
     const y = H - safe.bottom - SKILL_BAR.bottomInset;
-    const weaponX = Math.max(112, 88 + safe.left + 24);
+    const wpOrbX = 56 + safe.left;
     const weapon = model.weapon;
     const weaponTitle = model.weaponTier === 0 ? '水炮枪' : weapon.name;
-    pushPixelPlaque(cmds, 'hudWeapon', weaponX, y, 176, 136, '#10283c', '#e2b657');
+    const wpRim = model.weaponColor || '#00f0ff';
+
     cmds.push({
-        id: 'hudWeaponTag', kind: 'text',
-        x: weaponX, y: y - 42, text: '当前武器', size: 13, bold: true, fill: '#d6e8f4',
+        id: 'hudWeaponRibbon', kind: 'rect',
+        x: wpOrbX + 124, y, w: 204, h: 54,
+        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.74,
     });
-    pushHudText(cmds, 'hudWeaponName', weaponX, y - 8, weaponTitle, 22, '#fff6e8');
-    pushHudText(cmds, 'hudWeaponLv', weaponX, y + 24, `LV.${model.weaponTier + 1}`, 16, '#e2b657');
+    cmds.push({ id: 'hudWeaponTop', kind: 'line', x: wpOrbX + 26, y: y - 27, x2: wpOrbX + 226, y2: y - 27, stroke: '#00f0ff', line: 1.5, alpha: 0.85 });
+    cmds.push({ id: 'hudWeaponBR', kind: 'line', x: wpOrbX + 226, y: y + 16, x2: wpOrbX + 215, y2: y + 27, stroke: '#f5d27a', line: 2 });
+    cmds.push({ id: 'hudWeaponBot', kind: 'line', x: wpOrbX + 26, y: y + 27, x2: wpOrbX + 215, y2: y + 27, stroke: '#f5d27a', line: 1.5, alpha: 0.75 });
     cmds.push({
-        id: 'hudScoreText', kind: 'text',
-        x: weaponX, y: y + 48, text: `得分 ${model.score} · 击破 ${model.kills}`, size: 12, bold: true, fill: '#9ec0d4',
+        id: 'hudWeaponOrb', kind: 'ellipse',
+        x: wpOrbX, y, w: 66, h: 66,
+        fill: '#0c111d', stroke: wpRim, line: 2.5, alpha: 0.94,
     });
+    if (model.weaponAsset) {
+        cmds.push({
+            id: 'hudWeaponArt', kind: 'image',
+            x: wpOrbX, y, w: 46, h: 46, asset: model.weaponAsset,
+        });
+    }
+    pushFloatText(cmds, 'hudWeaponName', wpOrbX + 128, y - 10, `${weaponTitle} LV.${model.weaponTier + 1}`, 16, '#f5f8fc');
+    pushFloatText(cmds, 'hudScoreText', wpOrbX + 128, y + 13, `得分 ${model.score} · 击破 ${model.kills}`, 12, '#8fd8e6');
 
     const waveMax = BATTLE_CONFIG.skills.wave.maxCharge;
     const cards: Array<{
@@ -984,13 +1283,14 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
         active: boolean;
         ratio: number;
         status: string;
-        fill: string;
-        dimFill: string;
+        orbFill: string;
+        orbDim: string;
+        orbHi: string;
         edge: string;
     }> = [
         {
             name: BATTLE_CONFIG.skills.focus.name,
-            hotkey: '[1]',
+            hotkey: '1',
             ready: model.canUseSkill('focus'),
             active: model.focusTimer > 0,
             ratio: model.focusTimer > 0
@@ -999,17 +1299,18 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
                     ? 1 - model.focusCooldown / BATTLE_CONFIG.skills.focus.cooldown
                     : 1,
             status: model.focusTimer > 0
-                ? `爆发 ${model.focusTimer.toFixed(1)}s`
+                ? `${model.focusTimer.toFixed(1)}s`
                 : model.focusCooldown > 0
-                    ? `冷却 ${Math.ceil(model.focusCooldown)}s`
-                    : '就绪！',
-            fill: '#14586a',
-            dimFill: '#122934',
-            edge: '#7fd0e0',
+                    ? `${Math.ceil(model.focusCooldown)}s`
+                    : '就绪',
+            orbFill: '#0b2b38',
+            orbDim: '#0c101a',
+            orbHi: '#9bfcff',
+            edge: '#00f0ff',
         },
         {
             name: BATTLE_CONFIG.skills.shield.name,
-            hotkey: '[2]',
+            hotkey: '2',
             ready: model.canUseSkill('shield'),
             active: model.shieldTimer > 0,
             ratio: model.shieldTimer > 0
@@ -1018,26 +1319,28 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
                     ? 1 - model.shieldCooldown / BATTLE_CONFIG.skills.shield.cooldown
                     : 1,
             status: model.shieldTimer > 0
-                ? `护盾 ${model.shieldTimer.toFixed(1)}s`
+                ? `${model.shieldTimer.toFixed(1)}s`
                 : model.shieldCooldown > 0
-                    ? `冷却 ${Math.ceil(model.shieldCooldown)}s`
-                    : '就绪！',
-            fill: '#7a2430',
-            dimFill: '#2c181d',
-            edge: '#ffb0b0',
+                    ? `${Math.ceil(model.shieldCooldown)}s`
+                    : '就绪',
+            orbFill: '#420d22',
+            orbDim: '#140f17',
+            orbHi: '#ff9ec0',
+            edge: '#ff2a6d',
         },
         {
             name: BATTLE_CONFIG.skills.wave.name,
-            hotkey: '[3]',
+            hotkey: '3',
             ready: model.canUseSkill('wave'),
             active: model.waveFxTimer > 0,
             ratio: Math.min(1, model.waveCharge / Math.max(1, waveMax)),
             status: model.canUseSkill('wave')
-                ? '满能释放！'
-                : `充能 ${Math.floor(model.waveCharge)}/${waveMax}`,
-            fill: '#8a6230',
-            dimFill: '#2c2418',
-            edge: '#ffe566',
+                ? '满能'
+                : `${Math.floor(model.waveCharge)}/${waveMax}`,
+            orbFill: '#4a3108',
+            orbDim: '#12141c',
+            orbHi: '#fff4cc',
+            edge: '#f5d27a',
         },
     ];
 
@@ -1046,33 +1349,56 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
         const hit = skillButtonHit(i as 0 | 1 | 2, H);
         const hot = !!(hover && hover.x >= hit.x0 && hover.x <= hit.x1 && hover.y >= hit.y0 && hover.y <= hit.y1);
         const lit = card.ready || card.active;
-        const w = hot && lit ? SKILL_BAR.cardW + 4 : SKILL_BAR.cardW;
-        const h = hot && lit ? SKILL_BAR.cardH + 4 : SKILL_BAR.cardH;
-        pushPixelPlaque(
-            cmds, `hudSkill${i}`, hit.cx, hit.cy, w, h,
-            lit ? card.fill : card.dimFill,
-            card.active ? '#ffffff' : lit ? card.edge : '#4c5a66',
-        );
+        const orbY = hit.cy - 6;
+        const orbD = hot && lit ? 82 : 76;
+        const ringCol = card.active ? '#ffffff' : lit ? card.edge : '#2c3954';
+        const coreCol = lit ? card.orbFill : card.orbDim;
+
+        if (lit) {
+            cmds.push({
+                id: `hudSkillGlow${i}`, kind: 'ellipse',
+                x: hit.cx, y: orbY, w: orbD + 18, h: orbD + 18,
+                fill: card.edge, alpha: card.active ? 0.34 : 0.16,
+            });
+        }
+        cmds.push({
+            id: `hudSkillOrb${i}`, kind: 'ellipse',
+            x: hit.cx, y: orbY, w: orbD, h: orbD,
+            fill: coreCol, stroke: ringCol, line: lit ? 2.5 : 1.5, alpha: lit ? 0.92 : 0.72,
+        });
+        cmds.push({
+            id: `hudSkillShine${i}`, kind: 'rect',
+            x: hit.cx, y: orbY - 22, w: 28, h: 2.5,
+            fill: lit ? card.orbHi : '#2c3954', alpha: lit ? 0.85 : 0.35, radius: 0,
+        });
+
+        cmds.push({
+            id: `hudSkillKeyBg${i}`, kind: 'rect',
+            x: hit.cx - 28, y: orbY - 26, w: 20, h: 20,
+            fill: '#06080e', stroke: ringCol, line: 1.5, alpha: 0.94, radius: 0,
+        });
         cmds.push({
             id: `hudSkillKey${i}`, kind: 'text',
-            x: hit.cx - 40, y: hit.cy - 44, text: card.hotkey, size: 12, bold: true,
-            fill: lit ? card.edge : '#7d8a96',
+            x: hit.cx - 28, y: orbY - 26, text: card.hotkey, size: 11, bold: true,
+            fill: lit ? card.orbHi : '#6d7c9c',
         });
-        pushHudText(cmds, `hudSkillState${i}`, hit.cx + 8, hit.cy - 22, card.status, 15, card.active ? '#ffe566' : lit ? '#fff6e8' : '#9aa8b4');
-        pushHudText(cmds, `hudSkillText${i}`, hit.cx, hit.cy + 14, card.name, 18, lit ? '#fff6e8' : '#b2bec8');
 
-        const barW = SKILL_BAR.cardW - 24;
+        pushFloatText(cmds, `hudSkillText${i}`, hit.cx, orbY - 4, card.name, 15, lit ? '#ffffff' : '#93a3bf');
+        pushFloatText(cmds, `hudSkillState${i}`, hit.cx, orbY + 17, card.status, 12, card.active ? '#fff4cc' : lit ? card.orbHi : '#6d7c9c');
+
+        const barW = 68;
+        const barY = hit.cy + 42;
         const ratio = Math.max(0, Math.min(1, card.ratio));
         cmds.push({
             id: `hudSkillBarBg${i}`, kind: 'rect',
-            x: hit.cx, y: hit.cy + 44, w: barW, h: 8, fill: '#141414', radius: 0,
+            x: hit.cx, y: barY, w: barW, h: 5, fill: '#080c14', radius: 0, alpha: 0.86,
         });
         if (ratio > 0) {
-            const fillW = Math.max(4, Math.round(barW * ratio));
+            const fillW = Math.max(6, Math.round(barW * ratio));
             cmds.push({
                 id: `hudSkillBarFill${i}`, kind: 'rect',
-                x: Math.round(hit.cx - barW * 0.5 + fillW * 0.5), y: hit.cy + 44,
-                w: fillW, h: 6,
+                x: Math.round(hit.cx - barW * 0.5 + fillW * 0.5), y: barY,
+                w: fillW, h: 3,
                 fill: card.active ? '#ffffff' : card.edge, radius: 0,
             });
         }
@@ -1134,29 +1460,33 @@ function drawCombatUtilityIcons(
     const ctrlHot = !!(hover && hover.x >= ctrl.x0 && hover.x <= ctrl.x1
         && hover.y >= ctrl.y0 && hover.y <= ctrl.y1);
     const ctrlOpen = combatHud.controlPopupOpen;
-    pushPixelPlaque(
-        cmds, 'hudControl', ctrl.cx, ctrl.cy,
-        ctrlHot || ctrlOpen ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW,
-        ctrlHot || ctrlOpen ? COMBAT_HUD.iconH + 4 : COMBAT_HUD.iconH,
-        ctrlOpen ? '#2a7f94' : '#2b3540',
-        ctrlHot ? '#7fd0e0' : '#7a8894',
-    );
-    pushCombatHudIcon(cmds, 'hudControlIcon', 'control', ctrl.cx, ctrl.cy, ctrlHot || ctrlOpen);
+    const ctrlSize = ctrlHot || ctrlOpen ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW;
+    cmds.push({
+        id: 'hudControlOrb', kind: 'ellipse',
+        x: ctrl.cx, y: ctrl.cy, w: ctrlSize, h: ctrlSize,
+        fill: ctrlOpen ? '#0e2c3a' : '#0b0f18',
+        stroke: ctrlHot || ctrlOpen ? '#00f0ff' : '#35486b',
+        line: 2,
+        alpha: ctrlOpen || ctrlHot ? 0.94 : 0.78,
+    });
+    pushCombatHudIcon(cmds, 'hudControlIcon', 'control', ctrl.cx, ctrl.cy, ctrlHot || ctrlOpen, 2.3);
 
     const pause = pauseIconHit();
     const pauseHot = !!(hover && hover.x >= pause.x0 && hover.x <= pause.x1
         && hover.y >= pause.y0 && hover.y <= pause.y1);
     const resume = combatHud.paused;
-    pushPixelPlaque(
-        cmds, 'hudPause', pause.cx, pause.cy,
-        pauseHot || resume ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW,
-        pauseHot || resume ? COMBAT_HUD.iconH + 4 : COMBAT_HUD.iconH,
-        resume ? '#2a7f94' : '#2b3540',
-        pauseHot ? '#7fd0e0' : '#7a8894',
-    );
+    const pauseSize = pauseHot || resume ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW;
+    cmds.push({
+        id: 'hudPauseOrb', kind: 'ellipse',
+        x: pause.cx, y: pause.cy, w: pauseSize, h: pauseSize,
+        fill: resume ? '#785212' : '#0b0f18',
+        stroke: pauseHot || resume ? '#f5d27a' : '#00f0ff',
+        line: 2,
+        alpha: resume || pauseHot ? 0.94 : 0.78,
+    });
     pushCombatHudIcon(
         cmds, 'hudPauseIcon', resume ? 'resume' : 'pause',
-        pause.cx, pause.cy, pauseHot || resume,
+        pause.cx, pause.cy, pauseHot || resume, 2.3,
     );
 }
 
@@ -1166,30 +1496,26 @@ function drawPauseOverlay(cmds: DrawCommand[]) {
     const bw = COMBAT_HUD.pauseBannerW;
     const bh = COMBAT_HUD.pauseBannerH;
 
-    // Dim the battlefield.
     cmds.push({
         id: 'pauseScrim', kind: 'rect',
-        x: cx, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.62, radius: 0,
+        x: cx, y: H / 2, w: W, h: H, fill: '#080a0f', alpha: 0.70, radius: 0,
     });
-    // Soft edge vignette for a frosted pause feel.
     cmds.push({
         id: 'pauseVignetteTop', kind: 'rect',
         x: cx, y: Math.round(H * 0.12), w: W, h: Math.round(H * 0.28),
-        fill: '#071018', alpha: 0.35, radius: 0,
+        fill: '#050609', alpha: 0.40, radius: 0,
     });
     cmds.push({
         id: 'pauseVignetteBot', kind: 'rect',
         x: cx, y: Math.round(H * 0.88), w: W, h: Math.round(H * 0.28),
-        fill: '#071018', alpha: 0.4, radius: 0,
+        fill: '#050609', alpha: 0.44, radius: 0,
     });
 
-    // Battle poster — loading-banner (大肥鱼 vs 飞飞鼠, same likeness as in-game).
-    pushPixelPlaque(cmds, 'pauseBannerFrame', cx, bannerY, bw, bh, '#1a242c', '#7a8894');
+    pushPixelPlaque(cmds, 'pauseBannerFrame', cx, bannerY, bw, bh, '#161b26', '#d9ab4c', '#f5d27a');
     cmds.push({
         id: 'pauseBanner', kind: 'image',
         x: cx, y: bannerY, w: bw - 18, h: bh - 18, asset: 'banner',
     });
-    // In-game sprites over the poster (exact fish / squirrel frames).
     cmds.push({
         id: 'pauseFish', kind: 'image',
         x: cx - 168, y: bannerY + 28, w: 148, h: 148, asset: 'fish',
@@ -1198,38 +1524,37 @@ function drawPauseOverlay(cmds: DrawCommand[]) {
         id: 'pauseSquirrel', kind: 'image',
         x: cx + 176, y: bannerY + 36, w: 132, h: 132, asset: 'squirrel',
     });
-    // Impact spark between them — reads as 激战中.
     cmds.push({
         id: 'pauseClashOut', kind: 'ellipse',
-        x: cx + 8, y: bannerY + 8, w: 56, h: 56, fill: '#141414',
+        x: cx + 8, y: bannerY + 8, w: 56, h: 56, fill: '#07080c',
     });
     cmds.push({
         id: 'pauseClash', kind: 'ellipse',
-        x: cx + 8, y: bannerY + 8, w: 44, h: 44, fill: '#ffe566',
+        x: cx + 8, y: bannerY + 8, w: 44, h: 44, fill: '#f5d27a',
     });
-    // Frost / soft blur stand-in over the whole poster.
     cmds.push({
         id: 'pauseFrost', kind: 'rect',
-        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#b8d4e0', alpha: 0.28, radius: 0,
+        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#4ce8e0', alpha: 0.12, radius: 0,
     });
     cmds.push({
         id: 'pauseFrostDark', kind: 'rect',
-        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#0a1218', alpha: 0.16, radius: 0,
+        x: cx, y: bannerY, w: bw - 18, h: bh - 18, fill: '#080a0f', alpha: 0.20, radius: 0,
     });
     for (let i = 0; i < 6; i++) {
         const bandY = bannerY - (bh - 18) * 0.5 + 24 + i * 52;
         cmds.push({
             id: `pauseScan${i}`, kind: 'rect',
-            x: cx, y: bandY, w: bw - 28, h: 10, fill: '#ffffff', alpha: 0.07, radius: 0,
+            x: cx, y: bandY, w: bw - 28, h: 10, fill: '#ffffff', alpha: 0.05, radius: 0,
         });
     }
+    pushCombatSoulFlames(cmds, 'pauseFl', cx, bannerY, bw, bh);
 
-    pushPixelPlaque(cmds, 'pauseBadge', cx, bannerY + bh * 0.5 + 56, 320, 64, '#1a242c', '#7a8894');
-    pushHudText(cmds, 'pauseBadgeText', cx, bannerY + bh * 0.5 + 56, '激战暂停中', 28, '#fff6e8');
+    pushPixelPlaque(cmds, 'pauseBadge', cx, bannerY + bh * 0.5 + 56, 320, 64, '#161b26', '#d9ab4c', '#f5d27a');
+    pushHudText(cmds, 'pauseBadgeText', cx, bannerY + bh * 0.5 + 56, '激战暂停中', 28, '#f5d27a');
     cmds.push({
         id: 'pauseHint', kind: 'text',
-        x: cx, y: bannerY + bh * 0.5 + 100,
-        text: '点右上角 ▶ 继续', size: 16, bold: true, fill: '#8a9aa4',
+        x: cx, y: bannerY + bh * 0.5 + 102,
+        text: '点右上角 ▶ 继续', size: 16, bold: true, fill: '#9da8bf',
     });
 }
 
@@ -1241,18 +1566,19 @@ function drawControlPopup(
     const { x, y } = controlPopupCenter(H);
     cmds.push({
         id: 'ctrlScrim', kind: 'rect',
-        x: W / 2, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.58, radius: 0,
+        x: W / 2, y: H / 2, w: W, h: H, fill: '#080a0f', alpha: 0.68, radius: 0,
     });
-    pushPixelPlaque(cmds, 'ctrlPanel', x, y, COMBAT_HUD.popupW, COMBAT_HUD.popupH, '#1a242c', '#6a7a88');
+    pushPixelPlaque(cmds, 'ctrlPanel', x, y, COMBAT_HUD.popupW, COMBAT_HUD.popupH, '#161b26', '#d9ab4c', '#f5d27a');
     cmds.push({
         id: 'ctrlInner', kind: 'rect',
-        x, y, w: COMBAT_HUD.popupW - 32, h: COMBAT_HUD.popupH - 32, fill: '#121820', radius: 0,
+        x, y, w: COMBAT_HUD.popupW - 32, h: COMBAT_HUD.popupH - 32, fill: '#10131b', radius: 0,
     });
-    pushHudText(cmds, 'ctrlTitle', x, y + COMBAT_HUD.titleOffsetY, '操控方式', 30, '#fff6e8');
+    pushCombatSoulFlames(cmds, 'ctrlFl', x, y, COMBAT_HUD.popupW, COMBAT_HUD.popupH);
+    pushHudText(cmds, 'ctrlTitle', x, y + COMBAT_HUD.titleOffsetY, '操控方式', 30, '#f5d27a');
     cmds.push({
         id: 'ctrlSub', kind: 'text',
         x, y: y + COMBAT_HUD.subOffsetY,
-        text: '选择局内换道方式', size: 17, bold: true, fill: '#8a9aa4',
+        text: '选择局内换道方式', size: 17, bold: true, fill: '#9da8bf',
     });
 
     drawControlOption(cmds, 0, 'buttons', '按键操作', '右侧换道键 · 按住连跳一格', mode === 'buttons', hover);
@@ -1261,17 +1587,15 @@ function drawControlPopup(
     const close = controlCloseHit(H);
     const closeHot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1
         && hover.y >= close.y0 && hover.y <= close.y1);
-    cmds.push({
-        id: 'ctrlCloseOut', kind: 'rect',
-        x: close.cx, y: close.cy, w: COMBAT_HUD.closeW + 8, h: COMBAT_HUD.closeH + 8, fill: '#141414', radius: 0,
-    });
-    cmds.push({
-        id: 'ctrlClose', kind: 'rect',
-        x: close.cx, y: close.cy,
-        w: closeHot ? COMBAT_HUD.closeW + 4 : COMBAT_HUD.closeW,
-        h: closeHot ? COMBAT_HUD.closeH + 4 : COMBAT_HUD.closeH,
-        fill: closeHot ? '#3aa0b8' : '#2a7f94', radius: 0,
-    });
+    pushPixelPlaque(
+        cmds, 'ctrlClose', close.cx, close.cy,
+        closeHot ? COMBAT_HUD.closeW + 4 : COMBAT_HUD.closeW,
+        closeHot ? COMBAT_HUD.closeH + 4 : COMBAT_HUD.closeH,
+        closeHot ? '#cf972e' : '#b88422',
+        '#f7d883',
+        '#fff3cc',
+        { pixelDots: true, lipHeight: 7 },
+    );
     pushHudText(cmds, 'ctrlCloseText', close.cx, close.cy, '关闭', 24, '#ffffff');
 }
 
@@ -1290,33 +1614,33 @@ function drawControlOption(
     pushPixelPlaque(
         cmds, `ctrlOpt${index}`, hit.cx, hit.cy,
         COMBAT_HUD.optionW, COMBAT_HUD.optionH,
-        selected ? '#243840' : '#1c2830',
-        hot || selected ? '#3aa0b8' : '#4a5a64',
+        selected ? '#143f4d' : hot ? '#2a3247' : '#1e2433',
+        selected ? '#f5d27a' : hot ? '#6ef2ec' : '#485473',
+        selected ? '#fff3cc' : '#8595bd',
+        { pixelDots: true, lipHeight: 6 },
     );
-    // Left glyph well — keeps title/sub clear of the icon.
     cmds.push({
         id: `ctrlOptWell${index}`, kind: 'rect',
         x: hit.cx - COMBAT_HUD.optionW * 0.5 + 56, y: hit.cy,
-        w: 72, h: 72, fill: '#0e161c', radius: 0,
+        w: 72, h: 72, fill: '#0c0f16', radius: 0,
     });
     pushCombatHudIcon(
         cmds, `ctrlOptIcon${index}`, icon,
         hit.cx - COMBAT_HUD.optionW * 0.5 + 56, hit.cy,
         selected || hot, 2.5,
     );
-    // Labels are center-aligned — anchor in the free column right of the glyph well.
     const textX = hit.cx + 28;
-    pushHudText(cmds, `ctrlOptTitle${index}`, textX, hit.cy - 20, title, 22, selected ? '#fff6e8' : '#d8e4ec');
+    pushHudText(cmds, `ctrlOptTitle${index}`, textX, hit.cy - 20, title, 22, selected ? '#f5d27a' : '#f5f7fa');
     cmds.push({
         id: `ctrlOptSub${index}`, kind: 'text',
-        x: textX, y: hit.cy + 20, text: sub, size: 15, bold: true, fill: '#8a9aa4',
+        x: textX, y: hit.cy + 20, text: sub, size: 15, bold: true, fill: '#9da8bf',
     });
     if (selected) {
-        pushHudText(cmds, `ctrlOptMark${index}`, hit.cx + COMBAT_HUD.optionW * 0.5 - 44, hit.cy, '✓', 28, '#7fd0e0');
+        pushHudText(cmds, `ctrlOptMark${index}`, hit.cx + COMBAT_HUD.optionW * 0.5 - 44, hit.cy, '✓', 28, '#f5d27a');
     }
 }
 
-/** Discrete ◀ ▶ plaques — hold to repeat shiftLane via input flags. */
+/** Discrete ◀ ▶ translucent obsidian circular lane pads. */
 function drawMovePad(
     cmds: DrawCommand[],
     hover: { x: number; y: number } | null,
@@ -1339,14 +1663,17 @@ function drawMoveButton(
     const hot = !!(hover && Math.abs(hover.x - cx) <= MOVE_PAD.buttonW * 0.5 + 8
         && Math.abs(hover.y - cy) <= MOVE_PAD.buttonH * 0.5 + 8);
     const lit = pressed || hot;
-    const w = lit ? MOVE_PAD.buttonW + 6 : MOVE_PAD.buttonW;
-    const h = lit ? MOVE_PAD.buttonH + 4 : MOVE_PAD.buttonH;
-    pushPixelPlaque(cmds, id, cx, cy, w, h, pressed ? '#2a7f94' : '#2b3540', lit ? '#7fd0e0' : '#7a8894');
-    pushHudText(cmds, `${id}Glyph`, cx, cy - 16, label, 32, '#fff6e8');
+    const d = lit ? MOVE_PAD.buttonW + 4 : MOVE_PAD.buttonW;
     cmds.push({
-        id: `${id}Hint`, kind: 'text',
-        x: cx, y: cy + 28, text: id === 'moveL' ? '换左道' : '换右道', size: 16, bold: true, fill: '#fff6e8',
+        id: `${id}Orb`, kind: 'ellipse',
+        x: cx, y: cy, w: d, h: d,
+        fill: pressed ? '#0e2c3a' : '#0b0f18',
+        stroke: lit ? '#00f0ff' : '#35486b',
+        line: lit ? 2.5 : 1.5,
+        alpha: lit ? 0.90 : 0.64,
     });
+    pushFloatText(cmds, `${id}Glyph`, cx, cy - 8, label, 30, lit ? '#f5d27a' : '#f5f7fa');
+    pushFloatText(cmds, `${id}Hint`, cx, cy + 22, id === 'moveL' ? '左道' : '右道', 13, '#9da8bf');
 }
 
 function drawPanel(
@@ -1356,35 +1683,28 @@ function drawPanel(
 ) {
     const btn = startButtonHit();
     const panelY = Math.round(H * 0.594);
-    // Wooden / dungeon plaque frame (SK difficulty sign vibe).
-    pushPixelPlaque(cmds, 'panel', W / 2, panelY, 500, 210, '#3a2a1c', '#8a6a48');
+    pushPixelPlaque(cmds, 'panel', W / 2, panelY, 500, 210, '#161b26', '#d9ab4c', '#f5d27a');
     cmds.push({
         id: 'panelInner', kind: 'rect',
-        x: W / 2, y: panelY, w: 470, h: 180, fill: '#241810', radius: 0,
+        x: W / 2, y: panelY, w: 470, h: 180, fill: '#10131b', radius: 0,
     });
+    pushCombatSoulFlames(cmds, 'panelFl', W / 2, panelY, 500, 210);
     const title = model.phase === 'ready' ? '深海地铁 · 珊瑚隧道'
         : model.phase === 'won' ? '前线守住！' : '鱼群覆灭';
     const sub = model.phase === 'ready'
         ? '三车道 · 过门成长 · 自动射击'
         : `得分 ${model.score}  人数峰值 ${model.peakUnits}`;
-    pushHudText(cmds, 'title', W / 2, panelY - 50, title, 34, '#fff6e8');
-    cmds.push({ id: 'sub', kind: 'text', x: W / 2, y: panelY - 2, text: sub, size: 18, bold: true, fill: '#c8b090' });
+    pushHudText(cmds, 'title', W / 2, panelY - 50, title, 34, '#f5d27a');
+    cmds.push({ id: 'sub', kind: 'text', x: W / 2, y: panelY - 2, text: sub, size: 18, bold: true, fill: '#9da8bf' });
 
     const hot = !!(hover && hover.x >= btn.x0 && hover.x <= btn.x1 && hover.y >= btn.y0 && hover.y <= btn.y1);
-    const btnFill = hot ? '#3aa0b8' : '#2a7f94';
-    // Chunky CTA with black outline (not rounded pill).
-    cmds.push({
-        id: 'buttonOut', kind: 'rect',
-        x: W / 2, y: btn.cy, w: 366, h: 92, fill: '#141414', radius: 0,
-    });
-    cmds.push({
-        id: 'button', kind: 'rect',
-        x: W / 2, y: btn.cy, w: 354, h: 80, fill: btnFill, radius: 0,
-    });
-    cmds.push({
-        id: 'buttonHi', kind: 'rect',
-        x: W / 2, y: btn.cy - 34, w: 340, h: 4, fill: '#7fd0e0', radius: 0,
-    });
+    pushPixelPlaque(
+        cmds, 'button', W / 2, btn.cy, 354, 80,
+        hot ? '#cf972e' : '#b88422',
+        '#f7d883',
+        '#fff3cc',
+        { pixelDots: true, lipHeight: 8 },
+    );
     pushHudText(
         cmds,
         'buttonText',
@@ -1396,83 +1716,327 @@ function drawPanel(
     );
 }
 
-/** Friend board modal — same SK plaque language as HUD / start panel. */
+function pushMiniTrophy(cmds: DrawCommand[], id: string, cx: number, cy: number, color: string) {
+    cmds.push({
+        id,
+        kind: 'graphicsBatch',
+        fill: `trophy:${Math.round(cx)}:${Math.round(cy)}:${color}`,
+        graphicsCommands: [
+            { id: `${id}-cup`, kind: 'rect', x: cx, y: cy - 3, w: 12, h: 8, fill: color, radius: 0 },
+            { id: `${id}-lh`, kind: 'rect', x: cx - 8, y: cy - 4, w: 3, h: 5, fill: color, radius: 0 },
+            { id: `${id}-rh`, kind: 'rect', x: cx + 8, y: cy - 4, w: 3, h: 5, fill: color, radius: 0 },
+            { id: `${id}-stem`, kind: 'rect', x: cx, y: cy + 3, w: 4, h: 4, fill: color, radius: 0 },
+            { id: `${id}-base`, kind: 'rect', x: cx, y: cy + 6, w: 10, h: 3, fill: '#f0b238', radius: 0 },
+        ],
+    });
+}
+
+function pushShadowHudText(
+    cmds: DrawCommand[],
+    id: string,
+    x: number,
+    y: number,
+    text: string,
+    size: number,
+    fill: string,
+) {
+    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text, size, bold: true, fill: '#0a0714' });
+    cmds.push({ id, kind: 'text', x, y, text, size, bold: true, fill });
+}
+
+function hitInBox(hover: { x: number; y: number } | null, box: { x0: number; x1: number; y0: number; y1: number }): boolean {
+    return !!(hover && hover.x >= box.x0 && hover.x <= box.x1 && hover.y >= box.y0 && hover.y <= box.y1);
+}
+
+/** Friend board modal — heavy chunky dark-purple pixel dungeon popup with dual tabs, pagination, medals, and pixel-dot buttons. */
 function drawLeaderboard(
     cmds: DrawCommand[],
-    rows: LeaderboardRowView[],
+    state: LeaderboardViewState,
     hover: { x: number; y: number } | null,
 ) {
+    const tab: LeaderboardTab = state.tab ?? 'stages';
+    const rawPage = Math.max(0, Math.floor(state.page ?? 0));
+    const dateKey = state.dateKey ?? formatDailyDateKey();
+    const useSubContext = state.useSubContext === true;
+    const slice = paginateLeaderboard(state.rows, tab, rawPage, LB_UI.maxRows);
+
     const { x, y } = leaderboardPanelCenter(H);
     cmds.push({
         id: 'lbScrim', kind: 'rect',
-        x: W / 2, y: H / 2, w: W, h: H, fill: '#0a1218', alpha: 0.55, radius: 0,
+        x: W / 2, y: H / 2, w: W, h: H, fill: '#080a0f', alpha: 0.78, radius: 0,
     });
-    pushPixelPlaque(cmds, 'lbPanel', x, y, LB_UI.panelW, LB_UI.panelH, '#1a242c', '#6a7a88');
+    pushPixelPlaque(cmds, 'lbPanel', x, y, LB_UI.panelW, LB_UI.panelH, '#161b26', '#d9ab4c', '#f5d27a', {
+        pixel: 4,
+        lipHeight: 10,
+        lip: '#0a0c12',
+    });
     cmds.push({
         id: 'lbInner', kind: 'rect',
-        x, y, w: LB_UI.panelW - 28, h: LB_UI.panelH - 28, fill: '#121820', radius: 0,
+        x, y: y - 3, w: LB_UI.panelW - 34, h: LB_UI.panelH - 42, fill: '#080c14', stroke: '#1f2c45', line: 2, radius: 0,
     });
-    pushHudText(cmds, 'lbTitle', x, y + LB_UI.titleOffsetY, '好友通关榜', 30, '#fff6e8');
+    pushCombatSoulFlames(cmds, 'lbFl', x, y, LB_UI.panelW, LB_UI.panelH);
+
+    // Header: twin pixel trophies + title + subtitle
+    const titleY = y + LB_UI.titleOffsetY;
+    pushMiniTrophy(cmds, 'lbTrophyL', x - 118, titleY, '#f5d27a');
+    pushMiniTrophy(cmds, 'lbTrophyR', x + 118, titleY, '#f5d27a');
+    pushShadowHudText(cmds, 'lbTitle', x, titleY, tab === 'daily' ? '每日积分榜' : '好友通关榜', 30, '#f5d27a');
     cmds.push({
         id: 'lbSub', kind: 'text',
-        x, y: y + LB_UI.titleOffsetY + 34, text: '微信好友 · 最高通关数', size: 16, bold: true, fill: '#8a9aa4',
+        x, y: y + LB_UI.subOffsetY,
+        text: tab === 'daily' ? `微信好友 · 今日积分 (${formatDailyDateLabel(dateKey)})` : '微信好友 · 最高通关数',
+        size: 15, bold: true, fill: '#9da8bf',
     });
 
-    const list = rows.slice(0, LB_UI.maxRows);
-    if (list.length === 0) {
-        pushHudText(cmds, 'lbEmpty', x, y, '暂无好友数据', 20, '#7a8894');
+    // Dual-board Tabs (Gilded Obsidian buttons)
+    const tabs: Array<{ id: LeaderboardTab; label: string }> = [
+        { id: 'stages', label: '生涯通关榜' },
+        { id: 'daily', label: '每日积分榜' },
+    ];
+    for (const item of tabs) {
+        const box = leaderboardTabHit(item.id, H);
+        const active = tab === item.id;
+        const hot = hitInBox(hover, box);
+        const ty = hot && !active ? box.cy - 1 : box.cy;
+        pushPixelPlaque(
+            cmds,
+            `lbTab-${item.id}`,
+            box.cx,
+            ty,
+            box.w,
+            box.h,
+            active ? '#143f4d' : hot ? '#2a3247' : '#1e2433',
+            active ? '#f5d27a' : hot ? '#4ce8e0' : '#485473',
+            active ? '#fff3cc' : hot ? '#6ef2ec' : '#8595bd',
+            { pixel: 4, pixelDots: true, lipHeight: active ? 7 : 5 },
+        );
+        if (active) {
+            cmds.push({
+                id: `lbTabBar-${item.id}`,
+                kind: 'rect',
+                x: box.cx,
+                y: box.y1 - 8,
+                w: box.w - 40,
+                h: 3,
+                fill: '#00f0ff',
+                radius: 0,
+            });
+        }
+        pushShadowHudText(cmds, `lbTabTxt-${item.id}`, box.cx, ty - 2, item.label, 18, active ? '#f5d27a' : '#c7d0e0');
+    }
+
+    // Column Header Strip
+    const colY = y + LB_UI.colHeaderOffsetY;
+    cmds.push({
+        id: 'lbColBg', kind: 'rect',
+        x, y: colY, w: LB_UI.viewportW, h: 26, fill: '#141822', stroke: '#2e3548', line: 1.5, radius: 0,
+    });
+    pushHudText(cmds, 'lbColRank', x - 208, colY, '名次', 13, '#7b869e');
+    pushHudText(cmds, 'lbColPlayer', x - 64, colY, '深海舰长', 13, '#7b869e');
+    pushHudText(cmds, 'lbColVal', x + 174, colY, tab === 'daily' ? '今日积分' : '最高通关', 13, '#7b869e');
+
+    // Viewport Frame
+    const vp = leaderboardViewportRect(H);
+    cmds.push({
+        id: 'lbViewport', kind: 'rect',
+        x: vp.cx, y: vp.cy, w: vp.w, h: vp.h, fill: '#0b0e14', stroke: '#2e3548', line: 2, radius: 0,
+    });
+
+    if (useSubContext) {
+        pushHudText(cmds, 'lbSubLoading', vp.cx, vp.cy, '正在同步微信好友榜...', 18, '#7b869e');
+    } else if (slice.rows.length === 0) {
+        pushHudText(cmds, 'lbEmpty', vp.cx, vp.cy - 32, '暂无好友数据', 20, '#7b869e');
     } else {
-        list.forEach((row, index) => {
+        slice.rows.forEach((row, index) => {
+            const rank = slice.startRank + index;
             const ry = y + LB_UI.listStartOffsetY + index * LB_UI.rowGap;
-            const fill = row.self ? '#243840' : '#1c2830';
-            const hi = row.self ? '#3aa0b8' : '#4a5a64';
-            pushPixelPlaque(cmds, `lbRow${index}`, x, ry, LB_UI.rowW, LB_UI.rowH, fill, hi);
+            const rowFill = row.self ? '#0d2633' : index % 2 === 0 ? '#0e1422' : '#0a0f1a';
+            const rowStroke = row.self ? '#00f0ff' : '#1f2b42';
+            cmds.push({
+                id: `lbRow${index}-body`,
+                kind: 'rect',
+                x,
+                y: ry,
+                w: LB_UI.rowW,
+                h: LB_UI.rowH,
+                fill: rowFill,
+                stroke: rowStroke,
+                line: row.self ? 2 : 1,
+                radius: 0,
+            });
+
+            const accentBar = row.self
+                ? '#00f0ff'
+                : rank === 1 ? '#f5d27a' : rank === 2 ? '#c7d6ec' : rank === 3 ? '#ff2a6d' : null;
+            if (accentBar) {
+                cmds.push({
+                    id: `lbBar${index}`,
+                    kind: 'rect',
+                    x: x - LB_UI.rowW * 0.5 + 3,
+                    y: ry,
+                    w: 4,
+                    h: LB_UI.rowH - 4,
+                    fill: accentBar,
+                    radius: 0,
+                });
+            }
+
+            const badgeX = x - 208;
+            if (rank <= 3) {
+                const badgeFill = rank === 1 ? '#e6b85c' : rank === 2 ? '#c7d2e4' : '#cf854a';
+                cmds.push({
+                    id: `lbBadge${index}`, kind: 'rect',
+                    x: badgeX, y: ry, w: 34, h: 26, fill: badgeFill, stroke: '#07080c', line: 2, radius: 0,
+                });
+                pushHudText(cmds, `lbRank${index}`, badgeX, ry, `${rank}`, 16, '#140f05');
+            } else {
+                pushHudText(cmds, `lbRank${index}`, badgeX, ry, `${rank}`, 16, row.self ? '#6ef2ec' : '#7b869e');
+            }
+
+            const avatarX = x - 160;
+            cmds.push({
+                id: `lbAv${index}`, kind: 'rect',
+                x: avatarX, y: ry, w: 30, h: 30,
+                fill: row.self ? '#184452' : '#1e2433',
+                stroke: row.self ? '#4ce8e0' : '#3b445c',
+                line: 1.5, radius: 0,
+            });
             pushHudText(
                 cmds,
-                `lbRank${index}`,
-                x - 170,
+                `lbAvCh${index}`,
+                avatarX,
                 ry,
-                `${index + 1}`,
-                20,
-                row.self ? '#7fd0e0' : '#c8d0d8',
+                (row.name || '舰').slice(0, 1),
+                15,
+                row.self ? '#f5d27a' : '#c7d0e0',
             );
+
             pushHudText(
                 cmds,
                 `lbName${index}`,
-                x - 40,
+                x - 56,
                 ry,
-                row.name,
-                18,
-                row.self ? '#fff6e8' : '#d8e4ec',
+                row.self && row.name !== '我' ? `${row.name} (我)` : row.name,
+                17,
+                row.self ? '#ffffff' : '#eef1f6',
             );
+
             pushHudText(
                 cmds,
                 `lbScore${index}`,
-                x + 150,
+                x + 174,
                 ry,
-                formatClearedStagesLabel(row),
-                20,
-                row.self ? '#ffe566' : '#fff6e8',
+                formatLeaderboardMetric(row, tab),
+                18,
+                row.self || rank === 1 ? '#f5d27a' : '#6ef2ec',
             );
         });
+
+        const divY = y + LB_UI.selfDividerOffsetY;
+        cmds.push({
+            id: 'lbSelfDiv', kind: 'rect',
+            x, y: divY, w: LB_UI.selfCardW, h: 2, fill: '#2e3548', radius: 0,
+        });
+        const selfY = y + LB_UI.selfCardOffsetY;
+        const summary = slice.selfSummary;
+        const isFirst = summary.rank === 1;
+        cmds.push({
+            id: 'lbSelfCard-body',
+            kind: 'rect',
+            x,
+            y: selfY,
+            w: LB_UI.selfCardW,
+            h: LB_UI.selfCardH,
+            fill: '#132a36',
+            stroke: isFirst ? '#e6b85c' : '#3cd6cf',
+            line: 2,
+            radius: 0,
+        });
+        cmds.push({
+            id: 'lbSelfBar',
+            kind: 'rect',
+            x: x - LB_UI.selfCardW * 0.5 + 3,
+            y: selfY,
+            w: 4,
+            h: LB_UI.selfCardH - 4,
+            fill: isFirst ? '#f5d27a' : '#4ce8e0',
+            radius: 0,
+        });
+        cmds.push({
+            id: 'lbSelfRankBg', kind: 'rect',
+            x: x - 202, y: selfY, w: 60, h: 32,
+            fill: isFirst ? '#e6b85c' : '#0e1d26',
+            stroke: isFirst ? '#07080c' : '#3cd6cf',
+            line: 1.5, radius: 0,
+        });
+        pushHudText(
+            cmds,
+            'lbSelfRank',
+            x - 202,
+            selfY,
+            summary.rank ? `#${summary.rank}` : '未上榜',
+            summary.rank ? 17 : 13,
+            isFirst ? '#140f05' : '#6ef2ec',
+        );
+        pushHudText(cmds, 'lbSelfTitle', x - 44, selfY - 11, '我的当前战绩', 15, '#ffffff');
+        pushHudText(cmds, 'lbSelfHint', x - 44, selfY + 12, formatSelfHint(summary, tab), 13, '#6ef2ec');
+        pushShadowHudText(cmds, 'lbSelfScore', x + 174, selfY, formatLeaderboardMetric(summary.row, tab), 20, '#f5d27a');
     }
 
+    // Pagination Controls
+    const totalPages = useSubContext ? 4 : slice.totalPages;
+    const currentPage = useSubContext ? rawPage : slice.page;
+    const prevBox = leaderboardPagerHit('prev', H);
+    const nextBox = leaderboardPagerHit('next', H);
+    const canPrev = currentPage > 0;
+    const canNext = currentPage < totalPages - 1;
+    const prevHot = canPrev && hitInBox(hover, prevBox);
+    const nextHot = canNext && hitInBox(hover, nextBox);
+
+    pushPixelPlaque(
+        cmds, 'lbPrev', prevBox.cx, prevHot ? prevBox.cy - 1 : prevBox.cy, prevBox.w, prevBox.h,
+        !canPrev ? '#141822' : prevHot ? '#2a3247' : '#1e2433',
+        !canPrev ? '#2a3040' : prevHot ? '#f5d27a' : '#525f80',
+        !canPrev ? '#3d4559' : prevHot ? '#fff3cc' : '#8e9ec2',
+        { pixel: 3, pixelDots: canPrev, lipHeight: canPrev ? 6 : 3 },
+    );
+    pushHudText(cmds, 'lbPrevText', prevBox.cx, (prevHot ? prevBox.cy - 1 : prevBox.cy) - 2, '◀ 上页', 15, canPrev ? '#f5f7fa' : '#58627a');
+
+    cmds.push({
+        id: 'lbPagePill', kind: 'rect',
+        x, y: prevBox.cy, w: 144, h: 34, fill: '#121620', stroke: '#2e3548', line: 1.5, radius: 0,
+    });
+    pushHudText(
+        cmds,
+        'lbPageText',
+        x,
+        prevBox.cy,
+        useSubContext ? `第 ${currentPage + 1} 页` : `${currentPage + 1} / ${totalPages} 页`,
+        15,
+        '#9da8bf',
+    );
+
+    pushPixelPlaque(
+        cmds, 'lbNext', nextBox.cx, nextHot ? nextBox.cy - 1 : nextBox.cy, nextBox.w, nextBox.h,
+        !canNext ? '#141822' : nextHot ? '#2a3247' : '#1e2433',
+        !canNext ? '#2a3040' : nextHot ? '#f5d27a' : '#525f80',
+        !canNext ? '#3d4559' : nextHot ? '#fff3cc' : '#8e9ec2',
+        { pixel: 3, pixelDots: canNext, lipHeight: canNext ? 6 : 3 },
+    );
+    pushHudText(cmds, 'lbNextText', nextBox.cx, (nextHot ? nextBox.cy - 1 : nextBox.cy) - 2, '下页 ▶', 15, canNext ? '#f5f7fa' : '#58627a');
+
+    // Close Button (champagne-gold CTA)
     const close = leaderboardCloseHit(H);
-    const hot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1
-        && hover.y >= close.y0 && hover.y <= close.y1);
-    cmds.push({
-        id: 'lbCloseOut', kind: 'rect',
-        x: close.cx, y: close.cy, w: LB_UI.closeW + 8, h: LB_UI.closeH + 8, fill: '#141414', radius: 0,
-    });
-    cmds.push({
-        id: 'lbClose', kind: 'rect',
-        x: close.cx, y: close.cy, w: LB_UI.closeW, h: LB_UI.closeH, fill: hot ? '#3aa0b8' : '#2a7f94', radius: 0,
-    });
-    cmds.push({
-        id: 'lbCloseHi', kind: 'rect',
-        x: close.cx, y: close.cy - 30, w: LB_UI.closeW - 16, h: 4, fill: '#7fd0e0', radius: 0,
-    });
-    pushHudText(cmds, 'lbCloseText', close.cx, close.cy, '关闭', 26, '#ffffff');
+    const hot = hitInBox(hover, close);
+    const closeY = hot ? close.cy - 1 : close.cy;
+    pushPixelPlaque(
+        cmds, 'lbClose', close.cx, closeY, LB_UI.closeW, LB_UI.closeH,
+        hot ? '#cf972e' : '#b88422',
+        '#f7d883',
+        '#fff3cc',
+        { pixel: 4, pixelDots: true, lipHeight: 8 },
+    );
+    pushShadowHudText(cmds, 'lbCloseText', close.cx, closeY - 3, '关闭', 24, '#ffffff');
 }
 
 /** Compose standalone friend-board overlay for out-of-match screens. */
@@ -1480,9 +2044,22 @@ export function composeLeaderboardOverlay(
     rows: LeaderboardRowView[],
     hover: { x: number; y: number } | null = null,
     playH = H,
+    opts?: {
+        tab?: LeaderboardTab;
+        page?: number;
+        dateKey?: string;
+        useSubContext?: boolean;
+    },
 ): DrawCommand[] {
     setPlayHeight(playH);
     const cmds: DrawCommand[] = [];
-    drawLeaderboard(cmds, rows, hover);
+    drawLeaderboard(cmds, {
+        open: true,
+        rows,
+        tab: opts?.tab,
+        page: opts?.page,
+        dateKey: opts?.dateKey,
+        useSubContext: opts?.useSubContext,
+    }, hover);
     return cmds;
 }

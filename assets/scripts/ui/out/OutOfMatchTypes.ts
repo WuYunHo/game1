@@ -19,6 +19,7 @@ export type OutOfMatchPage =
 export type HeroTab = 'roster' | 'talents' | 'armory';
 export type ArchiveTab = 'ach' | 'bless';
 export type MatchResult = 'won' | 'lost' | null;
+export type HeroModelVersion = 'test' | 'legacy';
 
 export type OutOfMatchState = {
     page: OutOfMatchPage;
@@ -44,6 +45,8 @@ export type OutOfMatchState = {
     elapsed?: number;
     controlMode?: ControlMode;
     pixelQuality?: PixelQuality;
+    /** Active 3D hero voxel model set: 'test' (high-detail HeroVoxelsTest) or 'legacy' (original HeroVoxels). */
+    heroModelVersion?: HeroModelVersion;
     /** Whether the floating settings modal is currently open over the active page. */
     settingsOpen?: boolean;
     resetConfirmPending?: boolean;

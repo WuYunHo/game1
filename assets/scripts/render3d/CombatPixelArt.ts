@@ -33,7 +33,9 @@ export type CombatPixelKey =
     | 'exitGate'
     | 'startLine'
     | 'gateCurtain'
-    | 'energyBeam';
+    | 'energyBeam'
+    | 'roadDetail'
+    | 'stoneDetail';
 
 const TRANSPARENT: Rgba = [0, 0, 0, 0];
 
@@ -197,17 +199,50 @@ function buildTunnelPillar(): PixelBitmap {
 }
 
 function buildTunnelCeiling(): PixelBitmap {
-    const rib = hexRgba('#08131c');
-    const dark = hexRgba('#0c1e2b');
-    const mid = hexRgba('#132c3d');
-    const hi = hexRgba('#1d4157');
+    return tileBitmap(64, 64, (x, y) => {
+        // Coffered deep-sea subway vault panel with soft recessed bevels, central rib, and corner rivets
+        const fx = (x + 0.5) / 64;
+        const fy = (y + 0.5) / 64;
+        const edgeX = Math.min(fx, 1 - fx);
+        const edgeY = Math.min(fy, 1 - fy);
+        const borderDist = Math.min(edgeX, edgeY);
 
-    return tileBitmap(16, 16, (x, y) => {
-        if (y === 0 || y === 15) return rib;
-        if (x === 0 || x === 15) return rib;
-        if (x === 7 || x === 8) return dark;
-        if (y === 1) return hi;
-        return hash2(x, y) > 0.75 ? hi : mid;
+        // Transverse & longitudinal structural ribs
+        const isOuterRib = borderDist < 0.065;
+        const isCenterRib = Math.abs(fx - 0.5) < 0.04;
+        const isCrossRib = Math.abs(fy - 0.5) < 0.032;
+
+        // Soft ambient occlusion curve away from ribs
+        const cellX = (fx * 2) % 1;
+        const cellY = (fy * 2) % 1;
+        const dx = Math.min(cellX, 1 - cellX);
+        const dy = Math.min(cellY, 1 - cellY);
+        const ao = Math.min(1, Math.min(dx, dy) / 0.22);
+        const softAo = ao * ao * (3 - 2 * ao);
+
+        // Subtle ventilation louvers inside recessed coffers
+        const louver = !isOuterRib && !isCenterRib && !isCrossRib
+            && cellX > 0.22 && cellX < 0.78 && cellY > 0.22 && cellY < 0.78
+            && (y % 4 === 0)
+            ? -0.07 : 0;
+
+        const grain = (hash2(Math.floor(x / 2), Math.floor(y / 2)) - 0.5) * 0.04;
+
+        let lum: number;
+        if (isOuterRib || isCenterRib || isCrossRib) {
+            // Softly beveled iron-slate structural rib
+            const ribHighlight = (Math.abs(fx - 0.065) < 0.02 || Math.abs(fy - 0.065) < 0.02) ? 0.06 : 0;
+            const rivet = ((x === 3 || x === 60) && (y % 16 === 8)) || ((y === 3 || y === 60) && (x % 16 === 8));
+            lum = rivet ? 0.34 : 0.16 + ribHighlight + grain * 0.5;
+        } else {
+            lum = 0.14 + softAo * 0.13 + louver + grain;
+        }
+
+        const clamped = Math.max(0.06, Math.min(0.42, lum));
+        const r = Math.round(clamped * 0.56 * 255);
+        const g = Math.round(clamped * 0.92 * 255);
+        const b = Math.round(clamped * 1.18 * 255);
+        return [r, g, b, 255] as const;
     });
 }
 
@@ -259,15 +294,15 @@ function buildCrate(tier: 0 | 1 | 2): PixelBitmap {
 }
 
 function buildShadow(): PixelBitmap {
-    const core = hexRgba('#050d14', 190);
-    const edge = hexRgba('#050d14', 105);
-    return tileBitmap(16, 16, (x, y) => {
-        const dx = (x - 7.5) / 6.8;
-        const dy = (y - 7.5) / 5.0;
-        const d = dx * dx + dy * dy;
-        if (d <= 0.56) return core;
-        if (d <= 0.96) return edge;
-        return TRANSPARENT;
+    return tileBitmap(32, 32, (x, y) => {
+        const dx = (x - 15.5) / 14.0;
+        const dy = (y - 15.5) / 11.2;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= 1) return TRANSPARENT;
+        const t = 1 - Math.sqrt(d2);
+        const smooth = t * t * (3 - 2 * t);
+        const a = Math.round((0.18 * smooth + 0.58 * smooth * smooth) * 255);
+        return [6, 15, 24, a] as const;
     });
 }
 
@@ -309,15 +344,19 @@ function buildLamp(): PixelBitmap {
     return rasterizeGrid(grid, palette);
 }
 
+/** Smooth pure-white dual-Gaussian radial glow (tinted cleanly by vertex/material color). */
 function buildLampGlow(): PixelBitmap {
-    return tileBitmap(16, 16, (x, y) => {
-        const dx = (x - 7.5) / 7.5;
-        const dy = (y - 7.5) / 7.5;
-        const d = dx * dx + dy * dy;
-        if (d < 0.16) return hexRgba('#fff4bd', 135);
-        if (d < 0.42) return hexRgba('#ffd15c', 82);
-        if (d < 0.78) return hexRgba('#f29e38', 34);
-        return TRANSPARENT;
+    return tileBitmap(64, 64, (x, y) => {
+        const dx = (x - 31.5) / 30.5;
+        const dy = (y - 31.5) / 30.5;
+        const r2 = dx * dx + dy * dy;
+        if (r2 >= 1) return TRANSPARENT;
+        const edgeFade = 1 - r2;
+        const core = Math.exp(-r2 * 7.5);
+        const halo = Math.exp(-r2 * 2.6) * edgeFade;
+        const intensity = Math.min(1, core * 0.62 + halo * 0.52);
+        const a = Math.round(intensity * 235);
+        return a > 0 ? ([255, 255, 255, a] as const) : TRANSPARENT;
     });
 }
 
@@ -466,38 +505,131 @@ function buildExitGate(): PixelBitmap {
 
 function buildStartLine(): PixelBitmap {
     const black = hexRgba('#141414');
+    const goldDark = hexRgba('#b88e3d');
     const gold = hexRgba('#e2b657');
+    const goldHi = hexRgba('#ffe999');
     const cream = hexRgba('#fff6e8');
-    return tileBitmap(16, 4, (x, y) => {
-        if (y === 0 || y === 3) return black;
-        const cell = Math.floor(x / 2) + (y === 2 ? 1 : 0);
-        return cell % 2 === 0 ? gold : cream;
+    const creamShade = hexRgba('#dfd2bf');
+    return tileBitmap(64, 16, (x, y) => {
+        if (y <= 1 || y >= 14) return black;
+        const cellX = Math.floor(x / 8);
+        const cellY = Math.floor((y - 2) / 6);
+        const lx = x % 8;
+        const ly = (y - 2) % 6;
+        const isGold = (cellX + cellY) % 2 === 0;
+        if (isGold) {
+            if (ly === 0 || lx === 0) return goldHi;
+            if (ly === 5 || lx === 7) return goldDark;
+            return gold;
+        }
+        if (ly === 5 || lx === 7) return creamShade;
+        return cream;
+    });
+}
+
+/**
+ * Fine 128x128 neutral micro-paving detail map (covers 2.35m -> 1.84cm texel pitch, matching hero voxel scale).
+ * Modulates baked vertex colors softly (luminance ~0.83..1.00, compensated by colorScale 1.08)
+ * to add crisp hero-scale paving bevels and stone grain with zero extra geometry.
+ */
+function buildRoadDetail(): PixelBitmap {
+    return tileBitmap(128, 128, (x, y) => {
+        // 16px x 16px (~29cm) dressed stone pavers split into staggered courses with 1.84cm micro-bevels
+        const row = Math.floor(y / 16);
+        const sx = (x + (row % 2 === 1 ? 8 : 0)) % 128;
+        const bx = sx % 16;
+        const by = y % 16;
+        const cellId = Math.floor(sx / 16) + row * 17;
+
+        const isGrout = bx === 0 || by === 0;
+        const isHiBevel = !isGrout && (bx === 1 || by === 1);
+        const isLoBevel = !isGrout && (bx === 15 || by === 15);
+        const blockTint = (hash2(cellId, row) - 0.5) * 0.048;
+        const fineGrain = (hash2(x, y) - 0.5) * 0.042;
+        const microSpeck = hash2(x * 3 + 7, y * 5 + 11) > 0.93 ? 0.032 : 0;
+
+        let lum = 0.925 + blockTint + fineGrain + microSpeck;
+        if (isGrout) lum = 0.825 + fineGrain * 0.4;
+        else if (isHiBevel) lum += 0.042;
+        else if (isLoBevel) lum -= 0.036;
+
+        const c = Math.max(0.76, Math.min(1.0, lum));
+        return [
+            Math.round(c * 0.985 * 255),
+            Math.round(c * 0.995 * 255),
+            Math.round(c * 255),
+            255,
+        ] as const;
+    });
+}
+
+/**
+ * Fine 128x128 neutral architectural ashlar stonework detail map (2.35m -> 1.84cm texel pitch).
+ * Adds crisp chiseled sub-blocks, subtle bevels, and micro-grain across walls, arches, and pillars.
+ */
+function buildStoneDetail(): PixelBitmap {
+    return tileBitmap(128, 128, (x, y) => {
+        // Staggered 16px x 8px (~29cm x 14.7cm) fine chiseled stone courses
+        const course = Math.floor(y / 8);
+        const sx = (x + (course % 2 === 1 ? 8 : 0)) % 128;
+        const bx = sx % 16;
+        const by = y % 8;
+        const blockId = Math.floor(sx / 16) + course * 23;
+
+        const isMortar = bx === 0 || by === 0;
+        const isTopEdge = !isMortar && by === 1;
+        const isBotEdge = !isMortar && by === 7;
+        const blockVar = (hash2(blockId, course) - 0.5) * 0.055;
+        const fineGrain = (hash2(x + 19, y + 31) - 0.5) * 0.046;
+        const chisel = !isMortar && (bx === 4 || bx === 11) && by >= 2 && by <= 5
+            ? (hash2(blockId, bx) - 0.5) * 0.025
+            : 0;
+
+        let lum = 0.925 + blockVar + fineGrain + chisel;
+        if (isMortar) lum = 0.82 + fineGrain * 0.35;
+        else if (isTopEdge) lum += 0.044;
+        else if (isBotEdge) lum -= 0.038;
+
+        const c = Math.max(0.76, Math.min(1.0, lum));
+        return [
+            Math.round(c * 0.985 * 255),
+            Math.round(c * 0.995 * 255),
+            Math.round(c * 255),
+            255,
+        ] as const;
     });
 }
 
 /** Tileable vertical-scroll holographic gate curtain texture (white-tinted for per-gate color). */
 function buildGateCurtain(): PixelBitmap {
-    return tileBitmap(32, 32, (x, y) => {
-        const edgeFade = Math.sin(((x + 0.5) / 32) * Math.PI);
-        const sideGlow = Math.pow(Math.abs(x - 15.5) / 15.5, 2.2) * 0.45;
-        const wave = 0.5 + 0.5 * Math.sin((y / 32) * Math.PI * 4 + Math.sin((x / 32) * Math.PI * 2) * 0.9);
-        const scan = y % 4 === 0 ? 0.95 : y % 2 === 0 ? 0.52 : 0.28;
-        const mote = ((x * 7 + y * 13) % 29 === 0) ? 0.6 : 0;
-        const intensity = Math.min(1, (0.28 + wave * 0.48 + sideGlow + mote) * scan * (0.35 + 0.65 * edgeFade));
-        const a = Math.round(intensity * 210);
-        return [255, 255, 255, a];
+    return tileBitmap(64, 64, (x, y) => {
+        const u = (x + 0.5) / 64;
+        const v = (y + 0.5) / 64;
+        const edgeFade = Math.pow(Math.sin(u * Math.PI), 0.75);
+        const nx = (u - 0.5) * 2;
+        const sideGlow = Math.pow(Math.abs(nx), 2.4) * 0.36;
+        const waveA = 0.5 + 0.5 * Math.sin(v * Math.PI * 4 + Math.sin(u * Math.PI * 2) * 0.9);
+        const waveB = 0.5 + 0.5 * Math.sin(v * Math.PI * 8 - u * Math.PI * 2);
+        const softScan = 0.72 + 0.28 * Math.sin(v * Math.PI * 16);
+        const shimmer = Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 6 + v * Math.PI * 4), 4) * 0.22;
+        const intensity = Math.min(1, (0.20 + waveA * 0.38 + waveB * 0.16 + sideGlow + shimmer) * softScan * edgeFade);
+        const a = Math.round(intensity * 205);
+        return [255, 255, 255, a] as const;
     });
 }
 
 /** Tileable vertical-scroll arcane beam texture for weapon crates (white-tinted per tier). */
 function buildEnergyBeam(): PixelBitmap {
-    return tileBitmap(16, 32, (x, y) => {
-        const nx = Math.abs(x - 7.5) / 7.5;
-        const radial = Math.max(0, 1 - nx * nx);
-        const streak = 0.45 + 0.55 * Math.sin(((y + x * 1.5) / 32) * Math.PI * 4);
-        const core = nx < 0.28 ? 1.0 : 0.65;
-        const a = Math.round(Math.min(1, radial * streak * core) * 200);
-        return [255, 255, 255, a];
+    return tileBitmap(32, 64, (x, y) => {
+        const u = (x + 0.5) / 32;
+        const v = (y + 0.5) / 64;
+        const nx = (u - 0.5) * 2;
+        const radial = Math.exp(-nx * nx * 3.4) * Math.max(0, 1 - nx * nx);
+        const streakA = 0.52 + 0.48 * Math.sin((v * 2 + u * 0.9) * Math.PI * 2);
+        const streakB = 0.65 + 0.35 * Math.sin((v * 4 - u * 1.1) * Math.PI * 2);
+        const core = 0.68 + 0.32 * Math.exp(-nx * nx * 12);
+        const a = Math.round(Math.min(1, radial * streakA * streakB * core) * 195);
+        return [255, 255, 255, a] as const;
     });
 }
 
@@ -526,6 +658,8 @@ export function getCombatPixelBitmaps(): Record<CombatPixelKey, PixelBitmap> {
         startLine: buildStartLine(),
         gateCurtain: buildGateCurtain(),
         energyBeam: buildEnergyBeam(),
+        roadDetail: buildRoadDetail(),
+        stoneDetail: buildStoneDetail(),
     };
     return cachedBitmaps;
 }

@@ -17,8 +17,8 @@ import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
     COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
     hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, segmentedBar, shadowText, stationHeader,
-    text, usableHeight, weaponShowcaseViewport,
+    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
+    stationHeader, text, usableHeight, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
 export function archivePage(
     cmds: DrawCommand[],
@@ -61,19 +61,20 @@ export function archivePage(
                 y,
                 312,
                 cardH,
-                done ? '#183b2d' : COLORS.readoutFill,
+                done ? '#172c26' : COLORS.readoutFill,
                 done ? COLORS.goodBorder : COLORS.readoutBorder,
                 done ? COLORS.goodHi : COLORS.readoutHi,
                 { raised: false, rivets: true, rivetColor: done ? COLORS.goodBorder : COLORS.readoutBorder },
             );
             const topY = y - Math.round(cardH * 0.25);
-            cmds.push({ id: `arc-ach-well-${a.id}`, kind: 'rect', x: x - 116, y: topY, w: 38, h: 38, fill: COLORS.well, radius: 0 });
+            raritySlot(cmds, `arc-ach-well-${a.id}`, x - 116, topY, 36, 36, done ? COLORS.goodBorder : COLORS.readoutBorder, COLORS.well);
             pushIcon(cmds, `arc-ach-ico-${a.id}`, done ? 'check' : 'medal', x - 116, topY, done ? COLORS.goodBright : COLORS.dim, 2.2);
             shadowText(cmds, `arc-ach-name-${a.id}`, x - 16, topY, a.name, 18, done ? COLORS.goodBright : COLORS.ink);
             text(cmds, `arc-ach-st-${a.id}`, x + 104, topY, done ? '已完成' : '未达成', 14, done ? COLORS.goodBright : COLORS.muted);
             text(cmds, `arc-ach-desc-${a.id}`, x, y + 4, a.desc, 14, COLORS.muted);
             const rewY = y + Math.round(cardH * 0.30);
-            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x, y: rewY, w: 280, h: 28, fill: COLORS.well, radius: 0 });
+            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x, y: rewY, w: 276, h: 28, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.78, radius: 0 });
+            cmds.push({ id: `arc-ach-rewbar-${a.id}`, kind: 'rect', x: x - 136, y: rewY, w: 3, h: 24, fill: done ? COLORS.goodBorder : COLORS.gold, radius: 0 });
             text(cmds, `arc-ach-rew-${a.id}`, x, rewY, `+${a.rewardRice}米饭  +${a.rewardVisa}核心`, 15, COLORS.brightGold);
         }
     } else {
@@ -100,13 +101,14 @@ export function archivePage(
                 { raised: !unlocked, lip: canBuy ? COLORS.btnLip : COLORS.disabledLip, lipHeight: 5, rivets: true },
             );
             const topY = y - Math.round(cardH * 0.25);
-            cmds.push({ id: `arc-bls-well-${b.id}`, kind: 'rect', x: x - 116, y: topY, w: 38, h: 38, fill: COLORS.well, radius: 0 });
+            raritySlot(cmds, `arc-bls-well-${b.id}`, x - 116, topY, 36, 36, unlocked ? COLORS.cyan : COLORS.gold, COLORS.well);
             pushIcon(cmds, `arc-bls-ico-${b.id}`, unlocked ? 'blessing' : 'lock', x - 116, topY, unlocked ? COLORS.cyanBright : COLORS.brightGold, 2.2);
             shadowText(cmds, `arc-bls-name-${b.id}`, x - 16, topY, b.name, 18, unlocked ? COLORS.ink : COLORS.muted);
             text(cmds, `arc-bls-st-${b.id}`, x + 104, topY, unlocked ? '已解锁' : `${b.unlockVisa}核心`, 14, unlocked ? COLORS.cyanBright : COLORS.brightGold);
             text(cmds, `arc-bls-g-${b.id}`, x, y + 4, `▲ ${b.benefitText}`, 14, COLORS.goodBright);
             const botY = y + Math.round(cardH * 0.30);
-            cmds.push({ id: `arc-bls-bbg-${b.id}`, kind: 'rect', x, y: botY, w: 280, h: 28, fill: COLORS.well, radius: 0 });
+            cmds.push({ id: `arc-bls-bbg-${b.id}`, kind: 'rect', x, y: botY, w: 276, h: 28, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.78, radius: 0 });
+            cmds.push({ id: `arc-bls-bbar-${b.id}`, kind: 'rect', x: x - 136, y: botY, w: 3, h: 24, fill: unlocked ? COLORS.badBorder : COLORS.gold, radius: 0 });
             text(cmds, `arc-bls-b-${b.id}`, x, botY, unlocked ? `▼ ${b.costText}` : `点此解锁 (${b.unlockVisa}核心)`, 14, unlocked ? COLORS.badBright : COLORS.brightGold);
             if (!unlocked) {
                 hits.push({ id: `unlock-blessing-${b.id}`, x0: x - 159, x1: x + 159, y0: y - cardH * 0.5 - 3, y1: y + cardH * 0.5 + 3 });
@@ -163,10 +165,16 @@ export function resultsPage(
         combatY,
         648,
         combatH,
-        won ? '#163845' : '#381e26',
-        won ? COLORS.cyanBright : COLORS.badBright,
-        won ? COLORS.cyanBright : COLORS.badHi,
-        { raised: false, rivets: true, rivetColor: won ? COLORS.cyanBright : COLORS.badBright },
+        won ? '#161b26' : '#2e1620',
+        won ? COLORS.brightGold : COLORS.badBorder,
+        won ? COLORS.ctaHi : COLORS.badHi,
+        {
+            raised: false,
+            rivets: true,
+            rivetColor: won ? COLORS.brightGold : COLORS.badBorder,
+            soulFlames: true,
+            flameTone: won ? 'gold' : 'crimson',
+        },
     );
     const metrics: Array<[string, string, string]> = [
         ['得分', String(score), COLORS.brightGold],
@@ -178,7 +186,7 @@ export function resultsPage(
     for (let i = 0; i < metrics.length; i++) {
         const [lbl, val, col] = metrics[i];
         const mx = 122 + i * 158;
-        cmds.push({ id: `res-mwell-${i}`, kind: 'rect', x: mx, y: metricY, w: 142, h: Math.round(combatH * 0.52), fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `res-mwell-${i}`, mx, metricY, 138, Math.round(combatH * 0.50), won ? COLORS.arcane : COLORS.badBorder, COLORS.well);
         text(cmds, `res-mlbl-${i}`, mx, metricY - 20, lbl, 15, COLORS.muted);
         shadowText(cmds, `res-mval-${i}`, mx, metricY + 12, val, 28, col);
     }
@@ -202,7 +210,7 @@ export function resultsPage(
     shadowText(cmds, 'res-eco-hdr', 360, ecoY - Math.round(ecoH * 0.38), '本局双货币结算', 19, COLORS.ink);
 
     const vaultY = ecoY - Math.round(ecoH * 0.08);
-    cmds.push({ id: 'res-rice-well', kind: 'rect', x: 202, y: vaultY, w: 288, h: 78, fill: COLORS.well, radius: 0 });
+    raritySlot(cmds, 'res-rice-well', 202, vaultY, 284, 74, COLORS.gold, COLORS.well);
     pushIcon(cmds, 'res-rice-ico', 'rice', 98, vaultY, COLORS.brightGold, 3);
     shadowText(cmds, 'res-rice-gain', 236, vaultY - 14, `米饭 +${riceGain}`, 26, COLORS.brightGold);
     text(
@@ -217,7 +225,7 @@ export function resultsPage(
         COLORS.muted,
     );
 
-    cmds.push({ id: 'res-visa-well', kind: 'rect', x: 518, y: vaultY, w: 288, h: 78, fill: COLORS.well, radius: 0 });
+    raritySlot(cmds, 'res-visa-well', 518, vaultY, 284, 74, COLORS.cyan, COLORS.well);
     pushIcon(cmds, 'res-visa-ico', 'visa', 414, vaultY, COLORS.cyanBright, 3);
     shadowText(cmds, 'res-visa-gain', 552, vaultY - 14, `VISA核心 +${visaGain}`, 26, COLORS.cyanBright);
     text(
@@ -312,14 +320,12 @@ export function settingsModal(
         panelW,
         panelH,
         COLORS.navy,
-        COLORS.gold,
-        COLORS.brightGold,
-        { alpha: 0.98, raised: false, rivets: true },
+        COLORS.arcane,
+        COLORS.arcaneBright,
+        { raised: false, rivets: true, rivetColor: COLORS.brightGold, soulFlames: true, flameTone: 'cyan' },
     );
-    cmds.push({ id: 'set-modal-lamp-l', kind: 'rect', x: cx - panelW * 0.5 + 34, y: cy - 238, w: 10, h: 10, fill: COLORS.brightGold, radius: 0 });
-    cmds.push({ id: 'set-modal-lamp-r', kind: 'rect', x: cx + panelW * 0.5 - 34, y: cy - 238, w: 10, h: 10, fill: COLORS.brightGold, radius: 0 });
-    shadowText(cmds, 'set-modal-title', cx, cy - 244, '系统设置', 30, COLORS.ink);
-    text(cmds, 'set-modal-sub', cx, cy - 204, '调整游戏内像素画质与操作模式', 15, COLORS.cyanBright);
+    shadowText(cmds, 'set-modal-title', cx, cy - 244, '系统设置', 30, COLORS.brightGold);
+    text(cmds, 'set-modal-sub', cx, cy - 204, '调整游戏内像素画质与操作模式', 15, COLORS.arcaneBright);
 
     const rows: Array<{
         id: string;
@@ -381,11 +387,11 @@ export function settingsModal(
             r.warn ? COLORS.badHi : hot ? COLORS.ctaHi : COLORS.btnHi,
             { raised: true, lip: r.warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
         );
-        cmds.push({ id: `set-modal-well-${i}`, kind: 'rect', x: iconX, y: drawY, w: 48, h: 48, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `set-modal-well-${i}`, iconX, drawY, 46, 46, r.warn ? COLORS.badBorder : r.iconColor, COLORS.well);
         pushIcon(cmds, `set-modal-ico-${i}`, r.icon, iconX, drawY, r.iconColor, 2.5);
         shadowText(cmds, `set-modal-lbl-${i}`, labelX, drawY - 14, r.title, 22, COLORS.ink);
         text(cmds, `set-modal-sub-${i}`, labelX, drawY + 16, r.sub, 14, r.warn ? COLORS.badBright : COLORS.muted);
-        cmds.push({ id: `set-modal-valbg-${i}`, kind: 'rect', x: valX, y: drawY, w: valW, h: 44, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `set-modal-valbg-${i}`, valX, drawY, valW, 42, r.warn ? COLORS.badBorder : COLORS.gold, COLORS.well);
         text(cmds, `set-modal-val-${i}`, valX, drawY, `${r.value} ▸`, 17, r.warn ? COLORS.badBright : COLORS.brightGold);
         hits.push({
             id: r.id,
@@ -456,10 +462,10 @@ export function settingsPage(
             warn ? COLORS.badHi : clickable ? COLORS.btnHi : COLORS.readoutHi,
             { raised: clickable, lip: warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
         );
-        cmds.push({ id: `set-well-${i}`, kind: 'rect', x: 96, y, w: 48, h: 48, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `set-well-${i}`, 96, y, 46, 46, warn ? COLORS.badBorder : COLORS.arcane, COLORS.well);
         pushIcon(cmds, `set-ico-${i}`, r.icon, 96, y, warn ? COLORS.badBright : COLORS.cyanBright, 2.5);
         shadowText(cmds, `set-lbl-${i}`, 254, y, r.label, 20, COLORS.ink);
-        cmds.push({ id: `set-valbg-${i}`, kind: 'rect', x: 544, y, w: 204, h: 44, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `set-valbg-${i}`, 544, y, 200, 42, clickable ? (warn ? COLORS.badBorder : COLORS.gold) : COLORS.readoutBorder, COLORS.well);
         text(cmds, `set-val-${i}`, 544, y, clickable ? `${r.value} ▸` : r.value, 17, clickable ? (warn ? COLORS.badBright : COLORS.brightGold) : COLORS.muted);
 
         if (r.hitId) {
@@ -496,7 +502,7 @@ export function helpPage(
         const [num, heading, copy, icon, accent] = cards[i];
         const y = card0Y + i * step;
         framePlaque(cmds, `hlp-card-${i}`, 360, y, 636, cardH, COLORS.readoutFill, accent, accent, { raised: false, rivets: true, rivetColor: accent });
-        cmds.push({ id: `hlp-well-${i}`, kind: 'rect', x: 94, y, w: 62, h: cardH - 26, fill: COLORS.well, radius: 0 });
+        raritySlot(cmds, `hlp-well-${i}`, 94, y, 60, cardH - 28, accent, COLORS.well);
         pushIcon(cmds, `hlp-ico-${i}`, icon, 94, y - 10, accent, 2.7);
         text(cmds, `hlp-num-${i}`, 94, y + Math.round((cardH - 26) * 0.5 - 12), num, 15, COLORS.brightGold);
         shadowText(cmds, `hlp-title-${i}`, 254, y - 18, heading, 22, COLORS.ink);
