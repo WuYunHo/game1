@@ -11,83 +11,87 @@ import {
     type OutOfMatchPage, type OutOfMatchState,
 } from './OutOfMatchTypes';
 import { getSafeAreaInsets, resolveSafeArea, type SafeAreaInsets } from '../SafeArea';
+import {
+    PX_OUTLINE, pushCyberPixelOctagon, pushCyberPixelPlate,
+    pushCyberPixelReadoutFrame, pushPixelSteppedRail,
+} from '../CyberPixelPrimitives';
 
 export const CYBER = Object.freeze({
-    deckBg: '#06080e',
-    deckInner: '#0c111d',
-    plateBg: '#0b0f18',
-    plateRaised: '#111827',
-    activeBg: '#0d1826',
-    activeBand: '#142336',
-    cyan: '#00f0ff',
-    cyanMid: '#24c8d8',
-    cyanDim: '#103b4a',
-    gold: '#f5d27a',
-    goldMid: '#d9ab4c',
-    goldDeep: '#2b2110',
-    crimson: '#ff2a6d',
-    crimsonDim: '#471226',
-    steel: '#24304a',
-    tick: '#3f537a',
-    divider: '#1b2438',
+    deckBg: '#26262a',
+    deckInner: '#323338',
+    plateBg: '#303136',
+    plateRaised: '#3c3d43',
+    activeBg: '#3b4247',
+    activeBand: '#495157',
+    cyan: '#5ce6f0',
+    cyanMid: '#49cad6',
+    cyanDim: '#3a464a',
+    gold: '#f5d882',
+    goldMid: '#deb657',
+    goldDeep: '#4f4328',
+    crimson: '#ff668c',
+    crimsonDim: '#5c303e',
+    steel: '#686a73',
+    tick: '#989ba3',
+    divider: '#52545c',
 });
 
 export const COLORS = Object.freeze({
-    black: '#05070c',
-    shadow: '#04060a',
-    abyss: '#070a10',
-    dungeonDark: '#0b0f18',
-    dungeonBrick: '#121826',
-    dungeonBrickHi: '#1c2538',
-    well: '#090d16',
-    readoutFill: '#0d1320',
-    readoutBorder: '#24304a',
-    readoutHi: '#3f537a',
-    navy: '#101624',
-    btnFill: '#121929',
-    btnHover: '#17263a',
-    btnBorder: '#35486b',
-    btnHi: '#6ef2ec',
-    btnLip: '#080c14',
-    activeFill: '#0e2c3a',
-    activeLip: '#071822',
-    ctaFill: '#b88422',
-    ctaHover: '#cf972e',
-    ctaBorder: '#f7d883',
-    ctaHi: '#fff4cc',
-    ctaLip: '#4a3108',
-    goodFill: '#114a34',
-    goodBorder: '#3ef09a',
-    goodHi: '#b8ffdc',
-    goodLip: '#082419',
-    badFill: '#6e162e',
-    badBorder: '#ff2a6d',
-    badHi: '#ff94b6',
-    badLip: '#330814',
-    disabledFill: '#121621',
-    disabledBorder: '#242c3e',
-    disabledHi: '#3a4660',
-    disabledLip: '#090b12',
-    cyan: '#00f0ff',
-    cyanBright: '#6ef2ec',
-    soulBlue: '#24c8d8',
-    arcane: '#5e76a6',
-    arcaneBright: '#a4bee8',
-    ink: '#f5f8fc',
-    cream: '#eef3fa',
-    muted: '#93a3bf',
-    dim: '#5c6b88',
-    gold: '#d9ab4c',
-    brightGold: '#f5d27a',
-    flameOrange: '#c9882c',
-    goodBright: '#5df5a8',
-    badBright: '#ff6b96',
-    awakenFill: '#3b1f63',
-    awakenHover: '#4e2982',
-    awakenBorder: '#c996ff',
-    awakenHi: '#ebd9ff',
-    awakenLip: '#1e0e33',
-    awakenBright: '#d9b8ff',
+    black: '#1b1b1e',
+    shadow: '#141417',
+    abyss: '#2d2e32',
+    dungeonDark: '#303136',
+    dungeonBrick: '#3c3d43',
+    dungeonBrickHi: '#4d4f57',
+    well: '#28292e',
+    readoutFill: '#33343a',
+    readoutBorder: '#6e7078',
+    readoutHi: '#a0a3ab',
+    navy: '#36373d',
+    btnFill: '#3f4148',
+    btnHover: '#4e5059',
+    btnBorder: '#8a8d96',
+    btnHi: '#e2e4e9',
+    btnLip: '#232429',
+    activeFill: '#344c54',
+    activeLip: '#203036',
+    ctaFill: '#c9922e',
+    ctaHover: '#dba33b',
+    ctaBorder: '#f7de92',
+    ctaHi: '#fff6d6',
+    ctaLip: '#664612',
+    goodFill: '#2b6e52',
+    goodBorder: '#64e3ad',
+    goodHi: '#ccffe8',
+    goodLip: '#184231',
+    badFill: '#87324a',
+    badBorder: '#ff7094',
+    badHi: '#ffbfd0',
+    badLip: '#4f1b2a',
+    disabledFill: '#303136',
+    disabledBorder: '#585a63',
+    disabledHi: '#7a7d87',
+    disabledLip: '#202125',
+    cyan: '#5ce6f0',
+    cyanBright: '#91f2f7',
+    soulBlue: '#49cad6',
+    arcane: '#8c909c',
+    arcaneBright: '#cfd2db',
+    ink: '#ffffff',
+    cream: '#f2f3f5',
+    muted: '#c8cbd2',
+    dim: '#9598a1',
+    gold: '#e0b85a',
+    brightGold: '#f5d882',
+    flameOrange: '#db9c3d',
+    goodBright: '#7af0bc',
+    badBright: '#ff8fab',
+    awakenFill: '#5e3f8c',
+    awakenHover: '#704da6',
+    awakenBorder: '#d4b3ff',
+    awakenHi: '#f2e6ff',
+    awakenLip: '#342152',
+    awakenBright: '#e3ccff',
 });
 
 export const LIP_FOR_FILL: Record<string, string> = {
@@ -101,15 +105,16 @@ export const LIP_FOR_FILL: Record<string, string> = {
     [COLORS.disabledFill]: COLORS.disabledLip,
     [COLORS.awakenFill]: COLORS.awakenLip,
     [COLORS.awakenHover]: COLORS.awakenLip,
-    [COLORS.navy]: '#0b0e14',
-    '#163845': '#0a1c24',
-    '#381e26': '#1c0e13',
-    '#1f3654': '#0e1929',
-    '#1c2230': '#0d1018',
-    '#1a2130': '#0c1018',
-    '#172c26': '#0b1714',
-    '#2e1620': '#170a10',
-    '#241836': '#120c1c',
+    [COLORS.navy]: '#222328',
+    '#163845': '#1d292e',
+    '#381e26': '#29171d',
+    '#1f3654': '#25272d',
+    '#1c2230': '#222328',
+    '#1a2130': '#222328',
+    '#172c26': '#1a2924',
+    '#204539': '#18332a',
+    '#2e1620': '#24141b',
+    '#241836': '#1f182b',
 };
 
 export const TALENT_ICON_MAP: Record<TalentId, OutOfMatchIconKind> = {
@@ -240,7 +245,8 @@ export function soulFlame(
 }
 
 /**
- * Cyberpunk circular medallion slot (for square portraits/icons) or chamfered cyber-well (for wide metric cards).
+ * Cyberpunk Pixel-Art octagonal medallion slot (for square portraits/icons)
+ * or pixel-bracketed cyber-well (for wide metric cards). Zero smooth circles or hairlines.
  */
 export function raritySlot(
     cmds: DrawCommand[],
@@ -252,57 +258,46 @@ export function raritySlot(
     rarityColor: string = CYBER.cyan,
     wellFill: string = COLORS.well,
 ) {
-    const isCircle = Math.abs(w - h) <= 6;
-    if (isCircle) {
-        cmds.push({
-            id,
-            kind: 'ellipse',
-            x,
-            y,
-            w: w + 4,
-            h: h + 4,
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    const isSquare = Math.abs(rw - rh) <= 6;
+    if (isSquare) {
+        pushCyberPixelOctagon(cmds, id, {
+            x: rx,
+            y: ry,
+            w: rw + 4,
+            h: rh + 4,
             fill: wellFill,
-            stroke: rarityColor,
-            line: 2,
-            alpha: 0.86,
-        });
-        cmds.push({
-            id: `${id}-gl`,
-            kind: 'ellipse',
-            x,
-            y,
-            w: w + 10,
-            h: h + 10,
-            fill: rarityColor,
-            alpha: 0.10,
+            rim: rarityColor,
+            hiColor: COLORS.ink,
+            pixel: rw >= 60 ? 4 : 3,
+            steps: 2,
+            glowColor: rarityColor,
+            glowAlpha: 0.14,
         });
     } else {
-        const x0 = x - w * 0.5;
-        const x1 = x + w * 0.5;
-        const y0 = y - h * 0.5;
-        const y1 = y + h * 0.5;
-        const tick = Math.min(10, Math.round(Math.min(w, h) * 0.22));
         cmds.push({
             id,
             kind: 'rect',
-            x,
-            y,
-            w,
-            h,
+            x: rx,
+            y: ry,
+            w: rw,
+            h: rh,
             fill: wellFill,
             stroke: CYBER.steel,
-            line: 1,
+            line: 2,
             radius: 0,
-            alpha: 0.78,
+            alpha: 0.86,
         });
-        cmds.push({ id: `${id}-tlh`, kind: 'line', x: x0, y: y0, x2: x0 + tick, y2: y0, stroke: rarityColor, line: 2 });
-        cmds.push({ id: `${id}-tlv`, kind: 'line', x: x0, y: y0, x2: x0, y2: y0 + tick, stroke: rarityColor, line: 2 });
-        cmds.push({ id: `${id}-brh`, kind: 'line', x: x1 - tick, y: y1, x2: x1, y2: y1, stroke: rarityColor, line: 2, alpha: 0.85 });
-        cmds.push({ id: `${id}-brv`, kind: 'line', x: x1, y: y1 - tick, x2: x1, y2: y1, stroke: rarityColor, line: 2, alpha: 0.85 });
+        pushCyberPixelReadoutFrame(cmds, `${id}-px`, rx, ry, rw, rh, rarityColor, rarityColor, {
+            pixel: 3,
+        });
     }
 }
 
-/** Sleek Cyberpunk telemetry divider (`── ◆ // TITLE // ◆ ──`). */
+/** Chunky Cyberpunk Pixel-Art telemetry divider (`■■ ■ // TITLE // ■ ■■`). */
 export function sectionDivider(
     cmds: DrawCommand[],
     id: string,
@@ -313,33 +308,39 @@ export function sectionDivider(
     color: string = CYBER.gold,
     lineColor: string = CYBER.cyanMid,
 ) {
-    const half = w * 0.5;
-    const labelGap = Math.min(half - 28, Math.max(58, label.length * 9 + 22));
-    const segW = Math.max(14, half - labelGap);
-    const leftX = x - labelGap - segW * 0.5;
-    const rightX = x + labelGap + segW * 0.5;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const half = Math.round(w * 0.5);
+    const labelGap = Math.min(half - 28, Math.max(60, label.length * 9 + 24));
+    const segW = Math.max(16, half - labelGap);
+    const leftX = rx - labelGap - Math.round(segW * 0.5);
+    const rightX = rx + labelGap + Math.round(segW * 0.5);
+    const sub: DrawCommand[] = [
+        { id: `${id}-lls`, kind: 'rect', x: leftX, y: ry + 3, w: segW, h: 3, fill: PX_OUTLINE, radius: 0 },
+        { id: `${id}-rls`, kind: 'rect', x: rightX, y: ry + 3, w: segW, h: 3, fill: PX_OUTLINE, radius: 0 },
+        { id: `${id}-ll`, kind: 'rect', x: leftX, y: ry, w: segW, h: 3, fill: lineColor, radius: 0 },
+        { id: `${id}-rl`, kind: 'rect', x: rightX, y: ry, w: segW, h: 3, fill: lineColor, radius: 0 },
+        { id: `${id}-ldo`, kind: 'rect', x: rx - labelGap + 4, y: ry, w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
+        { id: `${id}-rdo`, kind: 'rect', x: rx + labelGap - 4, y: ry, w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
+        { id: `${id}-ld`, kind: 'rect', x: rx - labelGap + 4, y: ry, w: 6, h: 6, fill: CYBER.cyan, radius: 0 },
+        { id: `${id}-rd`, kind: 'rect', x: rx + labelGap - 4, y: ry, w: 6, h: 6, fill: color, radius: 0 },
+    ];
     cmds.push({
-        id: `${id}-ll`, kind: 'rect', x: leftX, y, w: segW, h: 1.5, fill: lineColor, alpha: 0.58, radius: 0,
+        id: `${id}-bar`,
+        kind: 'graphicsBatch',
+        fill: `sdiv:${rx}:${ry}:${w}:${color}:${lineColor}`,
+        graphicsCommands: sub,
     });
-    cmds.push({
-        id: `${id}-rl`, kind: 'rect', x: rightX, y, w: segW, h: 1.5, fill: lineColor, alpha: 0.58, radius: 0,
-    });
-    cmds.push({
-        id: `${id}-ld`, kind: 'rect', x: x - labelGap + 4, y, w: 6, h: 6, fill: CYBER.cyan, radius: 0,
-    });
-    cmds.push({
-        id: `${id}-rd`, kind: 'rect', x: x + labelGap - 4, y, w: 6, h: 6, fill: color, radius: 0,
-    });
-    shadowText(cmds, `${id}-txt`, x, y, label, 14, color);
+    shadowText(cmds, `${id}-txt`, rx, ry, label, 14, color);
 }
 
 /**
- * Cyberpunk × Gilded Obsidian tactical frame & button renderer:
- * - Raised / Interactive (`raised: true` or `pixelDots: true`): asymmetric 45° chamfered cyber-armor plate
- *   (top-left & bottom-right diagonal cuts) with dual-tone neon vector rim strokes, top laser strip,
- *   and micro crimson/cyan signal LED — matching the Cyberdeck Tabbar aesthetic.
- * - Quiet Cards / Status Readouts (`raised: false` && `!pixelDots`): airy translucent dark carbon plate
- *   with crisp corner neon brackets & side laser accent (zero heavy boxy clutter).
+ * Cyberpunk Pixel-Art ("Neo-Pixel Cyberdeck") tactical frame & button renderer:
+ * - Raised / Interactive (`raised: true` or `pixelDots: true`): coarse stepped-pixel chamfered armor plate
+ *   with hard black pixel outline (#05070c), 3D arcade pixel bottom lip, dual-tone stepped neon pixel rim,
+ *   pixel bevel specular highlight, rivets, and micro cyber LEDs — zero smooth diagonals or anti-aliased hairlines.
+ * - Quiet Cards / Status Readouts (`raised: false` && `!pixelDots`): dark translucent carbon plate
+ *   wrapped in notched pixel black outline + chunky pixel L-reticles & stepped left telemetry bar.
  */
 export function framePlaque(
     cmds: DrawCommand[],
@@ -359,15 +360,14 @@ export function framePlaque(
     const ry = Math.round(y);
     const rw = Math.round(w);
     const rh = Math.round(h);
-    const x0 = rx - rw * 0.5;
-    const x1 = rx + rw * 0.5;
-    const y0 = ry - rh * 0.5;
-    const y1 = ry + rh * 0.5;
 
-    // 1. Quiet translucent cyber-glass readout panels & inline status strips
+    // 1. Quiet translucent cyberpunk pixel readout panels & inline status strips
     if (!raised && !isButton) {
         const isTinyPill = rh <= 28;
         const accent = borderColor === COLORS.readoutBorder ? CYBER.cyanMid : borderColor;
+        const counterAccent = accent === CYBER.cyan || accent === CYBER.cyanMid || accent === COLORS.cyanBright
+            ? CYBER.gold
+            : accent;
         cmds.push({
             id: `${id}-body`,
             kind: 'rect',
@@ -377,61 +377,21 @@ export function framePlaque(
             h: rh,
             fill,
             stroke: isTinyPill ? borderColor : CYBER.steel,
-            line: 1,
-            alpha: opts.alpha ?? 0.86,
+            line: 2,
+            alpha: opts.alpha ?? 0.88,
             radius: 0,
         });
-        if (isTinyPill) {
-            cmds.push({
-                id: `${id}-lbar`,
-                kind: 'rect',
-                x: x0 + 2,
-                y: ry,
-                w: 3,
-                h: Math.max(8, rh - 4),
-                fill: accent,
-                alpha: 0.9,
-                radius: 0,
-            });
-            cmds.push({
-                id: `${id}-rbar`,
-                kind: 'rect',
-                x: x1 - 2,
-                y: ry,
-                w: 3,
-                h: Math.max(8, rh - 4),
-                fill: accent,
-                alpha: 0.45,
-                radius: 0,
-            });
-            return;
-        }
-        const tk = Math.max(7, Math.min(14, Math.round(Math.min(rw, rh) * 0.24)));
-        // Top-left & bottom-right neon L-reticles + left telemetry accent bar
-        cmds.push({ id: `${id}-tlh`, kind: 'line', x: x0, y: y0, x2: x0 + tk, y2: y0, stroke: accent, line: 2 });
-        cmds.push({ id: `${id}-tlv`, kind: 'line', x: x0, y: y0, x2: x0, y2: y0 + tk, stroke: accent, line: 2 });
-        cmds.push({ id: `${id}-brh`, kind: 'line', x: x1 - tk, y: y1, x2: x1, y2: y1, stroke: accent, line: 2, alpha: 0.85 });
-        cmds.push({ id: `${id}-brv`, kind: 'line', x: x1, y: y1 - tk, x2: x1, y2: y1, stroke: accent, line: 2, alpha: 0.85 });
-        cmds.push({
-            id: `${id}-lbar`,
-            kind: 'rect',
-            x: x0 + 2,
-            y: ry,
-            w: 3,
-            h: Math.max(12, rh - tk * 1.4),
-            fill: accent,
-            alpha: 0.55,
-            radius: 0,
+        pushCyberPixelReadoutFrame(cmds, `${id}-px`, rx, ry, rw, rh, accent, counterAccent, {
+            pixel: isTinyPill ? 3 : (opts.pixel ?? 3),
+            tinyPill: isTinyPill,
+            cornerPips: Boolean(opts.soulFlames),
+            pipColorTL: opts.flameTone === 'gold' ? CYBER.gold : opts.flameTone === 'violet' ? COLORS.awakenBorder : CYBER.crimson,
+            pipColorBR: opts.flameTone === 'crimson' ? CYBER.gold : CYBER.cyan,
         });
-        if (opts.soulFlames && rw >= 180 && rh >= 48) {
-            cmds.push({ id: `${id}-led0`, kind: 'rect', x: x1 - 10, y: y0 + 10, w: 5, h: 5, fill: CYBER.crimson, radius: 0 });
-            cmds.push({ id: `${id}-led1`, kind: 'rect', x: x0 + 10, y: y1 - 10, w: 5, h: 5, fill: CYBER.cyan, radius: 0 });
-        }
         return;
     }
 
-    // 2. Raised / Interactive Asymmetric 45° Cyberpunk Chamfered Plate
-    const cut = Math.max(6, Math.min(15, Math.round(Math.min(rw, rh) * 0.22)));
+    // 2. Raised / Interactive Stepped-Pixel Cyberpunk Chamfered Plate
     const isGoldCta = fill === COLORS.ctaFill || fill === COLORS.ctaHover;
     const isActiveTeal = fill === COLORS.activeFill;
     const isDisabled = fill === COLORS.disabledFill;
@@ -439,7 +399,6 @@ export function framePlaque(
     const isBad = fill === COLORS.badFill;
     const isAwaken = fill === COLORS.awakenFill || fill === COLORS.awakenHover;
 
-    // Dual-tone Cyberpunk rim pairing (TL primary neon <-> BR counter-accent)
     const rimTL = isDisabled
         ? COLORS.disabledBorder
         : isGoldCta
@@ -471,95 +430,68 @@ export function framePlaque(
                                 ? CYBER.tick
                                 : borderColor;
 
-    // Subtle holographic glow behind major CTA & active buttons
+    // Crisp pixel-block neon halo behind major CTA & active buttons (zero rounded blur)
     if (isButton && !isDisabled && (isGoldCta || isActiveTeal || isAwaken)) {
         cmds.push({
             id: `${id}-aura`,
             kind: 'rect',
             x: rx,
-            y: ry + 1,
-            w: rw + 8,
-            h: rh + 6,
+            y: ry + 2,
+            w: rw + 12,
+            h: rh + 12,
             fill: isGoldCta ? CYBER.gold : isAwaken ? COLORS.awakenBorder : CYBER.cyan,
-            alpha: isGoldCta ? 0.14 : 0.11,
-            radius: 4,
+            alpha: isGoldCta ? 0.16 : 0.13,
+            radius: 0,
         });
     }
 
     const coreFill = isGoldCta
-        ? (fill === COLORS.ctaHover ? '#8f6416' : '#785212')
+        ? (fill === COLORS.ctaHover ? '#b88228' : '#a1701e')
         : fill;
     const innerBezel = isDisabled
-        ? '#181e2c'
+        ? '#2a2b30'
         : isGoldCta
-            ? '#3d2908'
+            ? '#5c4114'
             : isActiveTeal
                 ? CYBER.cyanDim
-                : '#192338';
+                : isGood
+                    ? '#1f4f3c'
+                    : isBad
+                        ? '#572233'
+                        : isAwaken
+                            ? '#3d285e'
+                            : '#32343b';
+    const lipCol = opts.lip ?? LIP_FOR_FILL[fill] ?? COLORS.btnLip;
+    const pixel = opts.pixel ?? (Math.min(rw, rh) <= 44 ? 3 : 4);
+    const steps = Math.min(rw, rh) >= 72 ? 3 : 2;
+    const lipH = raised ? Math.max(3, Math.round(opts.lipHeight ?? (isButton ? 5 : 4))) : 0;
+    const ledCol = !isDisabled && rw >= 56 && rh >= 38
+        ? (isGoldCta || isBad ? CYBER.crimson : isActiveTeal ? CYBER.cyan : isGood ? COLORS.goodBright : rimTL)
+        : undefined;
 
-    const sub: DrawCommand[] = [];
-    // Crisp dark cyber drop shadow
-    if (raised) {
-        pushCyberChamferSlices(sub, `${id}-sh`, rx + 1, ry + 3, rw + 1, rh, cut, COLORS.shadow, 2);
-    }
-    // Outer bezel + core chamfered body
-    pushCyberChamferSlices(sub, `${id}-bd`, rx, ry, rw, rh, cut, innerBezel, 1);
-    pushCyberChamferSlices(sub, `${id}-in`, rx, ry, Math.max(8, rw - 4), Math.max(8, rh - 4), Math.max(4, cut - 2), coreFill, 1);
-
-    // Subtle upper cyber-band gloss & laser edge strip
-    if (rh >= 34 && !isDisabled) {
-        const bandW = Math.max(16, rw - cut - 12);
-        sub.push({
-            id: `${id}-laser`,
-            kind: 'rect',
-            x: rx + cut * 0.35,
-            y: y0 + 3,
-            w: bandW,
-            h: isButton ? 2.5 : 2,
-            fill: isGoldCta ? COLORS.ctaHi : rimTL,
-            radius: 0,
-        });
-    }
-
-    // Bottom-left micro signal LED + wide CTA 3-segment telemetry bar
-    if (!isDisabled && rw >= 52 && rh >= 36) {
-        const ledCol = isGoldCta || isBad ? CYBER.crimson : isActiveTeal ? CYBER.cyan : isGood ? COLORS.goodBright : rimTL;
-        sub.push({
-            id: `${id}-led`,
-            kind: 'rect',
-            x: x0 + 9,
-            y: y1 - 8,
-            w: isButton ? 5 : 4,
-            h: isButton ? 5 : 4,
-            fill: ledCol,
-            radius: 0,
-        });
-        if (isButton && rw >= 260 && rh >= 56) {
-            const barY = y1 - 8;
-            sub.push(
-                { id: `${id}-tb0`, kind: 'rect', x: rx - 46, y: barY, w: 18, h: 3, fill: CYBER.crimson, radius: 0 },
-                { id: `${id}-tb1`, kind: 'rect', x: rx + 2, y: barY, w: 66, h: 3, fill: CYBER.cyan, radius: 0 },
-                { id: `${id}-tb2`, kind: 'rect', x: rx + 52, y: barY, w: 22, h: 3, fill: CYBER.gold, radius: 0 },
-            );
-        }
-    }
-
-    cmds.push({
-        id: `${id}-body`,
-        kind: 'graphicsBatch',
-        fill: `cfp:${rx}:${ry}:${rw}:${rh}:${cut}:${coreFill}:${rimTL}:${rimBR}:${isButton ? 1 : 0}`,
-        graphicsCommands: sub,
+    pushCyberPixelPlate(cmds, `${id}-body`, {
+        x: rx,
+        y: ry,
+        w: rw,
+        h: rh,
+        fill: coreFill,
+        rimTL,
+        rimBR,
+        hiColor: !isDisabled ? (isGoldCta ? COLORS.ctaHi : hiColor) : undefined,
+        laserColor: !isDisabled && rh >= 34 ? (isGoldCta ? COLORS.ctaHi : rimTL) : undefined,
+        bezelColor: innerBezel,
+        lipColor: lipCol,
+        lipHeight: lipH,
+        pixel,
+        steps,
+        shadow: raised,
+        rivets: opts.rivets,
+        rivetColor: opts.rivetColor ?? rimTL,
+        ledColor: ledCol,
+        telemetryColors: isButton && !isDisabled && rw >= 260 && rh >= 56
+            ? [CYBER.crimson, CYBER.cyan, CYBER.gold]
+            : undefined,
     });
-
-    // Razor-sharp 45° vector neon perimeter lines (TL primary <-> BR counter-accent)
-    const lwMain = isButton ? 2 : 1.5;
-    const lwDiag = isButton ? 2.5 : 2;
-    cmds.push({ id: `${id}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: rimTL, line: lwDiag });
-    cmds.push({ id: `${id}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: rimTL, line: lwMain, alpha: 0.92 });
-    cmds.push({ id: `${id}-e-l`, kind: 'line', x: x0, y: y0 + cut, x2: x0, y2: y1, stroke: rimTL, line: 1.5, alpha: 0.72 });
-    cmds.push({ id: `${id}-e-r`, kind: 'line', x: x1, y: y0, x2: x1, y2: y1 - cut, stroke: rimBR, line: 1.5, alpha: 0.78 });
-    cmds.push({ id: `${id}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwDiag });
-    cmds.push({ id: `${id}-e-b`, kind: 'line', x: x0, y: y1, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwMain, alpha: 0.88 });
 }
 
 /** Chunky 12×12 pixel icon with black outline shell (exact CombatHudIcons craft). */
@@ -616,6 +548,7 @@ export function segmentedBar(
     const segH = Math.max(4, h - 6);
     const startX = x - w * 0.5 + gap + segW * 0.5;
     const graphicsCommands: DrawCommand[] = [
+        { id: `${id}-ol`, kind: 'rect', x, y, w: w + 8, h: h + 8, fill: PX_OUTLINE, radius: 0 },
         { id: `${id}-bdr`, kind: 'rect', x, y, w: w + 4, h: h + 4, fill: COLORS.readoutBorder, radius: 0 },
         { id: `${id}-bg`, kind: 'rect', x, y, w, h, fill: COLORS.black, radius: 0 },
     ];
@@ -665,6 +598,8 @@ type ButtonOptions = {
     pad?: number;
     rivets?: boolean;
     disabled?: boolean;
+    /** Optional override for DrawCommand id prefix (prevents id collision when a modal reuses an underlying hit id). */
+    cmdId?: string;
 };
 
 export function button(
@@ -695,10 +630,11 @@ export function button(
                 : fill;
     const drawY = hot ? y - 1 : y;
     const labelColor = disabled ? COLORS.dim : COLORS.ink;
+    const cid = opts.cmdId ?? `btn-${id}`;
 
     framePlaque(
         cmds,
-        `btn-${id}`,
+        cid,
         x,
         drawY,
         hot ? w + 4 : w,
@@ -717,22 +653,24 @@ export function button(
     );
 
     const textY = disabled ? drawY : drawY - 2;
+    const subY = w >= 260 && h >= 56 ? textY + 13 : textY + 18;
+    const mainSubY = w >= 260 && h >= 56 ? textY - 13 : textY - 12;
     if (opts.icon) {
         const iconCell = h >= 68 ? 2.8 : 2.3;
         const iconX = x - w * 0.5 + Math.min(40, Math.round(h * 0.55));
-        pushIcon(cmds, `btn-${id}-ico`, opts.icon, iconX, textY, opts.iconColor ?? labelColor, iconCell);
+        pushIcon(cmds, `${cid}-ico`, opts.icon, iconX, textY, opts.iconColor ?? labelColor, iconCell);
         const txtX = x + 16;
         if (opts.sub) {
-            shadowText(cmds, `btn-${id}-txt`, txtX, textY - 12, label, size, labelColor);
-            text(cmds, `btn-${id}-sub`, txtX, textY + 18, opts.sub, Math.max(14, Math.round(size * 0.48)), opts.subColor ?? COLORS.ctaHi);
+            shadowText(cmds, `${cid}-txt`, txtX, mainSubY, label, size, labelColor);
+            text(cmds, `${cid}-sub`, txtX, subY, opts.sub, Math.max(13, Math.round(size * 0.48)), opts.subColor ?? COLORS.ctaHi);
         } else {
-            shadowText(cmds, `btn-${id}-txt`, txtX, textY, label, size, labelColor);
+            shadowText(cmds, `${cid}-txt`, txtX, textY, label, size, labelColor);
         }
     } else if (opts.sub) {
-        shadowText(cmds, `btn-${id}-txt`, x, textY - 12, label, size, labelColor);
-        text(cmds, `btn-${id}-sub`, x, textY + 18, opts.sub, Math.max(14, Math.round(size * 0.48)), opts.subColor ?? COLORS.ctaHi);
+        shadowText(cmds, `${cid}-txt`, x, mainSubY, label, size, labelColor);
+        text(cmds, `${cid}-sub`, x, subY, opts.sub, Math.max(13, Math.round(size * 0.48)), opts.subColor ?? COLORS.ctaHi);
     } else {
-        shadowText(cmds, `btn-${id}-txt`, x, textY, label, size, labelColor);
+        shadowText(cmds, `${cid}-txt`, x, textY, label, size, labelColor);
     }
 
     if (!disabled) {
@@ -886,30 +824,46 @@ export function weaponShowcaseViewport(playH = 1280, safe?: Partial<SafeAreaInse
 export function detailDeckMetrics(playH: number, safe?: Partial<SafeAreaInsets> | null) {
     const h = Math.max(960, Math.round(playH));
     const s = resolveSafeArea(safe, h);
-    const t = layoutT(usableHeight(h, s));
-    const headerY = 126 + s.top;
-    const botEdge = h - s.bottom - Math.round(lerp(14, 24, t));
-    const gap = Math.round(lerp(8, 12, t));
-    const actionH = Math.round(lerp(66, 84, t));
+    const uh = usableHeight(h, s);
+    const t = layoutT(uh);
+    const panelW = Math.min(660, 720 - s.left - s.right - 20);
+    const panelH = Math.min(820, Math.max(660, uh - 28));
+    const minY = s.top + Math.ceil(panelH * 0.5) + 12;
+    const maxY = h - s.bottom - Math.ceil(panelH * 0.5) - 12;
+    const rawY = Math.round(s.top + uh * 0.5);
+    const cy = minY <= maxY ? Math.max(minY, Math.min(maxY, rawY)) : Math.round(h * 0.5);
+    const cx = 360;
+    const x0 = Math.round(cx - panelW * 0.5);
+    const x1 = Math.round(cx + panelW * 0.5);
+    const y0 = Math.round(cy - panelH * 0.5);
+    const y1 = Math.round(cy + panelH * 0.5);
+    const innerW = panelW - 44;
+
+    const headerY = y0 + 36;
+    const stageTop = y0 + 72;
+    const botEdge = y1 - 54;
+    const gap = 8;
+    const actionH = 72;
     const actionY = botEdge - Math.floor(actionH * 0.5);
     const actionTop = actionY - Math.floor(actionH * 0.5);
 
-    const passiveH = Math.round(lerp(82, 114, t));
+    const passiveH = 94;
     const passiveY = actionTop - gap - Math.floor(passiveH * 0.5);
     const passiveTop = passiveY - Math.floor(passiveH * 0.5);
 
-    const statRowH = Math.round(lerp(62, 84, t));
-    const statGap = Math.round(lerp(8, 10, t));
+    const statRowH = 72;
+    const statGap = 8;
     const statRow1Y = passiveTop - gap - Math.floor(statRowH * 0.5);
     const statRow0Y = statRow1Y - statRowH - statGap;
     const statTop = statRow0Y - Math.floor(statRowH * 0.5);
 
-    const progH = Math.round(lerp(56, 72, t));
+    const progH = 58;
     const progY = statTop - gap - Math.floor(progH * 0.5);
-    const deckTop = progY - Math.floor(progH * 0.5) - Math.round(lerp(8, 12, t));
+    const deckTop = progY - Math.floor(progH * 0.5) - gap;
 
     return {
-        h, t, headerY, botEdge, gap,
+        h, t, cx, cy, panelW, panelH, x0, x1, y0, y1, innerW,
+        headerY, stageTop, botEdge, gap,
         actionH, actionY, actionTop,
         passiveH, passiveY, passiveTop,
         statRowH, statGap, statRow0Y, statRow1Y, statTop,
@@ -917,20 +871,18 @@ export function detailDeckMetrics(playH: number, safe?: Partial<SafeAreaInsets> 
     };
 }
 
-/** Interactive full-width 3D voxel showcase viewport inside Hero / Weapon Detail Pages. */
+/** Interactive 3D voxel showcase viewport inside Hero / Weapon Detail Large Modals. */
 export function detailShowcaseViewport(playH = 1280, safe?: Partial<SafeAreaInsets> | null): HeroViewportRect {
-    const h = Math.max(960, Math.round(playH));
-    const s = resolveSafeArea(safe, h);
-    const { deckTop } = detailDeckMetrics(h, s);
-    const x0 = 36;
-    const x1 = 684;
-    const y0 = 158 + s.top;
-    const y1 = deckTop - 4;
+    const m = detailDeckMetrics(playH, safe);
+    const x0 = m.cx - Math.floor(m.innerW * 0.5);
+    const x1 = m.cx + Math.floor(m.innerW * 0.5);
+    const y0 = m.stageTop;
+    const y1 = Math.max(y0 + 120, m.deckTop);
     return {
-        x: (x0 + x1) * 0.5,
+        x: m.cx,
         y: (y0 + y1) * 0.5,
         w: x1 - x0,
-        h: Math.max(120, y1 - y0),
+        h: y1 - y0,
         x0,
         x1,
         y0,
@@ -953,7 +905,7 @@ export function resolveHeroTab(page: OutOfMatchPage, heroTab?: HeroTab): 'roster
     return null;
 }
 
-/** Open floating Cyberpunk tactical page header — stepped cyan/gold telemetry horizon, zero boxy clutter. */
+/** Open floating Cyberpunk Pixel-Art tactical page header — stepped cyan/gold pixel horizon rail. */
 export function stationHeader(
     cmds: DrawCommand[],
     heading: string,
@@ -962,26 +914,31 @@ export function stationHeader(
     h = 68,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    const cy = y + safe.top;
+    const cy = Math.round(y + safe.top);
     const hw = 256;
     const lineY = cy + Math.round(h * 0.05);
     cmds.push({
         id: 'out-hdr-mist', kind: 'rect',
         x: 360, y: cy, w: 536, h: h - 10,
-        fill: CYBER.deckBg, alpha: 0.48, radius: 0,
+        fill: CYBER.deckBg, alpha: 0.56, radius: 0,
     });
-    // Stepped dual-tone Cyberpunk horizon rail beneath title
-    cmds.push({ id: 'out-hdr-line-l', kind: 'line', x: 360 - hw, y: lineY - 4, x2: 360 - hw + 56, y2: lineY - 4, stroke: CYBER.gold, line: 1.5, alpha: 0.8 });
-    cmds.push({ id: 'out-hdr-line-ld', kind: 'line', x: 360 - hw + 56, y: lineY - 4, x2: 360 - hw + 64, y2: lineY + 2, stroke: CYBER.cyan, line: 1.5, alpha: 0.85 });
-    cmds.push({ id: 'out-hdr-line', kind: 'line', x: 360 - hw + 64, y: lineY + 2, x2: 360 + hw - 64, y2: lineY + 2, stroke: CYBER.cyan, line: 1.5, alpha: 0.72 });
-    cmds.push({ id: 'out-hdr-line-rd', kind: 'line', x: 360 + hw - 64, y: lineY + 2, x2: 360 + hw - 56, y2: lineY - 4, stroke: CYBER.cyan, line: 1.5, alpha: 0.85 });
-    cmds.push({ id: 'out-hdr-line-r', kind: 'line', x: 360 + hw - 56, y: lineY - 4, x2: 360 + hw, y2: lineY - 4, stroke: CYBER.gold, line: 1.5, alpha: 0.8 });
-    // Micro optical lock pips flanking title
-    cmds.push({ id: 'out-hdr-pip-l', kind: 'rect', x: 360 - hw + 8, y: cy - Math.round(h * 0.18), w: 5, h: 5, fill: CYBER.crimson, radius: 0 });
-    cmds.push({ id: 'out-hdr-pip-r', kind: 'rect', x: 360 + hw - 8, y: cy - Math.round(h * 0.18), w: 5, h: 5, fill: CYBER.cyan, radius: 0 });
-    cmds.push({ id: 'out-title-glc', kind: 'text', x: 362, y: cy - Math.round(h * 0.20), text: heading, size: h >= 64 ? 28 : 25, bold: true, fill: CYBER.cyanMid, alpha: 0.42 });
+    // Stepped dual-tone Cyberpunk Pixel horizon rail beneath title
+    pushPixelSteppedRail(cmds, 'out-hdr-rail', 360 - hw, 360 + hw, 56, lineY - 4, lineY + 2, CYBER.gold, CYBER.cyan, 3);
+    // Chunky pixel optical lock pips flanking title
+    cmds.push({
+        id: 'out-hdr-pips',
+        kind: 'graphicsBatch',
+        fill: `hpips:${cy}:${h}`,
+        graphicsCommands: [
+            { id: 'out-hdr-pl-o', kind: 'rect', x: 360 - hw + 10, y: cy - Math.round(h * 0.18), w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
+            { id: 'out-hdr-pl-i', kind: 'rect', x: 360 - hw + 10, y: cy - Math.round(h * 0.18), w: 6, h: 6, fill: CYBER.crimson, radius: 0 },
+            { id: 'out-hdr-pr-o', kind: 'rect', x: 360 + hw - 10, y: cy - Math.round(h * 0.18), w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
+            { id: 'out-hdr-pr-i', kind: 'rect', x: 360 + hw - 10, y: cy - Math.round(h * 0.18), w: 6, h: 6, fill: CYBER.cyan, radius: 0 },
+        ],
+    });
+    cmds.push({ id: 'out-title-glc', kind: 'text', x: 363, y: cy - Math.round(h * 0.20), text: heading, size: h >= 64 ? 28 : 25, bold: true, fill: CYBER.cyanMid, alpha: 0.45 });
     shadowText(cmds, 'out-title', 360, cy - Math.round(h * 0.20), heading, h >= 64 ? 28 : 25, CYBER.gold);
-    shadowText(cmds, 'out-sub', 360, cy + Math.round(h * 0.29), sub, 14, '#9dd9e6');
+    shadowText(cmds, 'out-sub', 360, cy + Math.round(h * 0.29), sub, 14, '#d8dbe2');
 }
 
 /**
@@ -1015,81 +972,81 @@ export function drawBackdrop(
         if (page === 'lobby') {
             const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
             const topH = 110 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.42 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.28 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.68 : 0.34,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.50 : 0.24,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 1.5, fill: CYBER.cyan, alpha: 0.58, radius: 0 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 4, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
         } else if (heroTab === 'roster') {
             const { deckTop } = heroDeckMetrics(h, safe);
             const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
             const topH = 226 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.54 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.72,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 2, fill: previewHero.accent, alpha: 0.65, radius: 1 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewHero.accent, alpha: 0.72, radius: 0 });
         } else if (weaponScreen) {
             const { deckTop } = heroDeckMetrics(h, safe);
             const topH = 180 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.54 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.72,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 2, fill: previewW.color, alpha: 0.65, radius: 1 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewW.color, alpha: 0.72, radius: 0 });
         } else if (page === 'hero-detail' || page === 'weapon-detail') {
             const { deckTop } = detailDeckMetrics(h, safe);
             const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
             const railColor = page === 'hero-detail' ? previewHero.accent : previewW.color;
             const topH = 158 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.56 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.38 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.78,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.56,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 2, fill: railColor, alpha: 0.78, radius: 1 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 4, fill: railColor, alpha: 0.76, radius: 0 });
         } else if (page === 'results') {
             const winBot = topOff + Math.round(lerp(340, 536, t) + eh * 0.35);
             const won = state.lastSettlement ? state.lastSettlement.won : state.result === 'won';
             const topH = 188 + topOff;
             cmds.push({
                 id: 'live3d-top-scrim', kind: 'rect',
-                x: 360, y: topH * 0.5, w: 720, h: topH, fill: won ? '#10141f' : '#210e15', alpha: 0.52,
+                x: 360, y: topH * 0.5, w: 720, h: topH, fill: won ? '#2d2e33' : '#3b242c', alpha: 0.40,
             });
             const deckH = Math.max(120, h - winBot);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: winBot + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.68,
+                x: 360, y: winBot + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.52,
             });
         } else {
-            cmds.push({ id: 'live3d-full-scrim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.62 });
+            cmds.push({ id: 'live3d-full-scrim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.44 });
         }
         return;
     }
 
-    // 2D Illustrated Gilded Obsidian Corridor Backdrop (Canvas preview & fallback)
+    // 2D Illustrated Neutral Monochrome Concrete-Steel Cyber-Pixel Corridor Backdrop
     cmds.push({ id: 'out-bg', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss });
 
     const vx = 360;
     const vy = Math.round(h * 0.25);
     const botY = h;
-    const trackCols = ['#121620', '#161b26', '#1b212f', '#212838'];
+    const trackCols = ['#44454a', '#4e5056', '#585a61', '#62646c'];
     const batch: DrawCommand[] = [];
 
-    // Stepped cool-obsidian architectural arches receding toward the frost-cyan & gold sanctuary portal
+    // Stepped neutral concrete-gray architectural arches receding toward luminous silver-white portal
     const ribs = [
-        { scale: 1.0, wall: '#0f121a', arch: '#191e2b', hi: '#303950' },
-        { scale: 0.76, wall: '#121620', arch: '#1f2536', hi: '#3b4661' },
-        { scale: 0.56, wall: '#151a26', arch: '#252c40', hi: '#485575' },
-        { scale: 0.38, wall: '#191f2e', arch: '#2d354d', hi: '#5a698f' },
-        { scale: 0.23, wall: '#1e2538', arch: '#36405c', hi: '#7385b0' },
+        { scale: 1.0, wall: '#323338', arch: '#424348', hi: '#787a82' },
+        { scale: 0.76, wall: '#3a3b40', arch: '#4c4d54', hi: '#8a8c94' },
+        { scale: 0.56, wall: '#43444a', arch: '#575860', hi: '#9c9ea6' },
+        { scale: 0.38, wall: '#4e4f56', arch: '#64666e', hi: '#b2b4bc' },
+        { scale: 0.23, wall: '#5a5c64', arch: '#73757e', hi: '#c9cbd2' },
     ];
     for (let i = 0; i < ribs.length; i++) {
         const r = ribs[i];
@@ -1099,16 +1056,16 @@ export function drawBackdrop(
         batch.push({ id: `bg-arch-o-${i}`, kind: 'rect', x: vx, y: ry, w: rw, h: rh, fill: COLORS.black, radius: 0 });
         batch.push({ id: `bg-arch-b-${i}`, kind: 'rect', x: vx, y: ry, w: Math.max(12, rw - 24), h: Math.max(12, rh - 18), fill: r.arch, radius: 0 });
         batch.push({ id: `bg-arch-v-${i}`, kind: 'rect', x: vx, y: ry + 8, w: Math.max(10, rw - 52), h: Math.max(10, rh - 36), fill: r.wall, radius: 0 });
-        batch.push({ id: `bg-arch-hi-${i}`, kind: 'rect', x: vx, y: ry - rh * 0.5 + 12, w: Math.max(8, rw - 34), h: 3, fill: r.hi, radius: 0 });
+        batch.push({ id: `bg-arch-hi-${i}`, kind: 'rect', x: vx, y: ry - rh * 0.5 + 12, w: Math.max(8, rw - 34), h: 4, fill: r.hi, radius: 0 });
     }
 
-    // Restrained glacier-cyan & champagne-gold sanctuary gate at vanishing point
+    // Luminous monochrome silver-white sanctuary gate at vanishing point
     batch.push({ id: 'bg-portal-o', kind: 'rect', x: vx, y: vy + 18, w: 112, h: 116, fill: COLORS.black, radius: 0 });
-    batch.push({ id: 'bg-portal-r', kind: 'rect', x: vx, y: vy + 18, w: 100, h: 104, fill: '#2a364d', radius: 0 });
-    batch.push({ id: 'bg-portal-c', kind: 'rect', x: vx, y: vy + 18, w: 80, h: 84, fill: '#195463', radius: 0 });
-    batch.push({ id: 'bg-portal-g', kind: 'rect', x: vx, y: vy + 18, w: 50, h: 56, fill: '#4ce8e0', radius: 0 });
+    batch.push({ id: 'bg-portal-r', kind: 'rect', x: vx, y: vy + 18, w: 100, h: 104, fill: '#757780', radius: 0 });
+    batch.push({ id: 'bg-portal-c', kind: 'rect', x: vx, y: vy + 18, w: 80, h: 84, fill: '#b5b8c0', radius: 0 });
+    batch.push({ id: 'bg-portal-g', kind: 'rect', x: vx, y: vy + 18, w: 50, h: 56, fill: '#eceef2', radius: 0 });
 
-    // Perspective obsidian slate floor with subtle champagne-gold runner curbs
+    // Perspective neutral concrete slate floor with warm gold & charcoal curbs
     const steps = 16;
     const roadTop = vy + 68;
     const roadSpan = Math.max(120, botY - roadTop);
@@ -1124,19 +1081,19 @@ export function drawBackdrop(
         const roadW = lerp(112, 620, (p0 + p1) * 0.5);
         const platW = lerp(146, 720, (p0 + p1) * 0.5);
         const col = trackCols[Math.min(trackCols.length - 1, Math.floor((s / steps) * trackCols.length))];
-        batch.push({ id: `bg-plat-${s}`, kind: 'rect', x: vx, y: ym, w: platW, h: sh, fill: '#10141d', radius: 0 });
+        batch.push({ id: `bg-plat-${s}`, kind: 'rect', x: vx, y: ym, w: platW, h: sh, fill: '#35363b', radius: 0 });
         batch.push({ id: `bg-road-${s}`, kind: 'rect', x: vx, y: ym, w: roadW, h: sh, fill: col, radius: 0 });
 
         const curbW = Math.max(5, Math.round(roadW * 0.028));
-        const curbCol = s % 2 === 0 ? COLORS.gold : '#232938';
+        const curbCol = s % 2 === 0 ? COLORS.gold : '#47484f';
         batch.push({ id: `bg-cl-${s}`, kind: 'rect', x: vx - roadW * 0.5, y: ym, w: curbW, h: sh, fill: curbCol, radius: 0 });
         batch.push({ id: `bg-cr-${s}`, kind: 'rect', x: vx + roadW * 0.5, y: ym, w: curbW, h: sh, fill: curbCol, radius: 0 });
 
         const laneOff = roadW * 0.167;
-        batch.push({ id: `bg-dl-${s}`, kind: 'rect', x: vx - laneOff, y: ym, w: 2, h: sh, fill: '#313a4f', radius: 0 });
-        batch.push({ id: `bg-dr-${s}`, kind: 'rect', x: vx + laneOff, y: ym, w: 2, h: sh, fill: '#313a4f', radius: 0 });
+        batch.push({ id: `bg-dl-${s}`, kind: 'rect', x: vx - laneOff, y: ym, w: 2, h: sh, fill: '#7a7c85', radius: 0 });
+        batch.push({ id: `bg-dr-${s}`, kind: 'rect', x: vx + laneOff, y: ym, w: 2, h: sh, fill: '#7a7c85', radius: 0 });
         if (s % 2 === 0) {
-            batch.push({ id: `bg-rail-${s}`, kind: 'rect', x: vx, y: ym, w: Math.max(3, Math.round(roadW * 0.016)), h: sh * 0.68, fill: '#3cd6cf', radius: 0 });
+            batch.push({ id: `bg-rail-${s}`, kind: 'rect', x: vx, y: ym, w: Math.max(3, Math.round(roadW * 0.016)), h: sh * 0.68, fill: '#e0e2e8', radius: 0 });
         }
     }
 
@@ -1160,16 +1117,18 @@ export function drawBackdrop(
     ];
     for (let i = 0; i < lampSpots.length; i++) {
         const l = lampSpots[i];
-        const pulse = 1 + Math.sin(clock * 3.1 + i * 1.1) * 0.14;
+        const pulse = 1 + Math.sin(clock * 3.1 + i * 1.1) * 0.12;
+        const haloS = Math.round(52 * l.s * pulse / 4) * 4;
         cmds.push({
             id: `out-lmp-halo-${i}`,
-            kind: 'ellipse',
+            kind: 'rect',
             x: l.x,
             y: l.y,
-            w: Math.round(58 * l.s * pulse),
-            h: Math.round(58 * l.s * pulse),
+            w: haloS,
+            h: haloS,
             fill: COLORS.cyan,
-            alpha: 0.18,
+            alpha: 0.16,
+            radius: 0,
         });
         soulFlame(cmds, `out-lmp-flame-${i}`, l.x, l.y, l.s, 'cyan');
     }
@@ -1188,11 +1147,11 @@ export function drawBackdrop(
         shadowText(cmds, 'out-2d-gate-lt', 222, gateY - 26, '+3', 18, COLORS.goodBright);
         shadowText(cmds, 'out-2d-gate-rt', 498, gateY - 26, '×2', 18, COLORS.cyanBright);
 
-        const heroY = stageCenterY + 38 + Math.sin(clock * 2.4) * 4;
-        // Fiery golden-orange ground slash aura inspired by My Heroes cover banner
-        cmds.push({ id: 'out-2d-hero-flame', kind: 'ellipse', x: 360, y: heroY + 48, w: 204, h: 48, fill: COLORS.flameOrange, alpha: 0.24 });
-        cmds.push({ id: 'out-2d-hero-pad', kind: 'ellipse', x: 360, y: heroY + 48, w: 146, h: 32, fill: COLORS.brightGold, alpha: 0.32 });
-        cmds.push({ id: 'out-2d-hero-sh', kind: 'ellipse', x: 360, y: heroY + 46, w: 96, h: 20, fill: COLORS.black, alpha: 0.72 });
+        const heroY = Math.round(stageCenterY + 38 + Math.sin(clock * 2.4) * 4);
+        // Chunky stepped-pixel floor energy pad beneath hero squad
+        cmds.push({ id: 'out-2d-hero-flame', kind: 'rect', x: 360, y: heroY + 48, w: 204, h: 36, fill: COLORS.flameOrange, alpha: 0.22, radius: 0 });
+        cmds.push({ id: 'out-2d-hero-pad', kind: 'rect', x: 360, y: heroY + 48, w: 148, h: 24, fill: COLORS.brightGold, alpha: 0.30, radius: 0 });
+        cmds.push({ id: 'out-2d-hero-sh', kind: 'rect', x: 360, y: heroY + 48, w: 96, h: 14, fill: COLORS.black, alpha: 0.72, radius: 0 });
         cmds.push({ id: 'out-2d-hero-fl', kind: 'image', x: 292, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.92 });
         cmds.push({ id: 'out-2d-hero-fr', kind: 'image', x: 428, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.92 });
         cmds.push({ id: 'out-2d-hero-fish', kind: 'image', x: 360, y: heroY, w: 108, h: 108, asset: heroAsset });
@@ -1200,8 +1159,8 @@ export function drawBackdrop(
 
         const wpColor = equippedW.color;
         const cx = 198;
-        const cy = heroY + 14 + Math.sin(clock * 2.8) * 5;
-        cmds.push({ id: 'out-2d-crate-glow', kind: 'ellipse', x: cx, y: cy + 28, w: 78, h: 22, fill: wpColor, alpha: 0.38 });
+        const cy = Math.round(heroY + 14 + Math.sin(clock * 2.8) * 5);
+        cmds.push({ id: 'out-2d-crate-glow', kind: 'rect', x: cx, y: cy + 28, w: 72, h: 16, fill: wpColor, alpha: 0.34, radius: 0 });
         raritySlot(cmds, 'out-2d-crate', cx, cy, 52, 52, wpColor, '#121621');
         cmds.push({ id: 'out-2d-crate-wp', kind: 'image', x: cx, y: cy, w: 44, h: 44, asset: equippedW.asset });
     } else if (page === 'results') {
@@ -1209,13 +1168,14 @@ export function drawBackdrop(
         const resY = Math.round(lerp(250, 340, t) + eh * 0.2);
         cmds.push({
             id: 'out-2d-res-aura',
-            kind: 'ellipse',
+            kind: 'rect',
             x: 360,
             y: resY,
-            w: 236,
-            h: 116,
+            w: 228,
+            h: 104,
             fill: won ? COLORS.brightGold : COLORS.badBright,
-            alpha: 0.26,
+            alpha: 0.22,
+            radius: 0,
         });
         if (won) {
             cmds.push({ id: 'out-2d-res-f1', kind: 'image', x: 268, y: resY + 12, w: 68, h: 68, asset: heroAsset });
@@ -1247,37 +1207,37 @@ export function drawBackdrop(
     }
 
     if (page !== 'lobby' && heroTab !== 'roster' && !weaponScreen && page !== 'hero-detail' && page !== 'weapon-detail' && page !== 'results') {
-        cmds.push({ id: 'out-dim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.56 });
+        cmds.push({ id: 'out-dim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.36 });
     }
     if (page === 'lobby') {
         const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
         const deckH = Math.max(120, h - deckTop);
-        cmds.push({ id: 'lobby-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.70 : 0.36 });
-        cmds.push({ id: 'lobby-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 1.5, fill: CYBER.cyan, alpha: 0.58, radius: 0 });
+        cmds.push({ id: 'lobby-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.52 : 0.24 });
+        cmds.push({ id: 'lobby-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 4, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
     } else if (page === 'hero-detail' || page === 'weapon-detail') {
         const { deckTop } = detailDeckMetrics(h, safe);
         const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
         const railColor = page === 'hero-detail' ? previewHero.accent : previewW.color;
         const deckH = Math.max(120, h - deckTop);
         const topH = 158 + topOff;
-        cmds.push({ id: 'det-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.56 });
-        cmds.push({ id: 'det-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.78 });
-        cmds.push({ id: 'det-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 2, fill: railColor, alpha: 0.78, radius: 1 });
+        cmds.push({ id: 'det-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
+        cmds.push({ id: 'det-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54 });
+        cmds.push({ id: 'det-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 4, fill: railColor, alpha: 0.76, radius: 0 });
     } else if (heroTab === 'roster') {
         const { deckTop } = heroDeckMetrics(h, safe);
         const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
         const deckH = Math.max(120, h - deckTop);
         const topH = 226 + topOff;
-        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.52 });
-        cmds.push({ id: 'hero-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.72 });
-        cmds.push({ id: 'hero-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 2, fill: previewHero.accent, alpha: 0.65, radius: 1 });
+        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.32 });
+        cmds.push({ id: 'hero-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.50 });
+        cmds.push({ id: 'hero-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewHero.accent, alpha: 0.72, radius: 0 });
     } else if (weaponScreen) {
         const { deckTop } = heroDeckMetrics(h, safe);
         const deckH = Math.max(120, h - deckTop);
         const topH = 180 + topOff;
-        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.52 });
-        cmds.push({ id: 'wp-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.72 });
-        cmds.push({ id: 'wp-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 2, fill: previewW.color, alpha: 0.65, radius: 1 });
+        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.32 });
+        cmds.push({ id: 'wp-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.50 });
+        cmds.push({ id: 'wp-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewW.color, alpha: 0.72, radius: 0 });
     }
 }
 
@@ -1325,7 +1285,7 @@ export function pushCyberModalShell(
     const y0 = Math.round(cy - clampedH * 0.5);
     const y1 = Math.round(cy + clampedH * 0.5);
 
-    // 1. Dark translucent backdrop mask
+    // 1. Soft neutral charcoal backdrop mask
     cmds.push({
         id: `${idPrefix}-scrim`,
         kind: 'rect',
@@ -1333,8 +1293,8 @@ export function pushCyberModalShell(
         y: h * 0.5,
         w: 720,
         h,
-        fill: CYBER.deckBg,
-        alpha: 0.72,
+        fill: '#18181c',
+        alpha: 0.52,
         radius: 0,
     });
 
@@ -1353,31 +1313,28 @@ export function pushCyberModalShell(
     addMaskBand('l', sL, Math.min(sR, x0 - 2), Math.max(sT, y0), Math.min(sB, y1));
     addMaskBand('r', Math.max(sL, x1 + 2), sR, Math.max(sT, y0), Math.min(sB, y1));
 
-    // 2. Asymmetric 45° chamfered Cyberpunk modal body
-    const cut = 18;
+    // 2. Stepped-Pixel Cyberpunk Modal Terminal Body (neutral graphite-silver + softened neon rim)
     const borderCol = opts.border ?? CYBER.cyan;
     const counterCol = opts.accent ?? CYBER.gold;
-    const sub: DrawCommand[] = [];
-    pushCyberChamferSlices(sub, `${idPrefix}-sh`, cx + 2, cy + 5, clampedW + 4, clampedH, cut, COLORS.shadow, 2);
-    pushCyberChamferSlices(sub, `${idPrefix}-bd`, cx, cy, clampedW, clampedH, cut, '#102938', 1);
-    pushCyberChamferSlices(sub, `${idPrefix}-in`, cx, cy, clampedW - 4, clampedH - 4, cut - 2, '#0a0f1a', 1);
-    sub.push(
-        { id: `${idPrefix}-laser`, kind: 'rect', x: cx - 12, y: y0 + 3, w: clampedW - cut - 76, h: 2.5, fill: borderCol, radius: 0 },
-        { id: `${idPrefix}-led0`, kind: 'rect', x: x0 + 12, y: y1 - 11, w: 5, h: 5, fill: CYBER.crimson, radius: 0 },
-        { id: `${idPrefix}-led1`, kind: 'rect', x: x0 + 22, y: y1 - 11, w: 14, h: 3, fill: CYBER.cyan, radius: 0 },
-    );
-    cmds.push({
-        id: `${idPrefix}-panel`,
-        kind: 'graphicsBatch',
-        fill: `cmod:${cx}:${cy}:${clampedW}:${clampedH}:${borderCol}:${counterCol}`,
-        graphicsCommands: sub,
+    pushCyberPixelPlate(cmds, `${idPrefix}-panel`, {
+        x: cx,
+        y: cy,
+        w: clampedW,
+        h: clampedH,
+        fill: '#2f3036',
+        rimTL: borderCol,
+        rimBR: counterCol,
+        bezelColor: '#484a52',
+        lipColor: '#1e1f24',
+        lipHeight: 6,
+        pixel: 4,
+        steps: 4,
+        shadow: true,
+        laserColor: borderCol,
+        ledColor: CYBER.crimson,
+        telemetryColors: [CYBER.crimson, CYBER.cyan, CYBER.gold],
+        scanTint: '#393b42',
     });
-    cmds.push({ id: `${idPrefix}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: borderCol, line: 2.5 });
-    cmds.push({ id: `${idPrefix}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: borderCol, line: 2, alpha: 0.92 });
-    cmds.push({ id: `${idPrefix}-e-l`, kind: 'line', x: x0, y: y0 + cut, x2: x0, y2: y1, stroke: borderCol, line: 1.5, alpha: 0.72 });
-    cmds.push({ id: `${idPrefix}-e-r`, kind: 'line', x: x1, y: y0, x2: x1, y2: y1 - cut, stroke: counterCol, line: 1.5, alpha: 0.78 });
-    cmds.push({ id: `${idPrefix}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: counterCol, line: 2.5 });
-    cmds.push({ id: `${idPrefix}-e-b`, kind: 'line', x: x0, y: y1, x2: x1 - cut, y2: y1, stroke: counterCol, line: 2, alpha: 0.88 });
 
     // 3. Standardized Top-Right `✕` Close Button inside upper-right corner of modal frame
     const closeX = x1 - 28;
@@ -1391,10 +1348,10 @@ export function pushCyberModalShell(
         closeHot ? closeY - 1 : closeY,
         cd,
         cd,
-        closeHot ? COLORS.badFill : '#151c2c',
+        closeHot ? COLORS.badFill : '#42444c',
         closeHot ? CYBER.crimson : CYBER.cyanMid,
         closeHot ? COLORS.badHi : CYBER.cyan,
-        { raised: true, pixelDots: true },
+        { raised: true, pixelDots: true, pixel: 3, lipHeight: 4 },
     );
     shadowText(cmds, `${idPrefix}-close-x`, closeX, closeHot ? closeY - 1 : closeY, '✕', 20, closeHot ? COLORS.ink : CYBER.gold);
     hits.push({
@@ -1425,16 +1382,12 @@ export function topBar(
     const y = OUT_UI.topBarY + topOff;
     const bgH = 88 + topOff;
 
-    // Translucent carbon-obsidian top cyberdeck header + inverted stepped cyan/gold horizon rail
-    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y: bgH * 0.5, w: 720, h: bgH, fill: CYBER.deckBg, alpha: 0.72 });
-    cmds.push({ id: 'top-bar-scan', kind: 'rect', x: 360, y: bgH - 22, w: 720, h: 1, fill: CYBER.cyan, alpha: 0.06 });
+    // Translucent carbon-obsidian top pixel cyberdeck header + stepped cyan/gold pixel horizon rail
+    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y: bgH * 0.5, w: 720, h: bgH, fill: CYBER.deckBg, alpha: 0.80, radius: 0 });
+    cmds.push({ id: 'top-bar-scan', kind: 'rect', x: 360, y: bgH - 22, w: 720, h: 2, fill: CYBER.cyan, alpha: 0.08, radius: 0 });
     const railLow = bgH + 2;
     const railHigh = bgH - 4;
-    cmds.push({ id: 'top-rail-lw', kind: 'line', x: 0, y: railLow, x2: 88, y2: railLow, stroke: CYBER.gold, line: 1.5, alpha: 0.75 });
-    cmds.push({ id: 'top-rail-ld', kind: 'line', x: 88, y: railLow, x2: 96, y2: railHigh, stroke: CYBER.cyan, line: 1.5, alpha: 0.78 });
-    cmds.push({ id: 'top-rail-bus', kind: 'line', x: 96, y: railHigh, x2: 624, y2: railHigh, stroke: CYBER.cyan, line: 1.5, alpha: 0.50 });
-    cmds.push({ id: 'top-rail-rd', kind: 'line', x: 624, y: railHigh, x2: 632, y2: railLow, stroke: CYBER.cyan, line: 1.5, alpha: 0.78 });
-    cmds.push({ id: 'top-rail-rw', kind: 'line', x: 632, y: railLow, x2: 720, y2: railLow, stroke: CYBER.gold, line: 1.5, alpha: 0.75 });
+    pushPixelSteppedRail(cmds, 'top-rail', 0, 720, 88, railLow, railHigh, CYBER.gold, CYBER.cyan, 4);
 
     // Show Stages & Archive as compact home-tier icon keys alongside Leaderboard & Settings
     const showHomeShortcuts = activePage === 'lobby' || activePage === 'stages' || activePage === 'archive' || stagesOpen || archiveOpen;
@@ -1459,20 +1412,22 @@ export function topBar(
     ) => {
         const pw = podW;
         const ph = 48;
-        const cut = 10;
-        const px0 = cx - pw * 0.5;
-        const px1 = cx + pw * 0.5;
-        const py0 = y - ph * 0.5;
-        const py1 = y + ph * 0.5;
-        const podSub: DrawCommand[] = [];
-        pushCyberChamferSlices(podSub, `${id}-bd`, cx, y, pw, ph, cut, '#192338', 1);
-        pushCyberChamferSlices(podSub, `${id}-in`, cx, y, pw - 3, ph - 3, cut - 2, CYBER.plateBg, 1);
-        podSub.push({ id: `${id}-led`, kind: 'rect', x: px0 + 9, y: py1 - 8, w: 4, h: 4, fill: ledCol, radius: 0 });
-        cmds.push({ id: `${id}-pod`, kind: 'graphicsBatch', fill: `cpod:${cx}:${y}:${pw}:${rimTL}:${rimBR}`, graphicsCommands: podSub });
-        cmds.push({ id: `${id}-etl`, kind: 'line', x: px0, y: py0 + cut, x2: px0 + cut, y2: py0, stroke: rimTL, line: 2 });
-        cmds.push({ id: `${id}-et`, kind: 'line', x: px0 + cut, y: py0, x2: px1, y2: py0, stroke: rimTL, line: 1.5, alpha: 0.85 });
-        cmds.push({ id: `${id}-ebr`, kind: 'line', x: px1, y: py1 - cut, x2: px1 - cut, y2: py1, stroke: rimBR, line: 2 });
-        cmds.push({ id: `${id}-eb`, kind: 'line', x: px0, y: py1, x2: px1 - cut, y2: py1, stroke: rimBR, line: 1.5, alpha: 0.72 });
+        pushCyberPixelPlate(cmds, `${id}-pod`, {
+            x: cx,
+            y,
+            w: pw,
+            h: ph,
+            fill: CYBER.plateBg,
+            rimTL,
+            rimBR,
+            bezelColor: '#464850',
+            lipColor: '#1f2025',
+            lipHeight: 3,
+            pixel: 3,
+            steps: 2,
+            shadow: false,
+            ledColor: ledCol,
+        });
         pushIcon(cmds, `${id}-ico`, icon, cx - iconOff, y, icoCol, showHomeShortcuts ? 2.2 : 2.4);
         text(cmds, `${id}-label`, cx + txtOff, y - 12, label, 11, rimTL);
         shadowText(cmds, `${id}-val`, cx + txtOff, y + 9, val, valSize, valCol);
@@ -1522,75 +1477,6 @@ export function topBar(
     }
 }
 
-/**
- * Emits horizontal 1-2px scan-slices forming an asymmetric 45° Cyberpunk chamfered plate
- * (top-left and bottom-right corners clipped) inside a single batched Graphics call.
- */
-function pushCyberChamferSlices(
-    target: DrawCommand[],
-    idPrefix: string,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    cut: number,
-    fill: string,
-    step = 1,
-) {
-    const hw = w * 0.5;
-    const hh = h * 0.5;
-    const x0 = x - hw;
-    const y0 = y - hh;
-    const c = Math.max(0, Math.min(Math.floor(cut), Math.floor(Math.min(w, h) * 0.42)));
-    let idx = 0;
-
-    for (let dy = 0; dy < c; dy += step) {
-        const sh = Math.min(step, c - dy);
-        const trimL = Math.max(0, c - dy - sh * 0.5);
-        const sw = Math.max(1, w - trimL);
-        target.push({
-            id: `${idPrefix}-t${idx++}`,
-            kind: 'rect',
-            x: x0 + trimL + sw * 0.5,
-            y: y0 + dy + sh * 0.5,
-            w: sw,
-            h: sh + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-
-    const midH = h - c * 2;
-    if (midH > 0) {
-        target.push({
-            id: `${idPrefix}-m`,
-            kind: 'rect',
-            x,
-            y,
-            w,
-            h: midH + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-
-    for (let dy = 0; dy < c; dy += step) {
-        const sh = Math.min(step, c - dy);
-        const trimR = Math.max(0, dy + sh * 0.5);
-        const sw = Math.max(1, w - trimR);
-        target.push({
-            id: `${idPrefix}-b${idx++}`,
-            kind: 'rect',
-            x: x0 + sw * 0.5,
-            y: y + hh - c + dy + sh * 0.5,
-            w: sw,
-            h: sh + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-}
-
 export function bottomNav(
     cmds: DrawCommand[],
     hits: OutOfMatchHit[],
@@ -1608,45 +1494,39 @@ export function bottomNav(
     const bgH = 108 + botOff;
     const pulse = 0.5 + 0.5 * Math.sin(clock * 2.8);
 
-    const CYBER = {
-        deckBg: '#06080e',
-        deckInner: '#0c111d',
-        cyan: '#00f0ff',
-        cyanMid: '#24c8d8',
-        cyanDim: '#103b4a',
+    const NAV = {
+        deckBg: '#26262a',
+        deckInner: '#323338',
+        cyan: '#5ce6f0',
+        cyanMid: '#49cad6',
+        cyanDim: '#3a464a',
         gold: COLORS.brightGold,
-        goldDeep: '#2b2110',
-        crimson: '#ff2a6d',
-        slotBg: '#0c101a',
-        slotHoverBg: '#102130',
-        slotBorder: '#24304a',
-        slotTick: '#3f537a',
-        activeBg: '#0d1522',
-        activeBand: '#142033',
-        divider: '#1b2438',
+        crimson: '#ff668c',
+        slotBg: '#323338',
+        slotHoverBg: '#42444c',
+        slotBorder: '#6e7078',
+        slotTick: '#989ba3',
+        activeBg: '#3c4347',
+        divider: '#52545c',
     } as const;
 
-    // 1. Cyberdeck carbon-obsidian translucent chassis + holographic micro-scanlines
-    cmds.push({ id: 'nav-deck-bg', kind: 'rect', x: 360, y: navTop + bgH * 0.5, w: 720, h: bgH, fill: CYBER.deckBg, alpha: 0.92 });
-    cmds.push({ id: 'nav-deck-topband', kind: 'rect', x: 360, y: navTop + 10, w: 720, h: 16, fill: CYBER.deckInner, alpha: 0.65 });
-    cmds.push({ id: 'nav-deck-glow', kind: 'rect', x: 360, y: navTop + 2, w: 720, h: 9, fill: CYBER.cyan, alpha: 0.09 + pulse * 0.03 });
-    cmds.push({ id: 'nav-deck-scan0', kind: 'rect', x: 360, y: navTop + 30, w: 720, h: 1, fill: CYBER.cyan, alpha: 0.055 });
-    cmds.push({ id: 'nav-deck-scan1', kind: 'rect', x: 360, y: navTop + 66, w: 720, h: 1, fill: CYBER.cyan, alpha: 0.045 });
+    // 1. Cyberdeck Pixel-Art carbon-obsidian chassis + crisp pixel CRT scanlines
+    cmds.push({ id: 'nav-deck-bg', kind: 'rect', x: 360, y: navTop + bgH * 0.5, w: 720, h: bgH, fill: NAV.deckBg, alpha: 0.94, radius: 0 });
+    cmds.push({ id: 'nav-deck-topband', kind: 'rect', x: 360, y: navTop + 10, w: 720, h: 16, fill: NAV.deckInner, alpha: 0.72, radius: 0 });
+    cmds.push({ id: 'nav-deck-glow', kind: 'rect', x: 360, y: navTop + 4, w: 720, h: 8, fill: NAV.cyan, alpha: 0.10 + pulse * 0.04, radius: 0 });
+    cmds.push({ id: 'nav-deck-scan0', kind: 'rect', x: 360, y: navTop + 32, w: 720, h: 2, fill: NAV.cyan, alpha: 0.07, radius: 0 });
+    cmds.push({ id: 'nav-deck-scan1', kind: 'rect', x: 360, y: navTop + 68, w: 720, h: 2, fill: NAV.cyan, alpha: 0.06, radius: 0 });
 
-    // Profiled asymmetric horizon rail: raised outer wing conduits dropping 45° into center bus
+    // Stepped-pixel asymmetric horizon rail (zero smooth diagonal lines)
     const wingY = navTop - 4;
     const busY = navTop + 2;
-    cmds.push({ id: 'nav-rail-lw', kind: 'line', x: 0, y: wingY, x2: 86, y2: wingY, stroke: CYBER.gold, line: 2, alpha: 0.85 });
-    cmds.push({ id: 'nav-rail-ld', kind: 'line', x: 86, y: wingY, x2: 94, y2: busY, stroke: CYBER.cyan, line: 2, alpha: 0.85 });
-    cmds.push({ id: 'nav-rail-bus', kind: 'line', x: 94, y: busY, x2: 626, y2: busY, stroke: CYBER.cyan, line: 1.5, alpha: 0.68 });
-    cmds.push({ id: 'nav-rail-rd', kind: 'line', x: 626, y: busY, x2: 634, y2: wingY, stroke: CYBER.cyan, line: 2, alpha: 0.85 });
-    cmds.push({ id: 'nav-rail-rw', kind: 'line', x: 634, y: wingY, x2: 720, y2: wingY, stroke: CYBER.gold, line: 2, alpha: 0.85 });
+    pushPixelSteppedRail(cmds, 'nav-rail', 0, 720, 88, wingY, busY, NAV.gold, NAV.cyan, 4);
 
-    // Wing telemetry hazard ticks batched into a single draw call
+    // Wing pixel hazard ticks batched into a single draw call
     const wingTicks: DrawCommand[] = [];
     for (let k = 0; k < 4; k++) {
-        wingTicks.push({ id: `nav-wt-l${k}`, kind: 'rect', x: 14 + k * 7, y: wingY + 5, w: 3, h: 3, fill: k === 0 ? CYBER.crimson : CYBER.gold, radius: 0 });
-        wingTicks.push({ id: `nav-wt-r${k}`, kind: 'rect', x: 706 - k * 7, y: wingY + 5, w: 3, h: 3, fill: k === 0 ? CYBER.crimson : CYBER.gold, radius: 0 });
+        wingTicks.push({ id: `nav-wt-l${k}`, kind: 'rect', x: 14 + k * 8, y: wingY + 7, w: 4, h: 4, fill: k === 0 ? NAV.crimson : NAV.gold, radius: 0 });
+        wingTicks.push({ id: `nav-wt-r${k}`, kind: 'rect', x: 706 - k * 8, y: wingY + 7, w: 4, h: 4, fill: k === 0 ? NAV.crimson : NAV.gold, radius: 0 });
     }
     cmds.push({ id: 'nav-deck-ticks', kind: 'graphicsBatch', fill: `nav-wt:${Math.round(wingY)}`, graphicsCommands: wingTicks });
 
@@ -1667,13 +1547,12 @@ export function bottomNav(
         : 218;
     const firstX = useCompactX ? minX + navW * 0.5 : 142;
     const compactScale = Math.min(1, navW / 180);
-    const barScale = Math.min(1.5, navW / 128);
 
-    // Subtle vertical cyber-circuit connectors between adjacent modules
+    // Pixel circuit connectors between adjacent modules
     for (let i = 0; i < tabs.length - 1; i++) {
         const cxMid = Math.round(firstX + (i + 0.5) * stepX);
-        cmds.push({ id: `nav-conn-${i}-line`, kind: 'line', x: cxMid, y: dockY - 22, x2: cxMid, y2: dockY + 26, stroke: CYBER.divider, line: 1.5, alpha: 0.9 });
-        cmds.push({ id: `nav-conn-${i}-node`, kind: 'rect', x: cxMid, y: dockY + 2, w: 4, h: 4, fill: CYBER.cyan, alpha: 0.42, radius: 0 });
+        cmds.push({ id: `nav-conn-${i}-line`, kind: 'rect', x: cxMid, y: dockY + 2, w: 3, h: 44, fill: NAV.divider, radius: 0 });
+        cmds.push({ id: `nav-conn-${i}-node`, kind: 'rect', x: cxMid, y: dockY + 2, w: 7, h: 7, fill: NAV.cyan, alpha: 0.55, radius: 0 });
     }
 
     for (let i = 0; i < tabs.length; i++) {
@@ -1687,109 +1566,95 @@ export function bottomNav(
         const hot = isHot(hover, x, dockY, navW, OUT_UI.navH);
 
         if (active) {
-            const w = navW - 2;
-            const plateH = 80;
+            const w = navW - 4;
+            const plateH = 78;
             const cy = dockY - 7;
-            const cut = Math.round(13 * compactScale);
-            const x0 = x - w * 0.5;
-            const x1 = x + w * 0.5;
-            const y0 = cy - plateH * 0.5;
-            const y1 = cy + plateH * 0.5;
+            const x0 = Math.round(x - w * 0.5);
+            const x1 = x0 + w;
+            const y0 = Math.round(cy - plateH * 0.5);
+            const y1 = y0 + plateH;
 
-            // Holographic projection aura & energy dock bridge
-            cmds.push({ id: `nav-${page}-aura-c`, kind: 'rect', x, y: cy + 2, w: w + 12, h: plateH + 10, fill: CYBER.cyan, alpha: 0.10 + pulse * 0.05, radius: 6 });
-            cmds.push({ id: `nav-${page}-aura-g`, kind: 'ellipse', x, y: cy + 20, w: w + 6, h: 34, fill: CYBER.gold, alpha: 0.13 + pulse * 0.04 });
-            cmds.push({ id: `nav-${page}-bridge`, kind: 'rect', x, y: busY, w: w + 18, h: 3, fill: CYBER.cyan, alpha: 0.75 + pulse * 0.2, radius: 1 });
+            // Crisp pixel-block holographic glow & dock energy bridge (zero ellipses)
+            cmds.push({ id: `nav-${page}-aura-c`, kind: 'rect', x, y: cy + 2, w: w + 16, h: plateH + 14, fill: NAV.cyan, alpha: 0.12 + pulse * 0.05, radius: 0 });
+            cmds.push({ id: `nav-${page}-bridge`, kind: 'rect', x, y: busY, w: w + 20, h: 4, fill: NAV.cyan, alpha: 0.85 + pulse * 0.15, radius: 0 });
 
-            // Batched chamfered cyber-armor body (dark border + obsidian core + subtle warm cyber-gold lower deck glow + scan accent)
-            const bodyCmds: DrawCommand[] = [];
-            pushCyberChamferSlices(bodyCmds, `nav-${page}-sh`, x + 1, cy + 4, w + 2, plateH, cut, COLORS.black, 2);
-            pushCyberChamferSlices(bodyCmds, `nav-${page}-bd`, x, cy, w, plateH, cut, CYBER.cyanDim, 1);
-            pushCyberChamferSlices(bodyCmds, `nav-${page}-in`, x, cy, w - 4, plateH - 4, Math.max(4, cut - 2), CYBER.activeBg, 1);
-            // Recessed header & gilded cyber-core strip
-            bodyCmds.push({ id: `nav-${page}-hd`, kind: 'rect', x: x + cut * 0.45, y: y0 + 10, w: w - cut - 10, h: 12, fill: CYBER.activeBand, radius: 0 });
-            bodyCmds.push({ id: `nav-${page}-core`, kind: 'rect', x: x - 4, y: y1 - 15, w: w - cut - 14, h: 16, fill: CYBER.goldDeep, radius: 0 });
-            // Top neon laser strip
-            bodyCmds.push({ id: `nav-${page}-laser`, kind: 'rect', x: x + cut * 0.35, y: y0 + 3, w: Math.max(24, w - cut - 16), h: 3, fill: CYBER.cyan, radius: 0 });
-            // Bottom-left signal lock crimson LED
-            bodyCmds.push({ id: `nav-${page}-led`, kind: 'rect', x: x0 + 10, y: y1 - 10, w: 5, h: 5, fill: CYBER.crimson, radius: 0 });
-            // 3-segment neon power telemetry bar (crimson + electric cyan + cyber gold)
-            const barY = y1 - 9;
-            const s1 = Math.round(10 * barScale);
-            const s2 = Math.round(40 * barScale);
-            const s3 = Math.round(14 * barScale);
-            bodyCmds.push({ id: `nav-${page}-pb0`, kind: 'rect', x: x - Math.round(22 * barScale), y: barY, w: s1, h: 3, fill: CYBER.crimson, radius: 0 });
-            bodyCmds.push({ id: `nav-${page}-pb1`, kind: 'rect', x: x + Math.round(6 * barScale), y: barY, w: s2, h: 3, fill: CYBER.cyan, radius: 0 });
-            bodyCmds.push({ id: `nav-${page}-pb2`, kind: 'rect', x: x + Math.round(37 * barScale), y: barY, w: s3, h: 3, fill: CYBER.gold, radius: 0 });
-
-            cmds.push({
-                id: `nav-${page}-plate`,
-                kind: 'graphicsBatch',
-                fill: `cyber-act:${x}:${cy}:${w}:${plateH}:${cut}`,
-                graphicsCommands: bodyCmds,
+            // Stepped-pixel Cyber-Armor Cartridge with Cyan TL <-> Gold BR pixel rim + 3D bottom lip
+            pushCyberPixelPlate(cmds, `nav-${page}-plate`, {
+                x,
+                y: cy,
+                w,
+                h: plateH,
+                fill: NAV.activeBg,
+                rimTL: NAV.cyan,
+                rimBR: NAV.gold,
+                bezelColor: NAV.cyanDim,
+                lipColor: '#222429',
+                lipHeight: 5,
+                pixel: 4,
+                steps: 3,
+                shadow: true,
+                laserColor: NAV.cyan,
+                ledColor: NAV.crimson,
+                scanTint: '#485057',
             });
 
-            // Dual-tone razor-sharp 45° vector neon perimeter (Electric Cyan TL <-> Cyber Gold BR)
-            cmds.push({ id: `nav-${page}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: CYBER.cyan, line: 2.5 });
-            cmds.push({ id: `nav-${page}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: CYBER.cyan, line: 2 });
-            cmds.push({ id: `nav-${page}-e-l`, kind: 'line', x: x0, y: y0 + cut, x2: x0, y2: y1, stroke: CYBER.cyanMid, line: 2, alpha: 0.9 });
-            cmds.push({ id: `nav-${page}-e-r`, kind: 'line', x: x1, y: y0, x2: x1, y2: y1 - cut, stroke: CYBER.gold, line: 2, alpha: 0.92 });
-            cmds.push({ id: `nav-${page}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: CYBER.gold, line: 2.5 });
-            cmds.push({ id: `nav-${page}-e-b`, kind: 'line', x: x0, y: y1, x2: x1 - cut, y2: y1, stroke: CYBER.gold, line: 2, alpha: 0.88 });
+            // 3-block pixel neon power bar along bottom of active cartridge
+            cmds.push({
+                id: `nav-${page}-pbar`,
+                kind: 'graphicsBatch',
+                fill: `nav-pb:${x}:${y1}:${w}`,
+                graphicsCommands: [
+                    { id: `nav-${page}-pb0`, kind: 'rect', x: x - 26, y: y1 - 10, w: 12, h: 4, fill: NAV.crimson, radius: 0 },
+                    { id: `nav-${page}-pb1`, kind: 'rect', x: x + 4, y: y1 - 10, w: 40, h: 4, fill: NAV.cyan, radius: 0 },
+                    { id: `nav-${page}-pb2`, kind: 'rect', x: x + 36, y: y1 - 10, w: 16, h: 4, fill: NAV.gold, radius: 0 },
+                ],
+            });
 
-            // Subtle holographic scanline + crimson LED bloom
-            cmds.push({ id: `nav-${page}-led-gl`, kind: 'ellipse', x: x0 + 10, y: y1 - 10, w: 12, h: 12, fill: CYBER.crimson, alpha: 0.25 + pulse * 0.14 });
-            cmds.push({ id: `nav-${page}-ico-gl`, kind: 'ellipse', x, y: cy - 11, w: 46 * compactScale, h: 28, fill: CYBER.cyan, alpha: 0.14 + pulse * 0.06 });
+            // Pixel-block crimson LED glow + icon backing glow
+            cmds.push({ id: `nav-${page}-led-gl`, kind: 'rect', x: x0 + 11, y: y1 - 10, w: 12, h: 12, fill: NAV.crimson, alpha: 0.24 + pulse * 0.14, radius: 0 });
+            cmds.push({ id: `nav-${page}-ico-gl`, kind: 'rect', x, y: cy - 12, w: Math.round(44 * compactScale), h: 28, fill: NAV.cyan, alpha: 0.14 + pulse * 0.05, radius: 0 });
 
-            // Tactical module code (01..05) tucked in top-right corner
-            text(cmds, `nav-${page}-code`, x1 - 14, y0 + 12, code, 10, CYBER.cyan, 0.92);
+            // Tactical module code (01..03)
+            text(cmds, `nav-${page}-code`, x1 - 16, y0 + 13, code, 10, NAV.cyan, 0.94);
 
-            // Chromatic cyber-split icon (subtle cyan ghost + luminous warm gold-white primary)
-            pushIcon(cmds, `nav-${page}-ico-glc`, icon, x + 2, cy - 12, CYBER.cyanMid, 2.45 * compactScale);
+            // Chromatic pixel-split icon
+            pushIcon(cmds, `nav-${page}-ico-glc`, icon, x + 3, cy - 12, NAV.cyanMid, 2.45 * compactScale);
             pushIcon(cmds, `nav-${page}-ico`, icon, x, cy - 12, COLORS.ctaHi, 2.45 * compactScale);
 
-            // Crisp active label with dark-cyan tech shadow
-            cmds.push({ id: `nav-${page}-txt-sh`, kind: 'text', x: x + 1.5, y: cy + 16.5, text: label, size: 17, bold: true, fill: '#041c24', alpha: 0.95 });
+            // Crisp active label with hard pixel shadow
+            cmds.push({ id: `nav-${page}-txt-sh`, kind: 'text', x: x + 2, y: cy + 17, text: label, size: 17, bold: true, fill: PX_OUTLINE });
             cmds.push({ id: `nav-${page}-txt`, kind: 'text', x, y: cy + 15, text: label, size: 17, bold: true, fill: COLORS.ink });
         } else {
-            const w = navW - 8;
-            const plateH = 68;
+            const w = navW - 10;
+            const plateH = 66;
             const cy = hot ? dockY - 1 : dockY + 2;
-            const cut = Math.round(10 * compactScale);
-            const x0 = x - w * 0.5;
-            const x1 = x + w * 0.5;
-            const y0 = cy - plateH * 0.5;
-            const y1 = cy + plateH * 0.5;
+            const x1 = Math.round(x + w * 0.5);
+            const y0 = Math.round(cy - plateH * 0.5);
+            const y1 = y0 + plateH;
 
             if (hot) {
-                cmds.push({ id: `nav-${page}-hot-gl`, kind: 'rect', x, y: cy, w: w + 8, h: plateH + 6, fill: CYBER.cyan, alpha: 0.12, radius: 4 });
+                cmds.push({ id: `nav-${page}-hot-gl`, kind: 'rect', x, y: cy, w: w + 10, h: plateH + 8, fill: NAV.cyan, alpha: 0.14, radius: 0 });
             }
 
-            // Single batched stealth chamfered cyber-slot
-            const slotCmds: DrawCommand[] = [];
-            pushCyberChamferSlices(slotCmds, `nav-${page}-bd`, x, cy, w, plateH, cut, hot ? CYBER.cyanMid : CYBER.slotBorder, 1);
-            pushCyberChamferSlices(slotCmds, `nav-${page}-in`, x, cy, w - 3, plateH - 3, Math.max(3, cut - 2), hot ? CYBER.slotHoverBg : CYBER.slotBg, 1);
-            // Dormant or energized bottom-left LED pip + slim bottom telemetry track
-            slotCmds.push({ id: `nav-${page}-led`, kind: 'rect', x: x0 + 10, y: y1 - 9, w: 4, h: 4, fill: hot ? CYBER.cyan : '#222d44', radius: 0 });
-            slotCmds.push({ id: `nav-${page}-trk`, kind: 'rect', x: x + 2, y: y1 - 8, w: Math.round((hot ? 54 : 36) * barScale), h: 2, fill: hot ? CYBER.cyan : '#212c42', radius: 0 });
-
-            cmds.push({
-                id: `nav-${page}-plate`,
-                kind: 'graphicsBatch',
-                fill: `cyber-idle:${hot ? 1 : 0}:${x}:${cy}:${w}:${plateH}:${cut}`,
-                graphicsCommands: slotCmds,
+            pushCyberPixelPlate(cmds, `nav-${page}-plate`, {
+                x,
+                y: cy,
+                w,
+                h: plateH,
+                fill: hot ? NAV.slotHoverBg : NAV.slotBg,
+                rimTL: hot ? NAV.cyan : NAV.slotTick,
+                rimBR: hot ? NAV.gold : NAV.slotBorder,
+                bezelColor: '#42444c',
+                lipColor: '#202126',
+                lipHeight: hot ? 4 : 2,
+                pixel: 3,
+                steps: 2,
+                shadow: false,
+                ledColor: hot ? NAV.cyan : '#5e6069',
             });
 
-            // Crisp 45° chamfer highlight ticks on top-left and bottom-right corners
-            cmds.push({ id: `nav-${page}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: hot ? CYBER.cyan : CYBER.slotTick, line: hot ? 2 : 1.5 });
-            cmds.push({ id: `nav-${page}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: hot ? CYBER.gold : '#2d3b59', line: hot ? 2 : 1.5 });
-            if (hot) {
-                cmds.push({ id: `nav-${page}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: CYBER.cyan, line: 1.5, alpha: 0.9 });
-            }
-
-            // Dim tactical module index (01..05)
-            text(cmds, `nav-${page}-code`, x1 - 13, y0 + 11, code, 9, hot ? CYBER.cyan : '#4e5f80', hot ? 0.95 : 0.85);
-
+            cmds.push({ id: `nav-${page}-trk`, kind: 'rect', x: x + 2, y: y1 - 8, w: hot ? 52 : 36, h: 3, fill: hot ? NAV.cyan : '#595b63', radius: 0 });
+            text(cmds, `nav-${page}-code`, x1 - 14, y0 + 12, code, 9, hot ? NAV.cyan : '#9b9ea6', hot ? 0.95 : 0.88);
             pushIcon(
                 cmds,
                 `nav-${page}-ico`,
@@ -1799,7 +1664,7 @@ export function bottomNav(
                 hot ? COLORS.cyanBright : COLORS.muted,
                 2.15 * compactScale,
             );
-            shadowText(cmds, `nav-${page}-txt`, x, cy + 15, label, 15, hot ? COLORS.ink : '#9ba9c4');
+            shadowText(cmds, `nav-${page}-txt`, x, cy + 15, label, 15, hot ? COLORS.ink : '#d4d6dc');
         }
 
         hits.push({

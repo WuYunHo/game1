@@ -38,8 +38,8 @@ export function weaponsPage(
 
     const lvTag = awaken > 0 ? `觉${awaken} LV.${lv}/${previewWeapon.maxLevel}` : `LV.${lv}/${previewWeapon.maxLevel}`;
     const subtitle = isEquipped
-        ? `当前装备：${deployedWeapon.name}（${lvTag}） · 点详情查看属性与强化`
-        : `预览中：${previewWeapon.name} · 点详情查看完整属性、强化与觉醒`;
+        ? `当前装备：${deployedWeapon.name}（${lvTag}） · 点击卡牌直接查看详情与强化`
+        : `预览中：${previewWeapon.name} · 点击卡牌直接查看完整属性、强化与觉醒`;
     stationHeader(cmds, '武器主界面', subtitle, 136, 58, safe);
 
     const m = heroDeckMetrics(h, safe);
@@ -91,13 +91,14 @@ export function weaponsPage(
     if (!live3d) {
         cmds.push({
             id: 'wp-port-aura',
-            kind: 'ellipse',
+            kind: 'rect',
             x: vp.x,
-            y: vp.y1 - Math.round(lerp(22, 36, t)),
-            w: Math.round(lerp(196, 256, t)),
-            h: Math.round(lerp(36, 48, t)),
+            y: vp.y1 - Math.round(lerp(22, 34, t)),
+            w: Math.round(lerp(192, 252, t)),
+            h: Math.round(lerp(24, 32, t)),
             fill: previewWeapon.color,
-            alpha: 0.28,
+            alpha: 0.24,
+            radius: 0,
         });
     }
 

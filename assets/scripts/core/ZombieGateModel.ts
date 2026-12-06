@@ -267,6 +267,10 @@ export type CombatSfxType =
     | 'hit'
     | 'kill'
     | 'crate_break'
+    | 'weapon_upgrade'
+    | 'unit_gain'
+    | 'unit_loss'
+    | 'lane_shift'
     | 'gate_hit'
     | 'gate_upgrade'
     | 'gate_good'
@@ -285,6 +289,38 @@ export type CombatSfxEvent = {
     intensity?: number;
     combo?: number;
     chargeRatio?: number;
+    delta?: number;
+};
+
+export type SquadDeltaKind = 'add' | 'mul' | 'boss' | 'sub' | 'div' | 'hurt';
+
+export type SquadDeltaFx = {
+    delta: number;
+    kind: SquadDeltaKind;
+    timer: number;
+    maxTimer: number;
+    burstId: number;
+};
+
+export type WeaponUpgradeFx = {
+    tier: number;
+    name: string;
+    color: string;
+    timer: number;
+    maxTimer: number;
+    burstId: number;
+};
+
+export type CombatShockwave = {
+    id: number;
+    col: number;
+    y: number;
+    radius: number;
+    maxRadius: number;
+    color: string;
+    life: number;
+    maxLife: number;
+    style: 'ring' | 'pillar';
 };
 
 export type MuzzleFlash = {
@@ -395,6 +431,10 @@ export class ZombieGateModel {
     impact = 0;
     cameraShake = 0;
     squadPopTimer = 0;
+    squadHurtTimer = 0;
+    squadDeltaFx: SquadDeltaFx | null = null;
+    weaponFx: WeaponUpgradeFx | null = null;
+    shockwaves: CombatShockwave[] = [];
     damageRemainder = 0;
     hitGraceTimer = 0;
     bonusDistance = 0;
@@ -532,6 +572,10 @@ export class ZombieGateModel {
         this.impact = 0;
         this.cameraShake = 0;
         this.squadPopTimer = 0;
+        this.squadHurtTimer = 0;
+        this.squadDeltaFx = null;
+        this.weaponFx = null;
+        this.shockwaves = [];
         this.damageRemainder = 0;
         this.hitGraceTimer = 0;
         this.bonusDistance = 0;
@@ -727,6 +771,148 @@ export class ZombieGateModel {
         }
     }
 
+    private spawnShockwave(
+        col: number,
+        y: number,
+        maxRadius: number,
+        color: string,
+        maxLife = 0.42,
+        style: 'ring' | 'pillar' = 'ring',
+    ) {
+        const cap = 24;
+        if (this.shockwaves.length >= cap) {
+            this.shockwaves.shift();
+        }
+        this.shockwaves.push({
+            id: this.nextBurstId++,
+            col,
+            y,
+            radius: 0.25,
+            maxRadius,
+            color,
+            life: maxLife,
+            maxLife,
+            style,
+        });
+    }
+
+    private triggerSquadGainFx(delta: number, col: number, y: number, kind: 'add' | 'mul' | 'boss') {
+        if (delta <= 0) return;
+        const isBig = kind === 'mul' || kind === 'boss' || delta >= 4;
+        const maxTimer = isBig ? 1.15 : 0.85;
+        this.squadPopTimer = Math.max(this.squadPopTimer, isBig ? 0.52 : 0.40);
+        this.squadDeltaFx = {
+            delta,
+            kind,
+            timer: maxTimer,
+            maxTimer,
+            burstId: this.nextBurstId++,
+        };
+        const primary = kind === 'mul' ? '#45b8ff' : kind === 'boss' ? '#ffe566' : '#3cf0ae';
+        const palette = kind === 'mul'
+            ? ['#45b8ff', '#ffe566', '#64f5ec', '#ffffff']
+            : kind === 'boss'
+                ? ['#ffe566', '#9dffb0', '#64f5ec', '#ffffff']
+                : ['#3cf0ae', '#9dffb0', '#64f5ec', '#ffffff'];
+        this.spawnBurst(
+            this.playerCol,
+            this.playerY + 0.15,
+            isBig ? 20 : 12,
+            palette,
+            isBig ? 3.1 : 2.3,
+            isBig ? 1.2 : 0.95,
+            0.45,
+        );
+        this.spawnVoxelDebris(
+            this.playerCol,
+            0,
+            this.playerY + 0.15,
+            isBig ? 10 : 6,
+            palette,
+            0,
+            isBig ? 1.05 : 0.85,
+            true,
+        );
+        this.spawnShockwave(this.playerCol, this.playerY + 0.15, isBig ? 2.6 : 1.8, primary, isBig ? 0.52 : 0.38, 'ring');
+        this.spawnShockwave(this.playerCol, this.playerY + 0.15, isBig ? 1.9 : 1.35, primary, isBig ? 0.56 : 0.40, 'pillar');
+        if (Math.abs(y - this.playerY) > 0.4 || col !== this.playerCol) {
+            this.spawnShockwave(col, y, isBig ? 2.1 : 1.5, primary, 0.40, 'ring');
+        }
+        if (isBig) this.addShake(kind === 'mul' ? 0.34 : 0.24);
+        const intensity = kind === 'mul' ? 3 : isBig ? 2 : 1;
+        this.pushSfx({ type: 'unit_gain', intensity, delta });
+    }
+
+    private triggerSquadLossFx(lost: number, col: number, y: number, kind: 'sub' | 'div' | 'hurt') {
+        if (lost <= 0) return;
+        const isHeavy = kind === 'div' || lost >= 3;
+        const maxTimer = isHeavy ? 1.05 : 0.80;
+        this.squadHurtTimer = Math.max(this.squadHurtTimer, isHeavy ? 0.46 : 0.34);
+        this.squadDeltaFx = {
+            delta: -lost,
+            kind,
+            timer: maxTimer,
+            maxTimer,
+            burstId: this.nextBurstId++,
+        };
+        const primary = kind === 'div' ? '#d966ff' : '#ff3b6b';
+        const palette = kind === 'div'
+            ? ['#d966ff', '#ff3b6b', '#ff9a4d', '#ffffff']
+            : ['#ff3b6b', '#ff6b4a', '#ffd65a', '#ffffff'];
+        this.spawnBurst(
+            this.playerCol,
+            this.playerY + 0.1,
+            isHeavy ? 18 : 11,
+            palette,
+            isHeavy ? 3.0 : 2.2,
+            isHeavy ? 1.15 : 0.92,
+            0.55,
+        );
+        this.spawnVoxelDebris(
+            this.playerCol,
+            0,
+            this.playerY + 0.1,
+            isHeavy ? 12 : 7,
+            palette,
+            180,
+            isHeavy ? 1.1 : 0.85,
+            true,
+        );
+        this.spawnShockwave(this.playerCol, this.playerY + 0.1, isHeavy ? 2.4 : 1.7, primary, isHeavy ? 0.48 : 0.36, 'ring');
+        if (Math.abs(y - this.playerY) > 0.4 || col !== this.playerCol) {
+            this.spawnShockwave(col, y, 1.6, primary, 0.36, 'ring');
+        }
+        this.impact = Math.max(this.impact, isHeavy ? 0.92 : 0.58);
+        this.addShake(isHeavy ? 0.48 : 0.28);
+        const intensity = kind === 'div' ? 3 : isHeavy ? 2 : 1;
+        this.pushSfx({ type: 'unit_loss', intensity, delta: -lost });
+    }
+
+    private triggerWeaponUpgradeFx(newTier: number, crateCol: number, crateY: number) {
+        const w = this.weapon;
+        const color = this.weaponColor || w.color || '#ffe566';
+        const maxTimer = 1.35;
+        this.weaponFx = {
+            tier: newTier,
+            name: w.name,
+            color,
+            timer: maxTimer,
+            maxTimer,
+            burstId: this.nextBurstId++,
+        };
+        this.squadPopTimer = Math.max(this.squadPopTimer, 0.52);
+        this.addShake(0.56);
+        const palette = [color, '#ffe566', '#00f0ff', '#ffffff'];
+        // Dramatic explosion at crate + ascension forge pillar & shockwaves on squad
+        this.spawnShockwave(crateCol, crateY, 2.5, color, 0.50, 'ring');
+        this.spawnVoxelDebris(crateCol, 0, crateY, 12, palette, 0, 1.15, true);
+        this.spawnBurst(this.playerCol, this.playerY + 0.2, 22, palette, 3.2, 1.25, 0.55);
+        this.spawnVoxelDebris(this.playerCol, 0, this.playerY + 0.2, 12, palette, 0, 1.1, true);
+        this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.9, color, 0.58, 'ring');
+        this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.2, '#ffe566', 0.66, 'pillar');
+        this.pushSfx({ type: 'weapon_upgrade', tier: newTier, intensity: newTier + 1 });
+    }
+
     canUseSkill(skill: SkillId): boolean {
         if (this.phase !== 'playing') return false;
         if (skill === 'focus') return this.focusCooldown <= 0 && this.focusTimer <= 0;
@@ -741,8 +927,10 @@ export class ZombieGateModel {
             this.focusTimer = cfg.duration;
             this.focusCooldown = cfg.cooldown;
             this.fireCooldown = Math.min(this.fireCooldown, 0.02);
-            this.addShake(0.22);
-            this.spawnBurst(this.playerCol, this.playerY + 0.3, 10, ['#ffe566', '#ff9a4d', '#ffffff'], 2.2, 1.0, 0.5);
+            this.addShake(0.28);
+            this.spawnBurst(this.playerCol, this.playerY + 0.3, 14, ['#ffe566', '#ff9a4d', '#ffffff'], 2.5, 1.1, 0.5);
+            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.3, '#ffe566', 0.46, 'ring');
+            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.6, '#ff9a4d', 0.50, 'pillar');
             this.pushSfx({ type: 'skill_focus' });
             this.notify('集火过载！', true, this.playerCol, this.playerY + 0.5, 'gate');
             return true;
@@ -751,8 +939,10 @@ export class ZombieGateModel {
             const cfg = BATTLE_CONFIG.skills.shield;
             this.shieldTimer = cfg.duration;
             this.shieldCooldown = cfg.cooldown;
-            this.addShake(0.18);
-            this.spawnBurst(this.playerCol, this.playerY + 0.3, 10, ['#64f5ec', '#9dfffa', '#ffffff'], 2.0, 1.0, 0.5);
+            this.addShake(0.22);
+            this.spawnBurst(this.playerCol, this.playerY + 0.3, 14, ['#64f5ec', '#9dfffa', '#ffffff'], 2.3, 1.05, 0.5);
+            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.3, '#64f5ec', 0.48, 'ring');
+            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.5, '#9dfffa', 0.48, 'pillar');
             this.pushSfx({ type: 'skill_shield' });
             this.notify('护盾冲刺！', true, this.playerCol, this.playerY + 0.5, 'gate');
             return true;
@@ -761,6 +951,8 @@ export class ZombieGateModel {
         this.waveFxTimer = cfg.fxDuration;
         this.impact = 0.6;
         this.addShake(0.55);
+        this.spawnBurst(this.playerCol, this.playerY + 0.4, 20, ['#64f5ec', '#00f0ff', '#ffffff'], 3.2, 1.25, 0.6);
+        this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.2, '#00f0ff', 0.55, 'ring');
         this.pushSfx({ type: 'skill_wave' });
         this.enemyProjectiles = this.enemyProjectiles.filter(
             p => p.y < this.playerY - 1 || p.y > this.playerY + cfg.range,
@@ -793,17 +985,26 @@ export class ZombieGateModel {
     /** Move one whole lane left/right. */
     shiftLane(delta: number) {
         if (this.phase !== 'playing') return;
-        const next = this.playerCol + Math.sign(delta);
-        this.playerCol = Math.max(ZG_RULES.playableFirstCol, Math.min(ZG_RULES.playableLastCol, next));
+        const prev = this.playerCol;
+        const next = Math.max(ZG_RULES.playableFirstCol, Math.min(ZG_RULES.playableLastCol, prev + Math.sign(delta)));
+        if (next === prev) return;
+        this.playerCol = next;
+        this.spawnBurst(prev, this.playerY, 4, ['#64f5ec', '#ffffff'], 1.4, 0.65, 0.35);
+        this.pushSfx({ type: 'lane_shift' });
     }
 
     /** Snap to a lane (0..2) from a pointer. */
     setLane(col: number) {
         if (this.phase !== 'playing') return;
-        this.playerCol = Math.max(
+        const prev = this.playerCol;
+        const next = Math.max(
             ZG_RULES.playableFirstCol,
             Math.min(ZG_RULES.playableLastCol, Math.round(col)),
         );
+        if (next === prev) return;
+        this.playerCol = next;
+        this.spawnBurst(prev, this.playerY, 4, ['#64f5ec', '#ffffff'], 1.4, 0.65, 0.35);
+        this.pushSfx({ type: 'lane_shift' });
     }
 
     tick(dt: number) {
@@ -812,6 +1013,15 @@ export class ZombieGateModel {
         this.impact = Math.max(0, this.impact - dt * 3);
         this.cameraShake = Math.max(0, this.cameraShake - dt * 2.8);
         this.squadPopTimer = Math.max(0, this.squadPopTimer - dt);
+        this.squadHurtTimer = Math.max(0, this.squadHurtTimer - dt);
+        if (this.squadDeltaFx) {
+            this.squadDeltaFx.timer = Math.max(0, this.squadDeltaFx.timer - dt);
+            if (this.squadDeltaFx.timer <= 0) this.squadDeltaFx = null;
+        }
+        if (this.weaponFx) {
+            this.weaponFx.timer = Math.max(0, this.weaponFx.timer - dt);
+            if (this.weaponFx.timer <= 0) this.weaponFx = null;
+        }
         this.easeDisplayLanes(dt);
         this.decayFx(dt);
         if (this.phase === 'intro') {
@@ -1082,24 +1292,16 @@ export class ZombieGateModel {
         if (delta > 0) {
             this.score += delta * 10;
             this.addWaveCharge(1);
-            this.squadPopTimer = 0.36;
             const isMul = gate.kind === 'mul';
-            this.spawnBurst(
-                this.playerCol,
-                gate.row,
-                isMul ? 16 : 10,
-                isMul ? ['#45b8ff', '#ffe566', '#ffffff'] : ['#3cf0ae', '#9dffb0', '#ffffff'],
-                isMul ? 2.8 : 2.1,
-                isMul ? 1.15 : 0.95,
-                0.55,
-            );
-            if (isMul) this.addShake(0.30);
-            this.pushSfx({ type: 'gate_good', intensity: isMul ? 2 : 1 });
-            this.notify(isMul ? `人数×${gate.value}！` : `+${delta} 伙伴！`, true, this.playerCol, gate.row, 'gate');
+            this.triggerSquadGainFx(delta, this.playerCol, gate.row, isMul ? 'mul' : 'add');
+            this.pushSfx({ type: 'gate_good', intensity: isMul ? 2 : 1, delta });
+            this.notify(isMul ? `人数×${gate.value}！+${delta}` : `+${delta} 伙伴！`, true, this.playerCol, gate.row, 'gate');
         } else if (delta < 0) {
-            this.addShake(0.25);
-            this.pushSfx({ type: 'gate_bad' });
-            this.notify(gate.kind === 'div' ? `人数÷${gate.value}！` : `−${-delta} 伙伴`, false, this.playerCol, gate.row, 'gate');
+            const lost = -delta;
+            const isDiv = gate.kind === 'div';
+            this.triggerSquadLossFx(lost, this.playerCol, gate.row, isDiv ? 'div' : 'sub');
+            this.pushSfx({ type: 'gate_bad', intensity: isDiv ? 2 : 1, delta });
+            this.notify(isDiv ? `人数÷${gate.value}！−${lost}` : `−${lost} 伙伴`, false, this.playerCol, gate.row, 'gate');
         } else {
             this.notify(gate.good ? '人数已满！' : '无人可减', gate.good, this.playerCol, gate.row, 'gate');
         }
@@ -1223,20 +1425,23 @@ export class ZombieGateModel {
             }
             if (p.lane === this.playerCol) {
                 if (this.shieldTimer > 0) {
+                    this.spawnBurst(this.playerCol, this.playerY + 0.25, 8, ['#64f5ec', '#ffffff'], 2.0, 0.85, 0.55);
+                    this.spawnShockwave(this.playerCol, this.playerY + 0.25, 1.4, '#64f5ec', 0.30, 'ring');
                     this.notify('护盾格挡！', true, this.playerCol, this.playerY, 'gate');
                 } else if (this.hitGraceTimer <= 0) {
                     const lost = this.applyIncomingDamage(p.damage);
                     if (lost > 0) {
                         this.impact = 0.85;
-                        this.addShake(0.35);
                         this.hitGraceTimer = 0.30;
                         this.resetCombo();
-                        this.pushSfx({ type: 'hurt' });
+                        this.triggerSquadLossFx(lost, this.playerCol, this.playerY, 'hurt');
+                        this.pushSfx({ type: 'hurt', delta: -lost });
                         this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
                     } else {
                         this.impact = Math.max(this.impact, 0.35);
                         this.addShake(0.16);
                         this.hitGraceTimer = 0.25;
+                        this.spawnBurst(this.playerCol, this.playerY + 0.2, 5, ['#ff8f8f', '#ffe566'], 1.7, 0.75, 0.45);
                         this.notify('擦伤！', false, this.playerCol, this.playerY, 'info');
                     }
                 }
@@ -1541,10 +1746,16 @@ export class ZombieGateModel {
                             : target.kind === 'spitter'
                                 ? ['#8ef056', '#d8ffb0', '#ffffff']
                                 : ['#ffe566', '#ff9a4d', '#ffffff'];
-            const burstCount = isBoss ? 18 : target.kind === 'tank' ? 12 : target.kind === 'normal' ? 6 : 8;
-            this.spawnBurst(col, target.y, burstCount, burstColors, isBoss ? 3.2 : 2.3, isBoss ? 1.35 : 0.95);
-            if (isBoss) this.addShake(0.55);
-            else if (target.kind === 'tank') this.addShake(0.26);
+            const burstCount = isBoss ? 22 : target.kind === 'tank' ? 14 : target.kind === 'normal' ? 6 : 9;
+            this.spawnBurst(col, target.y, burstCount, burstColors, isBoss ? 3.4 : 2.3, isBoss ? 1.35 : 0.95);
+            if (isBoss) {
+                this.addShake(0.55);
+                this.spawnShockwave(col, target.y, 2.6, target.kind === 'guardian' ? '#ff4d6d' : '#ffd65a', 0.52, 'ring');
+                this.spawnShockwave(col, target.y, 1.8, '#ffe566', 0.56, 'pillar');
+            } else if (target.kind === 'tank') {
+                this.addShake(0.28);
+                this.spawnShockwave(col, target.y, 1.65, '#ff9a4d', 0.38, 'ring');
+            }
 
             this.combo += 1;
             this.comboTimer = feverCfg.comboWindow;
@@ -1555,8 +1766,10 @@ export class ZombieGateModel {
             });
             if (this.combo >= feverCfg.triggerCombo && this.feverTimer <= 0) {
                 this.feverTimer = feverCfg.duration;
-                this.addShake(0.32);
-                this.spawnBurst(this.playerCol, this.playerY + 0.4, 14, ['#ffe566', '#ff9a4d', '#ffffff'], 2.6, 1.15, 0.5);
+                this.addShake(0.34);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 18, ['#ffe566', '#ff9a4d', '#ffffff'], 2.9, 1.2, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.25, 2.6, '#ffe566', 0.52, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.25, 1.8, '#ff9a4d', 0.54, 'pillar');
                 this.pushSfx({ type: 'fever' });
                 this.notify('连杀狂热！射速UP', true, this.playerCol, this.playerY + 0.8, 'gate');
             } else if (this.feverTimer > 0) {
@@ -1572,8 +1785,13 @@ export class ZombieGateModel {
             this.addWaveCharge(def.waveChargeReward);
 
             if (def.killRewardUnits && def.killRewardUnits > 0) {
+                const beforeUnits = this.unitCount;
                 this.unitCount = Math.min(this.maxUnits, this.unitCount + def.killRewardUnits);
                 this.peakUnits = Math.max(this.peakUnits, this.unitCount);
+                const gained = this.unitCount - beforeUnits;
+                if (gained > 0) {
+                    this.triggerSquadGainFx(gained, col, target.y, 'boss');
+                }
                 this.notify(
                     target.kind === 'guardian' ? `击破巨鼠！+${def.killRewardUnits}伙伴` : `击破鼠王！+${def.killRewardUnits}伙伴`,
                     true, col, target.y, 'gate',
@@ -1632,12 +1850,13 @@ export class ZombieGateModel {
             this.spawnBurst(
                 gate.lane,
                 gate.row,
-                isMul ? 12 : 8,
+                isMul ? 14 : 9,
                 isMul ? ['#45b8ff', '#ffe566', '#ffffff'] : ['#9dffb0', '#ffe566', '#ffffff'],
-                2.2,
-                1.0,
+                2.4,
+                1.05,
                 0.9,
             );
+            this.spawnShockwave(gate.lane, gate.row, isMul ? 2.1 : 1.5, isMul ? '#45b8ff' : '#9dffb0', 0.40, 'ring');
             this.pushSfx({ type: 'gate_upgrade', intensity: isMul ? 2 : 1 });
             this.notify(`门升级 ${gate.label}！`, true, gate.lane, gate.row, 'gate');
         }
@@ -1662,11 +1881,13 @@ export class ZombieGateModel {
         this.weaponTier = Math.max(this.weaponTier, Math.min(ZG_RULES.maxWeaponTier, crate.tier));
         this.score += 60;
         this.addShake(0.48);
-        this.spawnBurst(col, crate.y, 14, [weaponColor, '#ffe566', '#ffffff'], 2.9, 1.2, 0.75);
+        this.spawnBurst(col, crate.y, 16, [weaponColor, '#ffe566', '#ffffff'], 2.9, 1.2, 0.75);
         this.pushSfx({ type: 'crate_break', tier: crate.tier });
         if (this.weaponTier > before) {
-            this.notify(`获得武器！${this.weapon.name}`, true, col, crate.y, 'gate');
+            this.triggerWeaponUpgradeFx(this.weaponTier, col, crate.y);
+            this.notify(`武器进化！${this.weapon.name}`, true, col, crate.y, 'gate');
         } else if (this.weaponTier >= crate.tier) {
+            this.spawnShockwave(col, crate.y, 1.8, '#ffe566', 0.38, 'ring');
             this.notify('火力已拥有 +60', true, col, crate.y, 'gate');
         }
     }
@@ -1706,10 +1927,14 @@ export class ZombieGateModel {
                     const lost = this.applyIncomingDamage(mitigated);
                     this.hitGraceTimer = 0.30;
                     this.resetCombo();
-                    this.pushSfx({ type: 'hurt' });
+                    this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.2, '#64f5ec', 0.42, 'ring');
+                    this.triggerSquadLossFx(lost, this.playerCol, this.playerY, 'hurt');
+                    this.pushSfx({ type: 'hurt', delta: -lost });
                     this.notify(`破盾重创 −${lost}`, false, this.playerCol, this.playerY, 'info');
                 } else if (e.hp > 0) {
                     // Shield knocks surviving normal/elite enemies behind the squad without hurting units.
+                    this.spawnBurst(this.playerCol, this.playerY + 0.25, 8, ['#64f5ec', '#ffffff'], 2.2, 0.9, 0.5);
+                    this.spawnShockwave(this.playerCol, this.playerY + 0.25, 1.5, '#64f5ec', 0.32, 'ring');
                     this.notify('护盾撞飞！', true, this.playerCol, this.playerY, 'gate');
                 }
                 continue;
@@ -1722,15 +1947,16 @@ export class ZombieGateModel {
             const lost = this.applyIncomingDamage(cost);
             if (lost > 0) {
                 this.impact = 1;
-                this.addShake(0.45);
                 this.hitGraceTimer = 0.30;
                 this.resetCombo();
-                this.pushSfx({ type: 'hurt' });
+                this.triggerSquadLossFx(lost, this.playerCol, this.playerY, 'hurt');
+                this.pushSfx({ type: 'hurt', delta: -lost });
                 this.notify(`−${lost} 伙伴`, false, this.playerCol, this.playerY, 'info');
             } else {
                 this.impact = Math.max(this.impact, 0.35);
                 this.addShake(0.16);
                 this.hitGraceTimer = 0.25;
+                this.spawnBurst(this.playerCol, this.playerY + 0.2, 5, ['#ff8f8f', '#ffe566'], 1.7, 0.75, 0.45);
                 this.notify('擦伤！', false, this.playerCol, this.playerY, 'info');
             }
         }
@@ -1800,6 +2026,19 @@ export class ZombieGateModel {
                 this.voxelDebris[w++] = v;
             }
             this.voxelDebris.length = w;
+        }
+        if (this.shockwaves.length > 0) {
+            let w = 0;
+            for (let i = 0; i < this.shockwaves.length; i++) {
+                const sw = this.shockwaves[i];
+                sw.life -= dt;
+                if (sw.life <= 0) continue;
+                const u = 1 - sw.life / Math.max(1e-4, sw.maxLife);
+                const ease = 1 - Math.pow(1 - u, 2.3);
+                sw.radius = 0.25 + (sw.maxRadius - 0.25) * ease;
+                this.shockwaves[w++] = sw;
+            }
+            this.shockwaves.length = w;
         }
         if (this.particles.length > 0) {
             let w = 0;

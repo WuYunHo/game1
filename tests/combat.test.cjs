@@ -1484,3 +1484,168 @@ test('R2 Combat Sim: optimal early gate path preserves mid/late attrition and pr
     }
 });
 
+test('in-match combat VFX & SFX trigger on squad gain/loss, boss rewards, weapon evolution, and lane shifts', () => {
+    const { AudioFeedback } = require('../assets/scripts/platform/AudioFeedback.ts');
+    const { composeZombieGate } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
+
+    // 1. Positive gate (+N / x2) triggers squadDeltaFx, shockwaves, voxelDebris, HUD +N delta, and unit_gain SFX
+    const mGain = play();
+    mGain.enemies = [];
+    mGain.weaponCrates = [];
+    mGain.fireCooldown = 99;
+    mGain.unitCount = 5;
+    mGain.playerCol = 1;
+    mGain.playerY = 0.99;
+    mGain.gates = [
+        gate({ id: 910, row: 1.01, lane: 1, side: 'left', defId: 'mul2' }),
+        gate({ id: 911, row: 1.01, lane: 0, side: 'right', defId: 'sub1' }),
+    ];
+    mGain.tick(0.02);
+    assert.equal(mGain.unitCount, 10);
+    assert.ok(mGain.squadDeltaFx && mGain.squadDeltaFx.delta === 5 && mGain.squadDeltaFx.kind === 'mul');
+    assert.ok(mGain.shockwaves.length >= 2, 'expected ring + pillar shockwaves on squad gain');
+    assert.ok(mGain.voxelDebris.length >= 6, 'expected voxel celebration debris on squad gain');
+    const gainSfx = mGain.drainSfxEvents();
+    assert.ok(gainSfx.some(e => e.type === 'unit_gain' && e.intensity === 3));
+    const gainCmds = composeZombieGate(mGain, null);
+    assert.equal(new Set(gainCmds.map(c => c.id)).size, gainCmds.length, 'unique DrawCommand ids on squad gain');
+    assert.ok(gainCmds.some(c => c.id === 'hudUnitsDelta' && c.text === '+5'));
+    assert.ok(gainCmds.some(c => c.id === 'sqfx-edge-l'));
+    assert.ok(gainCmds.some(c => c.id === 'voxelDebris2d'));
+
+    // 2. Negative gate & enemy contact trigger squadHurtTimer, negative squadDeltaFx, crimson shockwave, HUD -N delta, and unit_loss SFX
+    const mLoss = play();
+    mLoss.enemies = [];
+    mLoss.weaponCrates = [];
+    mLoss.fireCooldown = 99;
+    mLoss.unitCount = 8;
+    mLoss.playerCol = 1;
+    mLoss.playerY = 0.99;
+    mLoss.gates = [
+        gate({ id: 920, row: 1.01, lane: 1, side: 'left', defId: 'div2' }),
+        gate({ id: 921, row: 1.01, lane: 0, side: 'right', defId: 'add1' }),
+    ];
+    mLoss.tick(0.02);
+    assert.equal(mLoss.unitCount, 4);
+    assert.ok(mLoss.squadHurtTimer > 0, 'expected squadHurtTimer on squad loss');
+    assert.ok(mLoss.squadDeltaFx && mLoss.squadDeltaFx.delta === -4 && mLoss.squadDeltaFx.kind === 'div');
+    assert.ok(mLoss.shockwaves.length >= 1, 'expected crimson shockwave on squad loss');
+    assert.ok(mLoss.voxelDebris.length >= 7, 'expected shatter voxel debris on squad loss');
+    const lossSfx = mLoss.drainSfxEvents();
+    assert.ok(lossSfx.some(e => e.type === 'unit_loss' && e.intensity === 3));
+    const lossCmds = composeZombieGate(mLoss, null);
+    assert.equal(new Set(lossCmds.map(c => c.id)).size, lossCmds.length, 'unique DrawCommand ids on squad loss');
+    assert.ok(lossCmds.some(c => c.id === 'hudUnitsDelta' && c.text === '−4'));
+
+    // 3. Boss kill unit reward also triggers squad gain VFX + unit_gain SFX
+    const mBoss = play();
+    mBoss.gates = [];
+    mBoss.weaponCrates = [];
+    mBoss.unitCount = 5;
+    mBoss.playerCol = 1;
+    mBoss.playerY = 0;
+    mBoss.enemies = [enemy({ id: 930, kind: 'elite', lane: 1, displayLane: 1, y: 2.0, hp: 1, maxHp: 30 })];
+    mBoss.fireCooldown = 0;
+    mBoss.tick(0.02);
+    assert.ok(mBoss.unitCount > 5, 'elite kill should reward units');
+    assert.ok(mBoss.squadDeltaFx && mBoss.squadDeltaFx.delta > 0 && mBoss.squadDeltaFx.kind === 'boss');
+    const bossSfx = mBoss.drainSfxEvents();
+    assert.ok(bossSfx.some(e => e.type === 'unit_gain'));
+
+    // 4. Weapon crate evolution triggers weaponFx, shockwaves, HUD weapon banner + orb burst, and weapon_upgrade SFX
+    const mWp = play();
+    mWp.gates = [];
+    mWp.enemies = [];
+    mWp.unitCount = 6;
+    mWp.weaponTier = 0;
+    mWp.weaponName = '夯爆';
+    mWp.weaponColor = '#ffd24c';
+    mWp.playerCol = 1;
+    mWp.playerY = 0;
+    mWp.weaponCrates = [{ id: 940, lane: 1, y: 2.0, hp: 1, maxHp: 20, tier: 1, hitFlash: 0, claimed: false }];
+    mWp.fireCooldown = 0;
+    mWp.tick(0.02);
+    assert.equal(mWp.weaponTier, 1);
+    assert.ok(mWp.weaponFx && mWp.weaponFx.tier === 1 && mWp.weaponFx.name.includes('夯爆'));
+    assert.ok(mWp.shockwaves.length >= 2, 'expected weapon evolution shockwaves & pillar');
+    const wpSfx = mWp.drainSfxEvents();
+    assert.ok(wpSfx.some(e => e.type === 'weapon_upgrade' && e.tier === 1));
+    const wpCmds = composeZombieGate(mWp, null);
+    assert.equal(new Set(wpCmds.map(c => c.id)).size, wpCmds.length, 'unique DrawCommand ids on weapon evolution');
+    assert.ok(wpCmds.some(c => c.id === 'wpfx-ban-txt' && String(c.text).includes('武器进化')));
+    assert.ok(wpCmds.some(c => c.id === 'hudWeaponUpTag'));
+    assert.ok(wpCmds.some(c => c.id === 'hudWeaponAura'));
+
+    // 5. Lane shift emits lane_shift SFX and dash sparks
+    mWp.shiftLane(-1);
+    assert.ok(mWp.drainSfxEvents().some(e => e.type === 'lane_shift'));
+
+    // 6. All combat VFX states decay cleanly to 0 / null
+    for (let i = 0; i < 45; i++) mWp.tick(0.04);
+    assert.equal(mWp.weaponFx, null);
+    assert.equal(mWp.shockwaves.length, 0);
+
+    // 7. AudioFeedback synthesizes layered WebAudio notes for unit_gain, unit_loss, weapon_upgrade, and lane_shift
+    const origAudioCtx = globalThis.AudioContext;
+    let oscCount = 0;
+    try {
+        globalThis.AudioContext = class FakeAudioContext {
+            constructor() {
+                this.currentTime = 1.0;
+                this.sampleRate = 44100;
+                this.destination = {};
+            }
+            createOscillator() {
+                oscCount++;
+                return {
+                    type: 'sine',
+                    frequency: { value: 440, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                    connect() {},
+                    start() {},
+                    stop() {},
+                };
+            }
+            createGain() {
+                return {
+                    gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                    connect() {},
+                };
+            }
+            createBuffer(_ch, len) { return { getChannelData: () => new Float32Array(len) }; }
+            createBufferSource() { return { buffer: null, connect() {}, start() {}, stop() {} }; }
+            createBiquadFilter() {
+                return {
+                    type: 'lowpass',
+                    frequency: { value: 1000, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                    connect() {},
+                };
+            }
+        };
+        const af = new AudioFeedback();
+        af.consume([
+            { type: 'gate_good', intensity: 2 },
+            { type: 'unit_gain', intensity: 3, delta: 5 },
+        ]);
+        const afterGain = oscCount;
+        assert.ok(afterGain >= 10, `expected layered unit_gain oscillators, got ${afterGain}`);
+        af.consume([
+            { type: 'gate_bad', intensity: 2 },
+            { type: 'unit_loss', intensity: 3, delta: -4 },
+        ]);
+        assert.ok(oscCount - afterGain >= 4, 'expected layered unit_loss shatter oscillators');
+        const beforeWp = oscCount;
+        af.consume([
+            { type: 'crate_break', tier: 1 },
+            { type: 'weapon_upgrade', tier: 1, intensity: 2 },
+        ]);
+        assert.ok(oscCount - beforeWp >= 12, 'expected layered weapon_upgrade evolution oscillators');
+        const beforeLane = oscCount;
+        af.consume([{ type: 'lane_shift' }]);
+        assert.ok(oscCount > beforeLane, 'expected lane_shift oscillator');
+    } finally {
+        if (origAudioCtx === undefined) delete globalThis.AudioContext;
+        else globalThis.AudioContext = origAudioCtx;
+    }
+});
+
+

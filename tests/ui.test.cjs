@@ -522,17 +522,18 @@ test('OutOfMatchController and UI expose awakening buttons and execute awakening
     svc.getState().rice = 5000;
     svc.getState().visaCores = 30;
 
-    // 1. Hero detail page: upgrade LV.1 -> LV.5 then awaken via controller
+    // 1. Hero detail modal: upgrade LV.1 -> LV.5 then awaken via controller
     ctrl.handleAction('heroes');
     ctrl.handleAction('open-hero-detail');
-    assert.equal(ctrl.page, 'hero-detail');
+    assert.equal(ctrl.page, 'heroes');
+    assert.equal(ctrl.heroDetailOpen, true);
     const feedbackLog = [];
     const hooks = { onFeedback: (ev) => feedbackLog.push(ev) };
     for (let i = 1; i < 5; i++) ctrl.handleAction('hero-upgrade', hooks);
     assert.equal(svc.getState().heroLevels.fish, 5);
     assert.equal(ctrl.upgradeFx.kind, 'hero-upgrade');
     assert.equal(ctrl.upgradeFx.isMaxLevel, true);
-    const heroMaxHits = outOfMatchHitTargets({ page: 'hero-detail', previewHeroId: 'fish', meta: svc.getState() }, 1280);
+    const heroMaxHits = outOfMatchHitTargets({ page: 'heroes', heroDetailOpen: true, previewHeroId: 'fish', meta: svc.getState() }, 1280);
     assert.ok(heroMaxHits.some(h => h.id === 'hero-awaken'));
     ctrl.handleAction('hero-awaken', hooks);
     assert.equal(svc.getState().heroAwakenings.fish, 1);
@@ -549,14 +550,15 @@ test('OutOfMatchController and UI expose awakening buttons and execute awakening
     assert.equal(svc.getState().talentAwakenings.firepower, 1);
     assert.equal(svc.getState().talents.firepower, 0);
 
-    // 3. Weapon detail page: upgrade LV.1 -> LV.5 then awaken via controller
+    // 3. Weapon detail modal: upgrade LV.1 -> LV.5 then awaken via controller
     ctrl.handleAction('weapons');
     ctrl.handleAction('open-weapon-detail');
-    assert.equal(ctrl.page, 'weapon-detail');
+    assert.equal(ctrl.page, 'weapons');
+    assert.equal(ctrl.weaponDetailOpen, true);
     for (let i = 1; i < 5; i++) ctrl.handleAction('weapon-upgrade', hooks);
     assert.equal(svc.getState().weaponLevels.bushaoxin, 5);
     assert.equal(ctrl.upgradeFx.kind, 'weapon-upgrade');
-    const wpMaxHits = outOfMatchHitTargets({ page: 'weapon-detail', previewWeaponId: 'bushaoxin', meta: svc.getState() }, 1280);
+    const wpMaxHits = outOfMatchHitTargets({ page: 'weapons', weaponDetailOpen: true, previewWeaponId: 'bushaoxin', meta: svc.getState() }, 1280);
     assert.ok(wpMaxHits.some(h => h.id === 'weapon-awaken'));
     ctrl.handleAction('weapon-awaken', hooks);
     assert.equal(svc.getState().weaponAwakenings.bushaoxin, 1);
@@ -863,10 +865,11 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     const ctrl = new OutOfMatchController(svc);
     const model = new ZombieGateModel();
 
-    // 1. Navigate Heroes -> Hero Detail -> switch hero -> upgrade -> verify VFX & detailShowcaseViewport
+    // 1. Navigate Heroes -> open Hero Detail large modal -> switch hero -> upgrade -> verify VFX & detailShowcaseViewport
     ctrl.handleAction('heroes');
     ctrl.handleAction('open-hero-detail');
-    assert.equal(ctrl.page, 'hero-detail');
+    assert.equal(ctrl.page, 'heroes');
+    assert.equal(ctrl.heroDetailOpen, true);
     assert.equal(ctrl.isTurntablePage(), true);
     assert.equal(ctrl.previewHeroId, 'fish');
 
@@ -878,10 +881,13 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     const hHits = outOfMatchHitTargets(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE, pixelQuality: DEFAULT_PIXEL_QUALITY }), 1280);
     const hHitIds = new Set(hHits.map(h => h.id));
     for (const id of ['detail-back', 'detail-prev-hero', 'detail-next-hero', 'deploy-hero', 'hero-upgrade']) {
-        assert.ok(hHitIds.has(id), `missing ${id} on hero-detail`);
+        assert.ok(hHitIds.has(id), `missing ${id} on hero detail modal`);
     }
+    const hClose = hHits.find(h => h.id === 'detail-back');
+    assert.ok(hClose && hClose.x0 > 550 && hClose.y0 < 350, `hero detail close should be in upper-right corner, got ${JSON.stringify(hClose)}`);
+    assert.ok(hHits.some(h => h.id.startsWith('detail-back-mask-')), 'hero detail modal must expose clickable backdrop mask');
     const vp = detailShowcaseViewport(1280);
-    assert.ok(vp.w >= 600 && vp.h >= 340, `detail showcase viewport too small: ${JSON.stringify(vp)}`);
+    assert.ok(vp.w >= 560 && vp.h >= 200, `detail showcase viewport too small: ${JSON.stringify(vp)}`);
     for (const h of hHits) {
         const overlapVp = h.x0 < vp.x1 && h.x1 > vp.x0 && h.y0 < vp.y1 && h.y1 > vp.y0;
         assert.equal(overlapVp, false, `hit ${h.id} overlaps detailShowcaseViewport`);
@@ -907,15 +913,35 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     ctrl.tick(2.5, false, false);
     assert.equal(ctrl.upgradeFx, null);
 
-    // Back returns to heroes roster
-    ctrl.handleAction('detail-back');
+    // Mask click closes hero detail modal back to heroes roster
+    ctrl.handleAction('detail-back-mask-t');
+    assert.equal(ctrl.heroDetailOpen, false);
     assert.equal(ctrl.page, 'heroes');
 
-    // 2. Navigate Weapons -> Weapon Detail -> unlock & upgrade -> verify VFX & detail commands
+    // Clicking any hero card (even a different non-previewed hero) opens its detail modal directly
+    ctrl.handleAction('preview-hero-dragon');
+    assert.equal(ctrl.previewHeroId, 'dragon');
+    assert.equal(ctrl.heroDetailOpen, true);
+    ctrl.handleAction('detail-back');
+    assert.equal(ctrl.heroDetailOpen, false);
+    ctrl.handleAction('preview-hero-fish');
+    assert.equal(ctrl.previewHeroId, 'fish');
+    assert.equal(ctrl.heroDetailOpen, true);
+    ctrl.handleAction('detail-back');
+    assert.equal(ctrl.heroDetailOpen, false);
+
+    // 2. Navigate Weapons -> clicking any weapon card directly opens Weapon Detail large modal -> unlock & upgrade -> verify VFX & detail commands
     ctrl.handleAction('weapons');
     ctrl.handleAction('preview-weapon-hangbao');
+    assert.equal(ctrl.page, 'weapons');
+    assert.equal(ctrl.weaponDetailOpen, true);
+    assert.equal(ctrl.previewWeaponId, 'hangbao');
+    ctrl.handleAction('detail-back');
+    assert.equal(ctrl.weaponDetailOpen, false);
+    // open-weapon-detail button still works as direct shortcut for current previewed weapon
     ctrl.handleAction('open-weapon-detail');
-    assert.equal(ctrl.page, 'weapon-detail');
+    assert.equal(ctrl.page, 'weapons');
+    assert.equal(ctrl.weaponDetailOpen, true);
     assert.equal(ctrl.previewWeaponId, 'hangbao');
     ctrl.handleAction('weapon-primary', { onFeedback: (e) => events.push(e) });
     assert.equal(events[events.length - 1].type, 'weapon-unlock');
@@ -931,6 +957,7 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     }
 
     ctrl.handleAction('detail-back');
+    assert.equal(ctrl.weaponDetailOpen, false);
     assert.equal(ctrl.page, 'weapons');
 
     // 3. Verify AudioFeedback upgrade/awaken/unlock/error SFX schedule rich layered WebAudio nodes

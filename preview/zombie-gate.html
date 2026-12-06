@@ -4,8 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>深海地铁 · 轻度肉鸽预览</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#05070c;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
-canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;display:block;box-shadow:0 0 60px rgba(0,240,255,0.14),0 0 90px rgba(245,210,122,0.10)}
+*{box-sizing:border-box}body{margin:0;background:#242428;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
+canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;display:block;image-rendering:pixelated;image-rendering:crisp-edges;box-shadow:0 0 60px rgba(255,255,255,0.08),0 0 90px rgba(0,0,0,0.45)}
 #status{position:fixed;bottom:8px;left:12px;color:#9da8bf;font:12px sans-serif;pointer-events:none}
 @media(max-width:1100px){#status{display:none}}
 </style>
@@ -459,12 +459,18 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgra
   ctx.clip();
 
   ctx.save();
-  ctx.globalAlpha = 0.28 + fxRingBoost * 0.55;
-  ctx.strokeStyle = fxRingBoost > 0.05 ? '#ffe566' : accent;
-  ctx.lineWidth = 2.5 + fxRingBoost * 4;
-  ctx.beginPath();
-  ctx.ellipse(cx, vp.y1 - 36, Math.min(isWeapon ? 156 : 130, vp.w * 0.25) * (1 + fxRingBoost * 0.45), 20 * (1 + fxRingBoost * 0.45), 0, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.globalAlpha = 0.34 + fxRingBoost * 0.50;
+  ctx.fillStyle = fxRingBoost > 0.05 ? '#ffe566' : accent;
+  const rx = Math.round(Math.min(isWeapon ? 156 : 130, vp.w * 0.25) * (1 + fxRingBoost * 0.45) / 4) * 4;
+  const ry = Math.round(20 * (1 + fxRingBoost * 0.45) / 4) * 4;
+  const ringDots = 24;
+  const dotS = fxRingBoost > 0.05 ? 6 : 4;
+  for (let d = 0; d < ringDots; d++) {
+    const a = (d / ringDots) * Math.PI * 2;
+    const px = Math.round((cx + Math.cos(a) * rx) / 4) * 4;
+    const py = Math.round((vp.y1 - 36 + Math.sin(a) * ry) / 4) * 4;
+    ctx.fillRect(px - dotS / 2, py - dotS / 2, dotS, dotS);
+  }
   ctx.restore();
 
   ctx.lineJoin = 'round';
@@ -486,8 +492,8 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgra
 }
 
 function inShowcasePreviewViewport(p) {
-  if (inCombat() || leaderboardOpen || outCtrl.settingsOpen) return false;
-  if (outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
+  if (inCombat() || leaderboardOpen || outCtrl.settingsOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) return false;
+  if (outCtrl.heroDetailOpen || outCtrl.weaponDetailOpen || outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
     const vp = detailShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
   }
@@ -577,10 +583,12 @@ window.addEventListener('keydown', e => {
       else paused = !paused;
     } else if (leaderboardOpen) {
       leaderboardOpen = false;
-    } else if (outCtrl.settingsOpen) {
+    } else if (outCtrl.settingsOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) {
       outCtrl.settingsOpen = false;
+      outCtrl.stagesOpen = false;
+      outCtrl.archiveOpen = false;
       outCtrl.resetConfirmPending = false;
-    } else if (outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
+    } else if (outCtrl.heroDetailOpen || outCtrl.weaponDetailOpen || outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
       outCtrl.handleAction('detail-back');
     } else if (outCtrl.page !== 'lobby' && outCtrl.page !== 'results') {
       outCtrl.page = 'lobby';
@@ -668,7 +676,7 @@ function frame(t) {
         dateKey: formatDailyDateKey(),
       }));
     }
-    if (!leaderboardOpen && !outCtrl.settingsOpen) {
+    if (!leaderboardOpen && !outCtrl.settingsOpen && !outCtrl.stagesOpen && !outCtrl.archiveOpen) {
       const baseCmds = [];
       const overlayCmds = [];
       for (let i = 0; i < commands.length; i++) {
@@ -680,10 +688,10 @@ function frame(t) {
         }
       }
       baseCmds.forEach(draw);
-      if (outCtrl.page === 'hero-detail') {
+      if (outCtrl.heroDetailOpen || outCtrl.page === 'hero-detail') {
         const heroDef = getHeroDef(outCtrl.previewHeroId);
         drawVoxelTurntableMesh(getHeroVoxelMesh(heroDef.id), detailShowcaseViewport(PLAY_H), outCtrl.previewYaw, heroDef.accent, outCtrl.showcaseClock, false, outCtrl.upgradeFx);
-      } else if (outCtrl.page === 'weapon-detail') {
+      } else if (outCtrl.weaponDetailOpen || outCtrl.page === 'weapon-detail') {
         const wDef = getArmoryDef(outCtrl.previewWeaponId);
         drawVoxelTurntableMesh(getWeaponVoxelMesh(wDef.id), detailShowcaseViewport(PLAY_H), outCtrl.previewYaw, wDef.color, outCtrl.showcaseClock, true, outCtrl.upgradeFx);
       } else if (outCtrl.page === 'heroes' && outCtrl.heroTab === 'roster') {

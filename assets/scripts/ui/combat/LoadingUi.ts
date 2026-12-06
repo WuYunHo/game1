@@ -2,6 +2,7 @@
  * Boot loading screen — My Heroes pixel-dungeon twilight cover chrome + corner soul-flames + glowing energy bar.
  */
 import type { DrawCommand } from './ZombieGatePresentation';
+import { PX_OUTLINE, pushCyberPixelPlate } from '../CyberPixelPrimitives';
 
 export const LOAD_UI = Object.freeze({
     bannerW: 656,
@@ -29,31 +30,25 @@ function pushLoadPlaque(
     w: number,
     h: number,
     fill: string,
-    border = '#00f0ff',
-    counter = '#f5d27a',
+    border = '#5ce6f0',
+    counter = '#f5d882',
 ) {
-    const x0 = x - w * 0.5;
-    const x1 = x + w * 0.5;
-    const y0 = y - h * 0.5;
-    const y1 = y + h * 0.5;
-    const tk = Math.min(18, Math.round(Math.min(w, h) * 0.28));
-    cmds.push({
-        id: `${id}-frame`,
-        kind: 'rect',
+    pushCyberPixelPlate(cmds, `${id}-frame`, {
         x,
         y,
         w,
         h,
         fill,
-        stroke: '#24304a',
-        line: 1.5,
-        radius: 0,
-        alpha: 0.90,
+        rimTL: border,
+        rimBR: counter,
+        bezelColor: '#4a4c54',
+        lipColor: '#202126',
+        lipHeight: 5,
+        pixel: 4,
+        steps: Math.min(w, h) >= 80 ? 4 : 2,
+        shadow: true,
+        laserColor: border,
     });
-    cmds.push({ id: `${id}-tlh`, kind: 'line', x: x0, y: y0, x2: x0 + tk, y2: y0, stroke: border, line: 2.5 });
-    cmds.push({ id: `${id}-tlv`, kind: 'line', x: x0, y: y0, x2: x0, y2: y0 + tk, stroke: border, line: 2.5 });
-    cmds.push({ id: `${id}-brh`, kind: 'line', x: x1 - tk, y: y1, x2: x1, y2: y1, stroke: counter, line: 2.5 });
-    cmds.push({ id: `${id}-brv`, kind: 'line', x: x1, y: y1 - tk, x2: x1, y2: y1, stroke: counter, line: 2.5 });
 }
 
 function pushLoadSoulFlame(cmds: DrawCommand[], id: string, cx: number, cy: number) {
@@ -81,31 +76,31 @@ export function composeLoadingScreen(
 
     cmds.push({
         id: 'loadBg', kind: 'rect',
-        x: cx, y: playH * 0.5, w: playW, h: playH, fill: '#06080e', radius: 0,
+        x: cx, y: playH * 0.5, w: playW, h: playH, fill: '#2c2d32', radius: 0,
     });
     cmds.push({
-        id: 'loadAuraOuter', kind: 'ellipse',
-        x: cx, y: Math.round(playH * 0.30), w: 680, h: 460, fill: '#00f0ff', alpha: 0.08,
+        id: 'loadAuraOuter', kind: 'rect',
+        x: cx, y: Math.round(playH * 0.34), w: 660, h: 420, fill: '#ffffff', alpha: 0.05, radius: 0,
     });
     cmds.push({
-        id: 'loadAuraInner', kind: 'ellipse',
-        x: cx, y: Math.round(playH * 0.34), w: 440, h: 280, fill: '#f5d27a', alpha: 0.09,
+        id: 'loadAuraInner', kind: 'rect',
+        x: cx, y: Math.round(playH * 0.36), w: 420, h: 260, fill: '#f5d882', alpha: 0.06, radius: 0,
     });
     cmds.push({
         id: 'loadBandTop', kind: 'rect',
-        x: cx, y: 42, w: playW, h: 84, fill: '#0b0f18', radius: 0,
+        x: cx, y: 42, w: playW, h: 84, fill: '#36373d', radius: 0,
     });
     cmds.push({
         id: 'loadBandTopRail', kind: 'rect',
-        x: cx, y: 84, w: playW, h: 2, fill: '#00f0ff', alpha: 0.65, radius: 0,
+        x: cx, y: 84, w: playW, h: 4, fill: '#5ce6f0', alpha: 0.72, radius: 0,
     });
     cmds.push({
         id: 'loadBandBot', kind: 'rect',
-        x: cx, y: playH - 48, w: playW, h: 96, fill: '#0b0f18', radius: 0,
+        x: cx, y: playH - 48, w: playW, h: 96, fill: '#36373d', radius: 0,
     });
     cmds.push({
         id: 'loadBandBotRail', kind: 'rect',
-        x: cx, y: playH - 96, w: playW, h: 2, fill: '#f5d27a', alpha: 0.55, radius: 0,
+        x: cx, y: playH - 96, w: playW, h: 4, fill: '#f5d882', alpha: 0.68, radius: 0,
     });
 
     const titleY = Math.round(playH * 0.13);
@@ -126,7 +121,7 @@ export function composeLoadingScreen(
     });
 
     const bannerY = Math.round(playH * 0.43);
-    pushLoadPlaque(cmds, 'loadBannerFrame', cx, bannerY, LOAD_UI.bannerW, LOAD_UI.bannerH, '#0c101a', '#00f0ff', '#f5d27a');
+    pushLoadPlaque(cmds, 'loadBannerFrame', cx, bannerY, LOAD_UI.bannerW, LOAD_UI.bannerH, '#36373d', '#5ce6f0', '#f5d882');
     if (state.bannerReady) {
         cmds.push({
             id: 'loadBanner', kind: 'image',
@@ -151,25 +146,48 @@ export function composeLoadingScreen(
     pushLoadSoulFlame(cmds, 'loadFlBR', cx + flX - 8, bannerY + flY);
 
     const barY = Math.round(playH * 0.72);
-    pushLoadPlaque(cmds, 'loadBarShell', cx, barY, LOAD_UI.barW + 24, LOAD_UI.barShellH, '#0c101a', '#00f0ff', '#f5d27a');
-    cmds.push({
-        id: 'loadBarTrack', kind: 'rect',
-        x: cx, y: barY, w: LOAD_UI.barW, h: LOAD_UI.barH, fill: '#06080e', radius: 0,
-    });
-    if (p > 0.01) {
-        const fillW = Math.max(12, LOAD_UI.barW * p);
-        const fx = cx - LOAD_UI.barW * 0.5 + fillW * 0.5;
-        cmds.push({
-            id: 'loadBarFill', kind: 'rect',
-            x: fx, y: barY,
-            w: Math.max(8, fillW - 4), h: LOAD_UI.barH - 8, fill: '#00f0ff', radius: 0,
+    pushLoadPlaque(cmds, 'loadBarShell', cx, barY, LOAD_UI.barW + 24, LOAD_UI.barShellH, '#36373d', '#5ce6f0', '#f5d882');
+    const segCount = 20;
+    const segGap = 4;
+    const segW = Math.floor((LOAD_UI.barW - (segCount + 1) * segGap) / segCount);
+    const litSegs = Math.round(p * segCount);
+    const barSub: DrawCommand[] = [
+        { id: 'loadBarOl', kind: 'rect', x: cx, y: barY, w: LOAD_UI.barW + 4, h: LOAD_UI.barH + 4, fill: PX_OUTLINE, radius: 0 },
+        { id: 'loadBarTrack', kind: 'rect', x: cx, y: barY, w: LOAD_UI.barW, h: LOAD_UI.barH, fill: '#25262b', radius: 0 },
+    ];
+    const startX = Math.round(cx - LOAD_UI.barW * 0.5 + segGap + segW * 0.5);
+    for (let i = 0; i < segCount; i++) {
+        const sx = startX + i * (segW + segGap);
+        const on = i < litSegs;
+        barSub.push({
+            id: `loadBarSeg${i}`,
+            kind: 'rect',
+            x: sx,
+            y: barY,
+            w: segW,
+            h: LOAD_UI.barH - 8,
+            fill: on ? (i >= segCount - 3 ? '#f5d882' : '#5ce6f0') : '#42444c',
+            radius: 0,
         });
-        cmds.push({
-            id: 'loadBarShine', kind: 'rect',
-            x: fx, y: barY - 6,
-            w: Math.max(6, fillW - 14), h: 3, fill: '#f5d27a', radius: 0,
-        });
+        if (on) {
+            barSub.push({
+                id: `loadBarSegHi${i}`,
+                kind: 'rect',
+                x: sx,
+                y: barY - Math.round((LOAD_UI.barH - 8) * 0.5) + 2,
+                w: segW,
+                h: 3,
+                fill: '#ffffff',
+                radius: 0,
+            });
+        }
     }
+    cmds.push({
+        id: 'loadBarBatch',
+        kind: 'graphicsBatch',
+        fill: `lbar:${litSegs}:${barY}`,
+        graphicsCommands: barSub,
+    });
 
     cmds.push({
         id: 'loadPctSh', kind: 'text',

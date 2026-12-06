@@ -111,7 +111,7 @@ export function archiveModal(
         msY,
         innerW,
         msH,
-        '#0c1322',
+        '#33343a',
         CYBER.gold,
         CYBER.cyan,
         { raised: false, soulFlames: true },
@@ -125,7 +125,7 @@ export function archiveModal(
         // Electric-cyan progress rail
         const barW = innerW - 36;
         const barY = msTop + 40;
-        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 8, fill: '#060a12', stroke: '#24304a', line: 1, radius: 0 });
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 8, fill: '#24252a', stroke: '#686a73', line: 1, radius: 0 });
         if (msRatio > 0) {
             const fillW = Math.max(8, Math.round(barW * msRatio));
             cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 4, fill: CYBER.cyan, radius: 0 });
@@ -209,7 +209,7 @@ export function archiveModal(
         text(cmds, 'arc-ms-prog', cx + innerW * 0.5 - 88, msTop + 26, `已解锁 ${uCount} / ${BLESSING_DEFS.length}`, 14, CYBER.cyan);
         const barW = innerW - 36;
         const barY = msTop + 62;
-        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 10, fill: '#060a12', stroke: '#24304a', line: 1, radius: 0 });
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 10, fill: '#24252a', stroke: '#686a73', line: 1, radius: 0 });
         if (uRatio > 0) {
             const fillW = Math.max(8, Math.round(barW * uRatio));
             cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 6, fill: CYBER.cyan, radius: 0 });
@@ -244,7 +244,7 @@ export function archiveModal(
                 y,
                 innerW,
                 rowH,
-                done ? '#112922' : COLORS.readoutFill,
+                done ? '#264a3c' : COLORS.readoutFill,
                 done ? COLORS.goodBorder : CYBER.steel,
                 done ? COLORS.goodHi : CYBER.cyanMid,
                 { raised: false },

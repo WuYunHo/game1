@@ -51,27 +51,32 @@ export function composeOutOfMatchUi(
 
     const stagesOpen = Boolean(state.stagesOpen) || state.page === 'stages';
     const archiveOpen = Boolean(state.archiveOpen) || state.page === 'archive';
-    const anyModalOpen = Boolean(state.settingsOpen) || stagesOpen || archiveOpen;
+    const heroDetailOpen = Boolean(state.heroDetailOpen) || state.page === 'hero-detail';
+    const weaponDetailOpen = Boolean(state.weaponDetailOpen) || state.page === 'weapon-detail';
+    const blockingModalOpen = Boolean(state.settingsOpen) || stagesOpen || archiveOpen;
 
-    drawBackdrop(cmds, state, h, clock, safe);
-    topBar(cmds, hitTargets, hover, meta, state.page, safe, Boolean(state.settingsOpen), stagesOpen, archiveOpen);
-    bottomNav(cmds, hitTargets, hover, state.page, state.heroTab, h, safe, clock);
+    const basePage: OutOfMatchPage = state.page === 'hero-detail'
+        ? 'heroes'
+        : state.page === 'weapon-detail'
+            ? 'weapons'
+            : state.page;
+    const baseState: OutOfMatchState = basePage === state.page ? state : { ...state, page: basePage };
 
-    const heroTab = resolveHeroTab(state.page, state.heroTab);
-    if (state.page === 'hero-detail') {
-        heroDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
-    } else if (state.page === 'weapon-detail') {
-        weaponDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
-    } else if (isWeaponMainScreen(state.page, state.heroTab)) {
-        weaponsPage(cmds, hitTargets, hover, meta, state, h, safe);
+    drawBackdrop(cmds, baseState, h, clock, safe);
+    topBar(cmds, hitTargets, hover, meta, basePage, safe, Boolean(state.settingsOpen), stagesOpen, archiveOpen);
+    bottomNav(cmds, hitTargets, hover, basePage, state.heroTab, h, safe, clock);
+
+    const heroTab = resolveHeroTab(basePage, state.heroTab);
+    if (isWeaponMainScreen(basePage, state.heroTab)) {
+        weaponsPage(cmds, hitTargets, hover, meta, baseState, h, safe);
     } else {
-        switch (state.page) {
+        switch (basePage) {
             case 'lobby':
                 lobbyPage(cmds, hitTargets, hover, meta, Boolean(state.lobbyInfoOpen), h, safe, clock);
                 break;
             case 'heroes':
                 if (heroTab === 'talents') talentsPage(cmds, hitTargets, hover, meta, h, safe);
-                else heroRosterPage(cmds, hitTargets, hover, meta, state, h, safe);
+                else heroRosterPage(cmds, hitTargets, hover, meta, baseState, h, safe);
                 break;
             case 'blessing':
                 blessingPage(cmds, hitTargets, hover, meta, offer, h, safe);
@@ -86,24 +91,15 @@ export function composeOutOfMatchUi(
                 lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock);
                 break;
             case 'results':
-                resultsPage(cmds, hitTargets, hover, meta, state, h, safe);
+                resultsPage(cmds, hitTargets, hover, meta, baseState, h, safe);
                 break;
             case 'settings':
-                settingsPage(cmds, hitTargets, hover, state, h, safe);
+                settingsPage(cmds, hitTargets, hover, baseState, h, safe);
                 break;
             case 'help':
                 helpPage(cmds, hitTargets, hover, h, safe);
                 break;
         }
-    }
-
-    if (state.upgradeFx && !anyModalOpen) {
-        const fxVp = (state.page === 'hero-detail' || state.page === 'weapon-detail')
-            ? detailShowcaseViewport(h, safe)
-            : isWeaponMainScreen(state.page, state.heroTab)
-                ? weaponShowcaseViewport(h, safe)
-                : heroShowcaseViewport(h, safe);
-        drawUpgradeCelebrationFx(cmds, state.upgradeFx, fxVp, h);
     }
 
     if (state.settingsOpen) {
@@ -115,6 +111,21 @@ export function composeOutOfMatchUi(
     } else if (archiveOpen) {
         hitTargets.length = 0;
         archiveModal(cmds, hitTargets, hover, meta, archiveTab, state.archivePage ?? 0, h, safe);
+    } else if (heroDetailOpen) {
+        hitTargets.length = 0;
+        heroDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
+    } else if (weaponDetailOpen) {
+        hitTargets.length = 0;
+        weaponDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
+    }
+
+    if (state.upgradeFx && !blockingModalOpen) {
+        const fxVp = (heroDetailOpen || weaponDetailOpen)
+            ? detailShowcaseViewport(h, safe)
+            : isWeaponMainScreen(basePage, state.heroTab)
+                ? weaponShowcaseViewport(h, safe)
+                : heroShowcaseViewport(h, safe);
+        drawUpgradeCelebrationFx(cmds, state.upgradeFx, fxVp, h);
     }
 
     if (state.toast && !state.upgradeFx) {

@@ -58,6 +58,8 @@ export class OutOfMatchController {
     settingsOpen = false;
     stagesOpen = false;
     archiveOpen = false;
+    heroDetailOpen = false;
+    weaponDetailOpen = false;
     archivePage = 0;
     stagePage = 0;
     heroTab: HeroTab = 'roster';
@@ -135,7 +137,10 @@ export class OutOfMatchController {
     }
 
     isTurntablePage(): boolean {
-        return (this.page === 'heroes' && this.heroTab === 'roster')
+        if (this.settingsOpen || this.stagesOpen || this.archiveOpen) return false;
+        return this.heroDetailOpen
+            || this.weaponDetailOpen
+            || (this.page === 'heroes' && this.heroTab === 'roster')
             || this.page === 'hero-detail'
             || this.page === 'weapons'
             || this.page === 'weapon-detail';
@@ -195,6 +200,8 @@ export class OutOfMatchController {
             settingsOpen: this.settingsOpen,
             stagesOpen: this.stagesOpen,
             archiveOpen: this.archiveOpen,
+            heroDetailOpen: this.heroDetailOpen,
+            weaponDetailOpen: this.weaponDetailOpen,
             archivePage: this.archivePage,
             stagePage: this.stagePage,
             heroTab: this.heroTab,
@@ -235,6 +242,8 @@ export class OutOfMatchController {
         this.settingsOpen = false;
         this.stagesOpen = false;
         this.archiveOpen = false;
+        this.heroDetailOpen = false;
+        this.weaponDetailOpen = false;
         this.resetConfirmPending = false;
         this.toastText = '';
         this.toastTimer = 0;
@@ -403,6 +412,8 @@ export class OutOfMatchController {
             if (this.settingsOpen) {
                 this.stagesOpen = false;
                 this.archiveOpen = false;
+                this.heroDetailOpen = false;
+                this.weaponDetailOpen = false;
             }
             this.resetConfirmPending = false;
             return false;
@@ -422,6 +433,8 @@ export class OutOfMatchController {
             if (this.stagesOpen) {
                 this.settingsOpen = false;
                 this.archiveOpen = false;
+                this.heroDetailOpen = false;
+                this.weaponDetailOpen = false;
                 this.stagePage = Math.floor((this.meta.getState().selectedStage - 1) / STAGES_PER_CHAPTER);
             }
             this.upgradeFx = null;
@@ -439,6 +452,8 @@ export class OutOfMatchController {
             if (this.archiveOpen) {
                 this.settingsOpen = false;
                 this.stagesOpen = false;
+                this.heroDetailOpen = false;
+                this.weaponDetailOpen = false;
                 this.archivePage = 0;
             }
             this.upgradeFx = null;
@@ -457,6 +472,8 @@ export class OutOfMatchController {
             this.settingsOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'heroes') {
@@ -465,17 +482,32 @@ export class OutOfMatchController {
                 this.resetPreviewPose();
             }
             this.page = 'heroes';
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'open-hero-detail') {
-            this.page = 'hero-detail';
+            this.page = 'heroes';
             this.heroTab = 'roster';
+            this.heroDetailOpen = true;
+            this.weaponDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id.indexOf('open-hero-detail-') === 0) {
             this.previewHeroId = id.slice('open-hero-detail-'.length) as HeroId;
-            this.page = 'hero-detail';
+            this.page = 'heroes';
             this.heroTab = 'roster';
+            this.heroDetailOpen = true;
+            this.weaponDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetPreviewPose();
             this.resetConfirmPending = false;
@@ -492,15 +524,30 @@ export class OutOfMatchController {
                 this.resetPreviewPose();
             }
             this.page = 'weapons';
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'open-weapon-detail') {
-            this.page = 'weapon-detail';
+            this.page = 'weapons';
+            this.weaponDetailOpen = true;
+            this.heroDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id.indexOf('open-weapon-detail-') === 0) {
             this.previewWeaponId = id.slice('open-weapon-detail-'.length) as WeaponId;
-            this.page = 'weapon-detail';
+            this.page = 'weapons';
+            this.weaponDetailOpen = true;
+            this.heroDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetPreviewPose();
             this.resetConfirmPending = false;
@@ -511,13 +558,15 @@ export class OutOfMatchController {
             this.previewWeaponId = ARMORY_DEFS[nextIdx].id;
             this.upgradeFx = null;
             this.resetPreviewPose();
-        } else if (id === 'detail-back') {
+        } else if (id === 'detail-back' || id.indexOf('detail-back-mask-') === 0) {
             this.upgradeFx = null;
             this.resetConfirmPending = false;
-            if (this.page === 'hero-detail') {
+            if (this.heroDetailOpen || this.page === 'hero-detail') {
+                this.heroDetailOpen = false;
                 this.page = 'heroes';
                 this.heroTab = 'roster';
-            } else if (this.page === 'weapon-detail') {
+            } else if (this.weaponDetailOpen || this.page === 'weapon-detail') {
+                this.weaponDetailOpen = false;
                 this.page = 'weapons';
             } else {
                 this.page = 'lobby';
@@ -525,16 +574,31 @@ export class OutOfMatchController {
         } else if (id === 'talents' || id === 'hero-tab-talents') {
             this.page = 'heroes';
             this.heroTab = 'talents';
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'hero-tab-roster') {
             this.page = 'heroes';
             this.heroTab = 'roster';
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
             this.upgradeFx = null;
         } else if (id.indexOf('preview-hero-') === 0) {
-            this.previewHeroId = id.slice('preview-hero-'.length) as HeroId;
+            const clickedId = id.slice('preview-hero-'.length) as HeroId;
+            if (this.previewHeroId !== clickedId) {
+                this.previewHeroId = clickedId;
+                this.resetPreviewPose();
+            }
+            this.page = 'heroes';
+            this.heroTab = 'roster';
+            this.heroDetailOpen = true;
+            this.weaponDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
-            this.resetPreviewPose();
+            this.resetConfirmPending = false;
         } else if (id === 'deploy-hero') {
             this.showToast(this.meta.selectHero(this.previewHeroId).message);
         } else if (id === 'hero-upgrade') {
@@ -552,9 +616,19 @@ export class OutOfMatchController {
             this.previewHeroId = heroId;
             this.showToast(this.meta.selectHero(heroId).message);
         } else if (id.indexOf('preview-weapon-') === 0) {
-            this.previewWeaponId = id.slice('preview-weapon-'.length) as WeaponId;
+            const clickedId = id.slice('preview-weapon-'.length) as WeaponId;
+            if (this.previewWeaponId !== clickedId) {
+                this.previewWeaponId = clickedId;
+                this.resetPreviewPose();
+            }
+            this.page = 'weapons';
+            this.weaponDetailOpen = true;
+            this.heroDetailOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
             this.upgradeFx = null;
-            this.resetPreviewPose();
+            this.resetConfirmPending = false;
         } else if (id === 'weapon-primary') {
             this.executeWeaponPrimary(this.previewWeaponId, hooks);
         } else if (id === 'weapon-upgrade') {
@@ -655,12 +729,16 @@ export class OutOfMatchController {
                 this.page = 'heroes';
                 this.heroTab = 'talents';
             } else if (target === 'heroes') {
-                this.page = 'hero-detail';
+                this.page = 'heroes';
                 this.heroTab = 'roster';
+                this.heroDetailOpen = true;
+                this.weaponDetailOpen = false;
                 this.previewHeroId = this.meta.getState().selectedHero;
                 this.resetPreviewPose();
             } else if (target === 'weapons') {
-                this.page = 'weapon-detail';
+                this.page = 'weapons';
+                this.weaponDetailOpen = true;
+                this.heroDetailOpen = false;
                 this.previewWeaponId = this.meta.getState().selectedWeapon;
                 this.resetPreviewPose();
             } else if (target === 'stages') {

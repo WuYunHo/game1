@@ -34,8 +34,8 @@ export function heroSubTabs(
     const lvTag = previewAw > 0 ? `觉${previewAw} LV.${previewLv}/${preview.maxLevel}` : `LV.${previewLv}/${preview.maxLevel}`;
     const subtitle = activeTab === 'roster'
         ? (preview.id === deployed.id
-            ? `当前上阵：${deployed.name}（${lvTag}） · 点详情查看属性与升级`
-            : `预览中：${preview.name}（${lvTag}） · 点详情查看属性、升级与觉醒`)
+            ? `当前上阵：${deployed.name}（${lvTag}） · 点击卡牌直接查看详情与升级`
+            : `预览中：${preview.name}（${lvTag}） · 点击卡牌直接查看详情、升级与觉醒`)
         : `当前上阵：${deployed.name} · 米饭升级天赋，满级耗VISA核心觉醒并重置等级`;
     stationHeader(cmds, '英雄主界面', subtitle, 138, 60, safe);
 
@@ -129,17 +129,18 @@ export function heroRosterPage(
     shadowText(cmds, 'hero-active-txt', 592, badgeY - 9, isDeployed ? '当前上阵 ✓' : '预览查看中', 15, isDeployed ? COLORS.goodBright : COLORS.cyanBright);
     text(cmds, 'hero-vp-hint', 592, badgeY + 12, '左右拖动 360° 预览', 12, COLORS.muted);
 
-    // Subtle pedestal glow in 2D preview behind the centered 3D voxel model
+    // Crisp stepped-pixel pedestal glow pad in 2D preview behind the centered 3D voxel model
     if (!live3d) {
         cmds.push({
             id: 'hero-port-aura',
-            kind: 'ellipse',
+            kind: 'rect',
             x: vp.x,
-            y: vp.y1 - Math.round(lerp(22, 36, t)),
-            w: Math.round(lerp(186, 240, t)),
-            h: Math.round(lerp(36, 48, t)),
+            y: vp.y1 - Math.round(lerp(22, 34, t)),
+            w: Math.round(lerp(184, 240, t)),
+            h: Math.round(lerp(24, 32, t)),
             fill: previewHero.accent,
-            alpha: 0.28,
+            alpha: 0.24,
+            radius: 0,
         });
     }
 
@@ -329,7 +330,7 @@ export function heroRosterPage(
     const testX = 136 + 2 * 224;
     const testY = m.row1Y;
     const testHot = isHot(hover, testX, testY, cardW, cardH);
-    const testFill = isLegacyModel ? COLORS.awakenFill : testHot ? COLORS.btnHover : '#1c2230';
+    const testFill = isLegacyModel ? COLORS.awakenFill : testHot ? COLORS.btnHover : '#3c3e45';
     const testBorder = testHot ? COLORS.brightGold : isLegacyModel ? COLORS.awakenBorder : COLORS.cyanBright;
     const testHi = testHot ? COLORS.ctaHi : isLegacyModel ? COLORS.awakenHi : COLORS.btnHi;
     const testLip = isLegacyModel ? COLORS.awakenLip : COLORS.btnLip;

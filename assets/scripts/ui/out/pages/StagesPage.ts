@@ -545,7 +545,7 @@ export function stagesPage(
     }
 
     const specY = detailY + Math.round(detailH * 0.03);
-    cmds.push({ id: 'stg-det-well', kind: 'rect', x: 360, y: specY, w: 608, h: 30, fill: COLORS.well, alpha: 0.65, radius: 15 });
+    cmds.push({ id: 'stg-det-well', kind: 'rect', x: 360, y: specY, w: 608, h: 30, fill: COLORS.well, stroke: '#1f2c45', line: 2, alpha: 0.80, radius: 0 });
     text(
         cmds,
         'stg-det-spec',

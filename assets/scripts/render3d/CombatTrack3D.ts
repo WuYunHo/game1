@@ -710,11 +710,13 @@ export class CombatTrack3D {
         const px = laneX(model.displayCol);
         const camX = px * 0.64;
         const speedBoost = Math.max(0, model.speedMultiplier - 1);
-        const popFov = model.squadPopTimer > 0 ? 1.4 * (model.squadPopTimer / 0.36) : 0;
+        const popFov = model.squadPopTimer > 0 ? 1.8 * Math.min(1, model.squadPopTimer / 0.36) : 0;
+        const wpFov = model.weaponFx ? 3.2 * Math.sin(Math.min(1, (1 - model.weaponFx.timer / Math.max(1e-4, model.weaponFx.maxTimer)) / 0.45) * Math.PI) : 0;
+        const hurtFov = model.squadHurtTimer > 0 ? -1.8 * Math.min(1, model.squadHurtTimer / 0.34) : 0;
         const targetFov = 46 + Math.min(7, speedBoost * 6.5)
             + (model.shieldTimer > 0 ? 4 : 0)
             + (model.feverActive ? 2.4 : 0)
-            + popFov;
+            + popFov + wpFov + hurtFov;
         if (Math.abs(this.camera.fov - targetFov) > 0.02) this.camera.fov = targetFov;
         const shakeAmp = Math.max(
             model.impact * 0.16,
@@ -741,6 +743,7 @@ export class CombatTrack3D {
         this.syncDeadEnemies(model);
         this.syncEnemyProjectiles(model);
         this.syncSkillFx(model, px);
+        this.syncShockwaves(model);
         this.syncCombatFx(model);
         this.syncParticles(model);
         this.syncVoxelDebris(model);
@@ -1453,43 +1456,80 @@ export class CombatTrack3D {
         }
 
         const popScale = model.squadPopTimer > 0
-            ? 1 + Math.sin((model.squadPopTimer / 0.36) * Math.PI) * 0.24
+            ? 1 + Math.sin(Math.min(1, model.squadPopTimer / 0.45) * Math.PI) * 0.28
             : 1;
+        const hurtActive = model.squadHurtTimer > 0;
+        const hurtT = hurtActive ? Math.min(1, model.squadHurtTimer / 0.38) : 0;
+        const hurtShakeX = hurtActive ? Math.sin(model.clock * 72) * 0.14 * hurtT : 0;
+        const hurtSquash = hurtActive ? 1 - Math.sin(hurtT * Math.PI) * 0.14 : 1;
+        const actorScale = popScale * hurtSquash;
+        const sqX = px + hurtShakeX;
+
         if (model.squadPopTimer > 0) {
-            const ringScale = 2.6 + (1 - model.squadPopTimer / 0.36) * 1.4;
-            this.glowBatch?.pushGround(px, ROAD_TOP_Y + 0.018, 0.15, ringScale, ringScale * 0.65, '#9dffb0', 0.62);
+            const pRatio = Math.min(1, model.squadPopTimer / 0.45);
+            const ringScale = 2.6 + (1 - pRatio) * 2.1;
+            const sqCol = model.weaponFx
+                ? model.weaponFx.color
+                : model.squadDeltaFx?.kind === 'mul'
+                    ? '#45b8ff'
+                    : model.squadDeltaFx?.kind === 'boss'
+                        ? '#ffe566'
+                        : '#3cf0ae';
+            this.glowBatch?.pushGround(px, ROAD_TOP_Y + 0.018, 0.15, ringScale, ringScale * 0.65, sqCol, pRatio * 0.78);
+            this.glowBatch?.pushUpright(px, 1.45, 0.18, 1.8 * (0.5 + pRatio * 0.6), 3.4, sqCol, pRatio * 0.56);
+            for (let k = 0; k < 6; k++) {
+                const ang = model.clock * 8 + (k / 6) * Math.PI * 2;
+                const rad = 0.75 + (1 - pRatio) * 0.9;
+                const sy = ROAD_TOP_Y + 0.25 + (1 - pRatio) * 1.9 + (k % 2) * 0.25;
+                this.sparkBatch?.pushUpright(px + Math.cos(ang) * rad, sy, 0.15 + Math.sin(ang) * rad * 0.6, 0.26 * pRatio, 0.26 * pRatio, sqCol, pRatio * 0.9);
+            }
+        }
+        if (hurtActive) {
+            const ringScale = 2.3 + (1 - hurtT) * 1.6;
+            this.glowBatch?.pushGround(sqX, ROAD_TOP_Y + 0.02, 0.15, ringScale, ringScale * 0.65, '#ff2a6d', hurtT * 0.78);
+            this.glowBatch?.pushUpright(sqX, 0.95, 0.20, 2.2, 1.8, '#ff2a6d', hurtT * 0.45);
         }
 
-        this.pushShadow(px, ROAD_TOP_Y + 0.006, 0.15, 1.15 - leaderBob * 1.2, 0.54);
+        this.pushShadow(sqX, ROAD_TOP_Y + 0.006, 0.15, 1.15 - leaderBob * 1.2, 0.54);
         this.placeHeroActor(
             'player', heroKey, frames,
-            px, ROAD_TOP_Y + 0.01 + leaderBob, 0.15,
-            popScale, pitch, yaw, roll, false,
+            sqX, ROAD_TOP_Y + 0.01 + leaderBob, 0.15,
+            actorScale, pitch, yaw, roll, false,
         );
         const weaponKey = model.weaponId || model.weaponAsset || 'bushaoxin';
         const firing = playing && model.muzzles.length > 0;
         const recoilZ = firing ? 0.09 : 0;
-        const wpScale = (0.56 + model.weaponTier * 0.05) * popScale;
+        const wpFx = model.weaponFx;
+        const wpFxU = wpFx ? Math.max(0, Math.min(1, 1 - wpFx.timer / Math.max(1e-4, wpFx.maxTimer))) : 1;
+        const wpFxPop = wpFx ? Math.sin(Math.min(1, wpFxU / 0.42) * Math.PI) * 0.72 : 0;
+        const wpFxSpin = wpFx ? (1 - Math.pow(1 - wpFxU, 2.2)) * 360 : 0;
+        const wpScale = (0.56 + model.weaponTier * 0.06) * actorScale * (1 + wpFxPop);
         const wpOffsetX = playing || model.phase === 'lost' ? -0.48 : -0.52;
         const wpOffsetZ = playing ? 0.34 - recoilZ : 0.04;
-        const wpYaw = playing || model.phase === 'lost' ? yaw - 90 : yaw - 32;
+        const wpYaw = (playing || model.phase === 'lost' ? yaw - 90 : yaw - 32) + wpFxSpin;
         const wpPitch = playing || model.phase === 'lost' ? 0 : 8;
         const wpRoll = playing ? (firing ? -9 : -2) : -10;
+        if (wpFx) {
+            const wCol = wpFx.color || '#ffe566';
+            const fade = Math.max(0, 1 - wpFxU);
+            this.glowBatch?.pushUpright(sqX + wpOffsetX, ROAD_TOP_Y + 0.55 + leaderBob, wpOffsetZ, 1.65, 1.65, wCol, fade * 0.85);
+            this.glowBatch?.pushUpright(sqX, 1.9, 0.20, 2.4 * (0.5 + fade * 0.5), 4.6, wCol, fade * 0.65);
+        }
         this.placeVoxelMesh(
             'player-weapon', this.weaponVoxelMesh(weaponKey),
-            px + wpOffsetX, ROAD_TOP_Y + 0.34 + leaderBob, wpOffsetZ,
+            sqX + wpOffsetX, ROAD_TOP_Y + 0.34 + leaderBob + wpFxPop * 0.35, wpOffsetZ,
             wpScale, wpScale, wpScale,
             wpPitch, wpYaw, wpRoll,
-            '#ffffff', firing,
+            '#ffffff', firing || Boolean(wpFx),
         );
 
         const followers = playing || model.phase === 'intro'
             ? Math.min(SQUAD_OFFSETS.length, Math.max(0, model.unitCount - 1))
             : 0;
-        const fScale = 0.48 * popScale;
+        const fScale = 0.48 * actorScale;
         for (let i = 0; i < followers; i++) {
             const spot = SQUAD_OFFSETS[i];
-            const fx = px + spot[0];
+            const fx = sqX + spot[0];
             const fz = 0.15 + spot[1];
             const phase = model.clock * 10.5 + (i + 1) * 0.85;
             const fBob = playing ? Math.abs(Math.sin(phase)) * 0.05 : 0;
@@ -1870,6 +1910,41 @@ export class CombatTrack3D {
                 'skill-wave-floor', 0, ROAD_TOP_Y + 0.02, waveZ,
                 7.2, 2.8, glowTex, '#64f5ec', 1.7 * (1 - prog * 0.5), -90, 180, 0,
             );
+        }
+    }
+
+    private syncShockwaves(model: ZombieGateModel) {
+        if (model.shockwaves.length === 0) return;
+        for (let i = 0; i < model.shockwaves.length; i++) {
+            const sw = model.shockwaves[i];
+            const z = (sw.y - model.playerY) * ROW_Z;
+            if (z < -2.5 || z > 36) continue;
+            const t = Math.max(0, Math.min(1, sw.life / Math.max(1e-4, sw.maxLife)));
+            const x = laneX(sw.col);
+            if (sw.style === 'pillar') {
+                const pw = Math.max(0.65, sw.radius * 1.15 * (0.45 + t * 0.65));
+                const ph = 3.2 + (1 - t) * 2.4;
+                this.glowBatch?.pushUpright(x, ROAD_TOP_Y + ph * 0.42, z, pw, ph, sw.color, t * 0.68);
+                this.glowBatch?.pushUpright(x, ROAD_TOP_Y + ph * 0.42, z - 0.05, pw * 0.36, ph, '#ffffff', t * 0.82);
+                continue;
+            }
+            const rw = sw.radius * 2.15;
+            this.glowBatch?.pushGround(x, ROAD_TOP_Y + 0.022, z, rw, rw * 0.68, sw.color, t * 0.72);
+            const sparkCount = 8;
+            const rad = sw.radius * 0.85;
+            const spSize = Math.max(0.14, 0.34 * t);
+            for (let k = 0; k < sparkCount; k++) {
+                const ang = (k / sparkCount) * Math.PI * 2 + model.clock * 3;
+                this.sparkBatch?.pushUpright(
+                    x + Math.cos(ang) * rad,
+                    ROAD_TOP_Y + 0.25 + (1 - t) * 0.35,
+                    z + Math.sin(ang) * rad * 0.68,
+                    spSize,
+                    spSize,
+                    k % 2 === 0 ? '#ffffff' : sw.color,
+                    t * 0.85,
+                );
+            }
         }
     }
 

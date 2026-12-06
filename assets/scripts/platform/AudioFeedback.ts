@@ -275,15 +275,31 @@ export class AudioFeedback {
     consume(events: readonly CombatSfxEvent[]) {
         if (!events || events.length === 0) return;
         const now = Date.now();
+        let hasUnitGain = false;
+        let hasUnitLoss = false;
+        let hasWeaponUpgrade = false;
+        for (let i = 0; i < events.length; i++) {
+            const t = events[i].type;
+            if (t === 'unit_gain') hasUnitGain = true;
+            else if (t === 'unit_loss') hasUnitLoss = true;
+            else if (t === 'weapon_upgrade') hasWeaponUpgrade = true;
+        }
         for (let i = 0; i < events.length; i++) {
             const ev = events[i];
+            // Avoid double-layering legacy sounds when the dedicated upgraded fanfare is in the same frame
+            if (hasUnitGain && ev.type === 'gate_good') continue;
+            if (hasUnitLoss && (ev.type === 'gate_bad' || ev.type === 'hurt')) continue;
+            if (hasWeaponUpgrade && ev.type === 'crate_break') continue;
+
             const minGap = ev.type === 'shot'
                 ? 50
                 : ev.type === 'hit'
                     ? 45
-                    : ev.type === 'gate_hit'
-                        ? 60
-                        : ev.type === 'kill' ? 40 : 75;
+                    : ev.type === 'lane_shift'
+                        ? 55
+                        : ev.type === 'gate_hit'
+                            ? 60
+                            : ev.type === 'kill' ? 40 : 75;
             const prev = this.lastPlayedAt.get(ev.type) ?? 0;
             if (now - prev < minGap) continue;
             this.lastPlayedAt.set(ev.type, now);
@@ -298,17 +314,26 @@ export class AudioFeedback {
         const wx = this.getWx();
         if (!wx?.vibrateShort) return;
         let strength: 'light' | 'medium' | 'heavy' | null = null;
-        if (ev.type === 'skill_wave' || (ev.type === 'kill' && (ev.intensity ?? 1) >= 3)) {
+        if (
+            ev.type === 'skill_wave'
+            || ev.type === 'weapon_upgrade'
+            || (ev.type === 'unit_gain' && (ev.intensity ?? 1) >= 3)
+            || (ev.type === 'unit_loss' && (ev.intensity ?? 1) >= 3)
+            || (ev.type === 'kill' && (ev.intensity ?? 1) >= 3)
+        ) {
             strength = 'heavy';
         } else if (
             ev.type === 'crate_break'
             || ev.type === 'fever'
             || ev.type === 'hurt'
+            || ev.type === 'unit_loss'
+            || (ev.type === 'unit_gain' && (ev.intensity ?? 1) >= 2)
             || (ev.type === 'gate_good' && (ev.intensity ?? 1) >= 2)
         ) {
             strength = 'medium';
         } else if (
             ev.type === 'gate_upgrade'
+            || ev.type === 'unit_gain'
             || ev.type === 'skill_focus'
             || ev.type === 'skill_shield'
             || (ev.type === 'kill' && (ev.intensity ?? 1) === 2)
@@ -391,6 +416,68 @@ export class AudioFeedback {
                     this.tone(ctx, 'triangle', 340 * climb, 620 * climb, t, 0.065, 0.18);
                     this.noise(ctx, t, 0.038, 0.09, 1500);
                 }
+                break;
+            }
+            case 'lane_shift': {
+                this.tone(ctx, 'sine', 380, 620, t, 0.042, 0.08);
+                this.sweepNoise(ctx, t, 0.04, 0.05, 1600, 3200);
+                break;
+            }
+            case 'unit_gain': {
+                const boost = inten >= 3 ? 1.12 : inten === 2 ? 1.05 : 1.0;
+                this.tone(ctx, 'sine', 180, 70, t, 0.14, inten >= 2 ? 0.24 : 0.14);
+                this.sweepNoise(ctx, t, 0.14, inten >= 2 ? 0.11 : 0.06, 900, 3600);
+                const notes = inten >= 3
+                    ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+                    : inten === 2
+                        ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
+                        : [523.25, 659.25, 783.99, 1046.5];
+                for (let i = 0; i < notes.length; i++) {
+                    const hz = notes[i] * boost;
+                    const at = t + i * 0.044;
+                    this.tone(ctx, 'triangle', hz, hz * 1.01, at, 0.13, 0.22);
+                    this.tone(ctx, 'sine', hz * 2, hz * 2.02, at + 0.008, 0.10, 0.10);
+                }
+                if (inten >= 2) {
+                    const endAt = t + notes.length * 0.044;
+                    this.tone(ctx, 'sine', 1567.98 * boost, 1760 * boost, endAt, 0.22, 0.18);
+                }
+                break;
+            }
+            case 'unit_loss': {
+                const heavy = inten >= 3;
+                const med = inten >= 2;
+                // Sub impact + downward shatter crunch
+                this.tone(ctx, 'sine', heavy ? 140 : 175, heavy ? 42 : 58, t, heavy ? 0.30 : 0.20, heavy ? 0.36 : 0.26);
+                this.sweepNoise(ctx, t, heavy ? 0.22 : 0.14, heavy ? 0.24 : 0.17, 2600, 360);
+                this.tone(ctx, 'sawtooth', heavy ? 310 : 340, heavy ? 110 : 155, t, heavy ? 0.24 : 0.16, 0.22);
+                if (med) {
+                    this.tone(ctx, 'square', 230, 88, t + 0.06, 0.18, 0.16);
+                }
+                if (heavy) {
+                    // Extra tragic descending second step for ÷N / heavy loss
+                    this.tone(ctx, 'sawtooth', 196, 74, t + 0.12, 0.26, 0.22);
+                }
+                break;
+            }
+            case 'weapon_upgrade': {
+                const pitch = 1 + tier * 0.10;
+                // Metallic forge impact + plasma charge + heroic evolution chord + sparkles
+                this.tone(ctx, 'sine', 185, 50, t, 0.24, 0.36);
+                this.tone(ctx, 'square', 1140 * pitch, 1100 * pitch, t, 0.08, 0.15);
+                this.tone(ctx, 'triangle', 1720 * pitch, 1680 * pitch, t + 0.006, 0.13, 0.18);
+                this.sweepNoise(ctx, t, 0.18, 0.20, 3400, 900);
+                this.tone(ctx, 'sawtooth', 280 * pitch, 1120 * pitch, t + 0.04, 0.22, 0.16);
+                const climb = [523.25, 783.99, 1046.5, 1318.5, 1567.98];
+                for (let i = 0; i < climb.length; i++) {
+                    const hz = climb[i] * pitch;
+                    const at = t + 0.045 + i * 0.048;
+                    this.tone(ctx, 'triangle', hz, hz * 1.01, at, 0.17, 0.24);
+                    this.tone(ctx, 'sine', hz * 2, hz * 2.02, at + 0.01, 0.12, 0.11);
+                }
+                const finAt = t + 0.29;
+                this.tone(ctx, 'sine', 1567.98 * pitch, 1567.98 * pitch, finAt, 0.34, 0.20);
+                this.tone(ctx, 'sine', 2093.0 * pitch, 2349.32 * pitch, finAt + 0.05, 0.28, 0.16);
                 break;
             }
             case 'crate_break': {

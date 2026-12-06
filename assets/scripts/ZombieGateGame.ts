@@ -1075,6 +1075,11 @@ export class ZombieGateGame extends Component {
             && !this.controlPopupOpen
             && !this.paused
             && this.model.impact <= 0
+            && !this.model.squadDeltaFx
+            && !this.model.weaponFx
+            && !this.model.feverActive
+            && this.model.focusTimer <= 0
+            && this.model.shieldTimer <= 0
             && !this.renderDirty
         ) {
             const sig = combatHudFrameSignature(this.model, movePadState, hudState, this.playHeight);
@@ -1342,8 +1347,8 @@ export class ZombieGateGame extends Component {
     }
 
     private inHeroPreviewViewport(x: number, y: number): boolean {
-        if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen) return false;
-        if (this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
+        if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) return false;
+        if (this.outCtrl.heroDetailOpen || this.outCtrl.weaponDetailOpen || this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
             const vp = detailShowcaseViewport(this.playHeight);
             return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1;
         }
@@ -1492,15 +1497,17 @@ export class ZombieGateGame extends Component {
                 this.togglePause();
                 return;
             }
-            if (this.outCtrl.settingsOpen) {
+            if (this.outCtrl.settingsOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) {
                 this.outCtrl.settingsOpen = false;
+                this.outCtrl.stagesOpen = false;
+                this.outCtrl.archiveOpen = false;
                 this.outCtrl.resetConfirmPending = false;
                 this.renderDirty = true;
                 this.readyRendered = false;
                 this.syncOutOfMatchHitNodes();
                 return;
             }
-            if (this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
+            if (this.outCtrl.heroDetailOpen || this.outCtrl.weaponDetailOpen || this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
                 this.outCtrl.handleAction('detail-back');
                 this.renderDirty = true;
                 this.readyRendered = false;

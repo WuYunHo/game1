@@ -84,6 +84,10 @@ export type OutOfMatchState = {
     stagesOpen?: boolean;
     /** Whether the floating achievements/archive modal is currently open over the active page. */
     archiveOpen?: boolean;
+    /** Whether the floating hero detail modal is currently open over the hero roster. */
+    heroDetailOpen?: boolean;
+    /** Whether the floating weapon detail modal is currently open over the weapons screen. */
+    weaponDetailOpen?: boolean;
     /** 0-based page index inside the single-column archive modal list. */
     archivePage?: number;
     resetConfirmPending?: boolean;

@@ -101,26 +101,28 @@ export function drawUpgradeCelebrationFx(
             alpha: beamFade * 0.72,
         });
 
-        // Blazing pedestal energy disc
+        // Blazing pixel-block pedestal energy pad
         cmds.push({
             id: 'upfx-ped-glow',
-            kind: 'ellipse',
+            kind: 'rect',
             x: cx,
             y: pedY,
-            w: Math.round((isAwaken ? 460 : 380) * (0.7 + beamFade * 0.45)),
-            h: Math.round((isAwaken ? 104 : 84) * (0.7 + beamFade * 0.4)),
+            w: Math.round((isAwaken ? 440 : 360) * (0.7 + beamFade * 0.45) / 4) * 4,
+            h: Math.round((isAwaken ? 64 : 52) * (0.7 + beamFade * 0.4) / 4) * 4,
             fill: primary,
-            alpha: beamFade * 0.46,
+            alpha: beamFade * 0.40,
+            radius: 0,
         });
         cmds.push({
             id: 'upfx-ped-core',
-            kind: 'ellipse',
+            kind: 'rect',
             x: cx,
             y: pedY,
-            w: Math.round(220 * (0.65 + beamFade * 0.4)),
-            h: Math.round(46 * (0.65 + beamFade * 0.4)),
+            w: Math.round(216 * (0.65 + beamFade * 0.4) / 4) * 4,
+            h: Math.round(28 * (0.65 + beamFade * 0.4) / 4) * 4,
             fill: '#ffffff',
-            alpha: beamFade * 0.68,
+            alpha: beamFade * 0.65,
+            radius: 0,
         });
     }
 
@@ -160,9 +162,9 @@ export function drawUpgradeCelebrationFx(
         }
     }
 
-    // 4. Staggered Hollow Neon Shockwave Rings (segmented vector lines so center model stays blazing bright!)
+    // 4. Staggered Pixel-Stepped Hollow Neon Shockwave Rings
     const ringCount = isAwaken ? 4 : 3;
-    const ringSegs = 20;
+    const ringDots = 24;
     for (let r = 0; r < ringCount; r++) {
         const delay = r * 0.085;
         if (t < delay) continue;
@@ -173,35 +175,40 @@ export function drawUpgradeCelebrationFx(
         const ry = rx * (r % 2 === 0 ? 0.90 : 0.32);
         const rcy = r % 2 === 0 ? cy : pedY;
         const col = r === 0 ? '#ffffff' : r === 1 ? primary : r === 2 ? secondary : tertiary;
-        // Subtle luminous inner aura glow (bright additive tint, never dark!)
+        const dotS = Math.max(4, Math.round((1 - ru) * (isAwaken ? 12 : 9) / 2) * 2);
         cmds.push({
             id: `upfx-ring-${r}`,
-            kind: 'ellipse',
+            kind: 'rect',
             x: cx,
             y: rcy,
-            w: Math.round(rx * 2),
-            h: Math.round(ry * 2),
+            w: Math.round(rx * 1.8),
+            h: Math.round(ry * 1.6),
             fill: col,
-            alpha: (1 - ru) * (isAwaken ? 0.16 : 0.12),
+            alpha: (1 - ru) * (isAwaken ? 0.14 : 0.10),
+            radius: 0,
         });
-        // Crisp hollow neon shockwave perimeter ring
-        const lw = Math.max(1.8, (1 - ru) * (isAwaken ? 6.5 : 4.8));
-        const rimAlpha = (1 - ru) * 0.94;
-        for (let s = 0; s < ringSegs; s++) {
-            const a0 = (s / ringSegs) * Math.PI * 2;
-            const a1 = ((s + 1) / ringSegs) * Math.PI * 2;
-            cmds.push({
-                id: `upfx-ring-rim-${r}-${s}`,
-                kind: 'line',
-                x: Math.round(cx + Math.cos(a0) * rx),
-                y: Math.round(rcy + Math.sin(a0) * ry),
-                x2: Math.round(cx + Math.cos(a1) * rx),
-                y2: Math.round(rcy + Math.sin(a1) * ry),
-                stroke: col,
-                line: lw,
-                alpha: rimAlpha,
+        const ringSub: DrawCommand[] = [];
+        for (let s = 0; s < ringDots; s++) {
+            const a = (s / ringDots) * Math.PI * 2;
+            const px = Math.round((cx + Math.cos(a) * rx) / 4) * 4;
+            const py = Math.round((rcy + Math.sin(a) * ry) / 4) * 4;
+            ringSub.push({
+                id: `upfx-ring-dot-${r}-${s}`,
+                kind: 'rect',
+                x: px,
+                y: py,
+                w: dotS,
+                h: dotS,
+                fill: col,
+                radius: 0,
             });
         }
+        cmds.push({
+            id: `upfx-ring-rim-${r}`,
+            kind: 'graphicsBatch',
+            fill: `upfxr:${r}:${Math.round(rx)}:${dotS}:${col}`,
+            graphicsCommands: ringSub,
+        });
     }
 
     // 5. Batched Explosive Sparks + Spiraling Double-Helix Embers + Twinkling Pixel Stars
@@ -299,16 +306,17 @@ export function drawUpgradeCelebrationFx(
         const bannerW = Math.round(Math.min(640, (isAwaken ? 580 : 532) * overshoot));
         const bannerH = Math.round((isAwaken ? 98 : 88) * Math.min(1.08, overshoot));
 
-        // Radiant holographic aura behind banner
+        // Radiant pixel-block aura behind banner
         cmds.push({
             id: 'upfx-ban-aura',
-            kind: 'ellipse',
+            kind: 'rect',
             x: cx,
             y: bannerY,
-            w: bannerW + 96,
-            h: bannerH + 44,
+            w: bannerW + 56,
+            h: bannerH + 28,
             fill: primary,
-            alpha: bannerAlpha * (isAwaken ? 0.36 : 0.26),
+            alpha: bannerAlpha * (isAwaken ? 0.30 : 0.22),
+            radius: 0,
         });
 
         framePlaque(
@@ -324,13 +332,13 @@ export function drawUpgradeCelebrationFx(
             { raised: true, pixelDots: true, lipHeight: 6 },
         );
 
-        // Swept neon speed wings flanking the banner
+        // Chunky pixel speed wings flanking the banner
         const wingX0 = cx - bannerW * 0.5;
         const wingX1 = cx + bannerW * 0.5;
-        cmds.push({ id: 'upfx-wl0', kind: 'line', x: wingX0 - 38, y: bannerY - 10, x2: wingX0 - 8, y2: bannerY - 10, stroke: secondary, line: 3, alpha: bannerAlpha });
-        cmds.push({ id: 'upfx-wl1', kind: 'line', x: wingX0 - 24, y: bannerY + 10, x2: wingX0 - 6, y2: bannerY + 10, stroke: primary, line: 2.5, alpha: bannerAlpha });
-        cmds.push({ id: 'upfx-wr0', kind: 'line', x: wingX1 + 8, y: bannerY - 10, x2: wingX1 + 38, y2: bannerY - 10, stroke: secondary, line: 3, alpha: bannerAlpha });
-        cmds.push({ id: 'upfx-wr1', kind: 'line', x: wingX1 + 6, y: bannerY + 10, x2: wingX1 + 24, y2: bannerY + 10, stroke: primary, line: 2.5, alpha: bannerAlpha });
+        cmds.push({ id: 'upfx-wl0', kind: 'rect', x: Math.round(wingX0 - 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
+        cmds.push({ id: 'upfx-wl1', kind: 'rect', x: Math.round(wingX0 - 16), y: bannerY + 10, w: 20, h: 4, fill: primary, alpha: bannerAlpha, radius: 0 });
+        cmds.push({ id: 'upfx-wr0', kind: 'rect', x: Math.round(wingX1 + 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
+        cmds.push({ id: 'upfx-wr1', kind: 'rect', x: Math.round(wingX1 + 16), y: bannerY + 10, w: 20, h: 4, fill: primary, alpha: bannerAlpha, radius: 0 });
 
         // Chromatic-split headline text
         const titleSize = Math.round((isAwaken ? 27 : 24) * Math.min(1.12, overshoot));

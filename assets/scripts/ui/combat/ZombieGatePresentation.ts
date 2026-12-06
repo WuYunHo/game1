@@ -23,6 +23,9 @@ import {
 import {
     getSafeAreaInsets, setSafeAreaInsets, type SafeAreaInsets,
 } from '../SafeArea';
+import {
+    PX_OUTLINE, pushCyberPixelOctagon, pushCyberPixelPlate,
+} from '../CyberPixelPrimitives';
 
 export type { LeaderboardRowView, LeaderboardTab, ControlMode, SafeAreaInsets };
 export {
@@ -152,10 +155,10 @@ function buildFloorTiles(floorSnap: number): DrawCommand[] {
         for (let col = 0; col < BOARD_COLS; col++) {
             const isBorder = col === BORDER_LEFT || col === BORDER_RIGHT;
             const dark = (row + col) % 2 === 0;
-            // Gilded Obsidian cool matte charcoal flagstones — quiet contrast so sprites & gold/cyan effects pop.
+            // Bright neutral monochrome concrete flagstones — clean contrast so colorful sprites & effects pop.
             const fill = isBorder
-                ? (dark ? '#0b0e14' : '#0f131b')
-                : (dark ? '#1c2230' : '#212838');
+                ? (dark ? '#2d2e33' : '#35363c')
+                : (dark ? '#4c4e54' : '#55575e');
             pushFloor(`f-${row}-${col}`, colToX(col), y, tw, th, fill);
         }
     }
@@ -275,25 +278,20 @@ export function composeZombieGate(
             });
         }
 
+        drawShockwaves(cmds, model, cameraY);
         drawSquad(cmds, model, cameraY);
         drawWorldParticles(cmds, model, cameraY);
+        drawVoxelDebris2d(cmds, model, cameraY);
         for (const f of model.feedback) drawFeedback(cmds, f, cameraY);
     }
 
+    drawCombatScreenFx(cmds, model);
     drawHud(cmds, model, hover, leaderboard.open, movePad, combatHud);
-
-    if (model.feverActive && model.phase === 'playing') {
-        const pulse = 0.16 + Math.abs(Math.sin(model.clock * 8)) * 0.16;
-        cmds.push(
-            { id: 'fever-edge-l', kind: 'rect', x: 7, y: H * 0.5, w: 14, h: H, fill: '#ffe566', alpha: pulse, radius: 0 },
-            { id: 'fever-edge-r', kind: 'rect', x: W - 7, y: H * 0.5, w: 14, h: H, fill: '#ffe566', alpha: pulse, radius: 0 },
-        );
-    }
 
     if (model.impact > 0) {
         cmds.push({
             id: 'impact', kind: 'rect',
-            x: W / 2, y: H / 2, w: W, h: H, fill: '#b42828', alpha: 0.18 * model.impact,
+            x: W / 2, y: H / 2, w: W, h: H, fill: '#b42828', alpha: 0.22 * model.impact,
         });
     }
 
@@ -664,23 +662,286 @@ export function squadLayoutBottom(count: number, stackY: number): number {
     return squadOffset(n - 1, 1, stackY).oy;
 }
 
+function drawShockwaves(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number) {
+    if (model.shockwaves.length === 0) return;
+    const lanePx = W / ZG_RULES.laneCount;
+    const segs = 12;
+    for (let i = 0; i < model.shockwaves.length; i++) {
+        const sw = model.shockwaves[i];
+        const t = Math.max(0, Math.min(1, sw.life / Math.max(1e-4, sw.maxLife)));
+        const cx = laneToX(sw.col);
+        const cy = worldToScreenY(sw.y, cameraY);
+        if (cy < -160 || cy > H + 160) continue;
+        if (sw.style === 'pillar') {
+            const beamW = Math.max(12, Math.round(sw.radius * lanePx * 0.36 * (0.45 + t * 0.7)));
+            const beamH = Math.round(220 + (1 - t) * 180);
+            cmds.push({
+                id: `combat-sw-p-${sw.id}`,
+                kind: 'rect',
+                x: cx,
+                y: cy - beamH * 0.42,
+                w: beamW,
+                h: beamH,
+                fill: sw.color,
+                alpha: t * 0.36,
+                radius: 0,
+            });
+            cmds.push({
+                id: `combat-sw-pc-${sw.id}`,
+                kind: 'rect',
+                x: cx,
+                y: cy - beamH * 0.42,
+                w: Math.max(4, Math.round(beamW * 0.36)),
+                h: beamH,
+                fill: '#ffffff',
+                alpha: t * 0.62,
+                radius: 0,
+            });
+            continue;
+        }
+        const rx = sw.radius * lanePx * 0.44;
+        const ry = rx * 0.48;
+        cmds.push({
+            id: `combat-sw-g-${sw.id}`,
+            kind: 'ellipse',
+            x: cx,
+            y: cy,
+            w: Math.round(rx * 2),
+            h: Math.round(ry * 2),
+            fill: sw.color,
+            alpha: t * 0.14,
+        });
+        const lw = Math.max(1.5, t * 4.5);
+        for (let s = 0; s < segs; s++) {
+            const a0 = (s / segs) * Math.PI * 2;
+            const a1 = ((s + 1) / segs) * Math.PI * 2;
+            cmds.push({
+                id: `combat-sw-r-${sw.id}-${s}`,
+                kind: 'line',
+                x: Math.round(cx + Math.cos(a0) * rx),
+                y: Math.round(cy + Math.sin(a0) * ry),
+                x2: Math.round(cx + Math.cos(a1) * rx),
+                y2: Math.round(cy + Math.sin(a1) * ry),
+                stroke: sw.color,
+                line: lw,
+                alpha: t * 0.90,
+            });
+        }
+    }
+}
+
+function drawVoxelDebris2d(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number) {
+    if (model.voxelDebris.length === 0) return;
+    const lanePx = W / ZG_RULES.laneCount;
+    const graphicsCommands: DrawCommand[] = [];
+    for (let i = 0; i < model.voxelDebris.length; i++) {
+        const v = model.voxelDebris[i];
+        const t = Math.max(0, Math.min(1, v.life / Math.max(1e-4, v.maxLife)));
+        const px = laneToX(v.col) + v.ox * lanePx * 0.50;
+        const py = worldToScreenY(v.y, cameraY) - v.h * 26;
+        if (py < -40 || py > H + 40) continue;
+        const s = Math.max(3, Math.round(v.size * 44 * (0.4 + t * 0.65)));
+        graphicsCommands.push({
+            id: `vd-${v.id}`,
+            kind: 'rect',
+            x: Math.round(px),
+            y: Math.round(py),
+            w: s,
+            h: s,
+            fill: v.color,
+            radius: 0,
+        });
+    }
+    if (graphicsCommands.length === 0) return;
+    cmds.push({
+        id: 'voxelDebris2d',
+        kind: 'graphicsBatch',
+        x: W / 2,
+        y: H / 2,
+        w: W,
+        h: H,
+        graphicsCommands,
+    });
+}
+
+/**
+ * Full-screen & HUD-layer combat VFX (active in both Cocos 3D and Canvas 2D):
+ * - Weapon evolution sleek banner + plasma edge rails
+ * - Squad gain/loss edge pulse rails
+ * - Fever / Focus / Shield speedlines
+ */
+function drawCombatScreenFx(cmds: DrawCommand[], model: ZombieGateModel) {
+    if (model.phase !== 'playing') return;
+    const safe = getSafeAreaInsets();
+    const topOff = safe.top;
+
+    // 1. Active state ambient cyber edge rails (Fever / Focus / Shield)
+    if (model.feverActive || model.focusTimer > 0 || model.shieldTimer > 0) {
+        const pulse = 0.14 + Math.abs(Math.sin(model.clock * 8.5)) * 0.16;
+        const edgeCol = model.feverActive ? '#ffe566' : model.focusTimer > 0 ? '#ff9a4d' : '#00f0ff';
+        cmds.push(
+            { id: 'fever-edge-l', kind: 'rect', x: 7, y: H * 0.5, w: 14, h: H, fill: edgeCol, alpha: pulse, radius: 0 },
+            { id: 'fever-edge-r', kind: 'rect', x: W - 7, y: H * 0.5, w: 14, h: H, fill: edgeCol, alpha: pulse, radius: 0 },
+        );
+        // Animated vertical neon speedlines along screen edges
+        for (let k = 0; k < 4; k++) {
+            const phase = (model.clock * 2.8 + k * 0.27) % 1;
+            const sy = Math.round(phase * H);
+            const len = 64 + (k % 2) * 34;
+            cmds.push(
+                { id: `combat-spd-l-${k}`, kind: 'line', x: 16 + (k % 2) * 6, y: sy, x2: 16 + (k % 2) * 6, y2: sy + len, stroke: edgeCol, line: 2, alpha: 0.45 },
+                { id: `combat-spd-r-${k}`, kind: 'line', x: W - 16 - (k % 2) * 6, y: H - sy, x2: W - 16 - (k % 2) * 6, y2: H - sy + len, stroke: edgeCol, line: 2, alpha: 0.45 },
+            );
+        }
+    }
+
+    // 2. Squad increase / decrease reactive screen-edge burst
+    const sqFx = model.squadDeltaFx;
+    if (sqFx && sqFx.timer > 0) {
+        const u = 1 - sqFx.timer / Math.max(1e-4, sqFx.maxTimer);
+        if (u < 0.55) {
+            const fade = Math.pow(1 - u / 0.55, 1.5);
+            const gain = sqFx.delta > 0;
+            const col = gain
+                ? (sqFx.kind === 'mul' ? '#45b8ff' : sqFx.kind === 'boss' ? '#ffe566' : '#3cf0ae')
+                : (sqFx.kind === 'div' ? '#d966ff' : '#ff2a6d');
+            const wEdge = gain ? (sqFx.kind === 'mul' ? 16 : 10) : 14;
+            cmds.push(
+                { id: 'sqfx-edge-l', kind: 'rect', x: wEdge * 0.5, y: H * 0.5, w: wEdge, h: H, fill: col, alpha: fade * 0.46, radius: 0 },
+                { id: 'sqfx-edge-r', kind: 'rect', x: W - wEdge * 0.5, y: H * 0.5, w: wEdge, h: H, fill: col, alpha: fade * 0.46, radius: 0 },
+            );
+        }
+    }
+
+    // 3. Weapon evolution celebration banner & radiant side plasma flash
+    const wpFx = model.weaponFx;
+    if (wpFx && wpFx.timer > 0) {
+        const u = 1 - wpFx.timer / Math.max(1e-4, wpFx.maxTimer);
+        const col = wpFx.color || '#ffe566';
+        if (u < 0.25) {
+            const flashA = Math.pow(1 - u / 0.25, 1.6) * 0.30;
+            cmds.push({ id: 'wpfx-flash', kind: 'rect', x: W * 0.5, y: H * 0.5, w: W, h: H, fill: col, alpha: flashA, radius: 0 });
+        }
+        const inEnv = Math.min(1, (u + 0.04) / 0.18);
+        const outEnv = u > 0.72 ? Math.min(1, (u - 0.72) / 0.28) : 0;
+        const alpha = inEnv * (1 - outEnv);
+        if (alpha > 0.04) {
+            const overshoot = inEnv < 1 ? 0.65 + 0.48 * Math.sin(inEnv * Math.PI * 0.72) : 1;
+            const banY = Math.round(190 + topOff - outEnv * 18);
+            const banW = Math.round(420 * overshoot);
+            const banH = Math.round(62 * Math.min(1.06, overshoot));
+            cmds.push({
+                id: 'wpfx-ban-aura',
+                kind: 'rect',
+                x: W * 0.5,
+                y: banY,
+                w: banW + 52,
+                h: banH + 22,
+                fill: col,
+                alpha: alpha * 0.22,
+                radius: 0,
+            });
+            cmds.push({
+                id: 'wpfx-ban-ol',
+                kind: 'rect',
+                x: W * 0.5,
+                y: banY,
+                w: banW + 8,
+                h: banH + 8,
+                fill: PX_OUTLINE,
+                alpha: alpha * 0.96,
+                radius: 0,
+            });
+            cmds.push({
+                id: 'wpfx-ban-bg',
+                kind: 'rect',
+                x: W * 0.5,
+                y: banY,
+                w: banW,
+                h: banH,
+                fill: '#0c1322',
+                stroke: col,
+                line: 3,
+                alpha: alpha * 0.94,
+                radius: 0,
+            });
+            cmds.push(
+                { id: 'wpfx-wl', kind: 'rect', x: Math.round(W * 0.5 - banW * 0.5 - 22), y: banY, w: 28, h: 4, fill: '#00f0ff', alpha, radius: 0 },
+                { id: 'wpfx-wr', kind: 'rect', x: Math.round(W * 0.5 + banW * 0.5 + 22), y: banY, w: 28, h: 4, fill: '#ffe566', alpha, radius: 0 },
+            );
+            cmds.push({
+                id: 'wpfx-ban-glc',
+                kind: 'text',
+                x: W * 0.5 + 2.5,
+                y: banY - 10,
+                text: `✦ 武器进化 · ${wpFx.name} ✦`,
+                size: 21,
+                bold: true,
+                fill: '#00f0ff',
+                alpha: alpha * 0.72,
+            });
+            cmds.push({
+                id: 'wpfx-ban-txt',
+                kind: 'text',
+                x: W * 0.5,
+                y: banY - 10,
+                text: `✦ 武器进化 · ${wpFx.name} ✦`,
+                size: 21,
+                bold: true,
+                fill: '#fff5cc',
+                alpha,
+            });
+            cmds.push({
+                id: 'wpfx-ban-sub',
+                kind: 'text',
+                x: W * 0.5,
+                y: banY + 16,
+                text: `▲ 弹幕火力飙升 · ${wpFx.tier + 1}阶形态激活 ▲`,
+                size: 13,
+                bold: true,
+                fill: col,
+                alpha,
+            });
+        }
+    }
+}
+
 function drawSquad(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number) {
     const x = laneToX(model.displayCol);
     const y = worldToScreenY(model.playerY, cameraY);
     const visual = Math.min(model.unitCount, 8);
     const weapon = model.weapon;
-    const size = FISH_DRAW_PX;
-    const stackX = Math.round(size * 0.38);
-    const stackY = Math.round(size * 0.34);
+    const popBoost = model.squadPopTimer > 0 ? Math.sin(Math.min(1, model.squadPopTimer / 0.45) * Math.PI) * 0.24 : 0;
+    const hurtShakeX = model.squadHurtTimer > 0 ? Math.sin(model.clock * 70) * 6 * (model.squadHurtTimer / 0.42) : 0;
+    const size = Math.round(FISH_DRAW_PX * (1 + popBoost));
+    const stackX = Math.round(FISH_DRAW_PX * 0.38);
+    const stackY = Math.round(FISH_DRAW_PX * 0.34);
     // Anchor foot + weapon pips under the whole formation, not under the leader alone.
     const stackBottom = squadLayoutBottom(visual, stackY);
-    const footY = y + stackBottom + size * 0.42;
+    const footY = y + stackBottom + FISH_DRAW_PX * 0.42;
     const pipY = footY + 22;
 
+    if (model.squadPopTimer > 0) {
+        const a = Math.min(1, model.squadPopTimer / 0.40);
+        const auraCol = model.weaponFx ? model.weaponFx.color : '#3cf0ae';
+        cmds.push({
+            id: 'squad-gain-aura', kind: 'ellipse',
+            x, y: y + stackBottom * 0.35, w: Math.round(TILE_W * (2.2 + (1 - a) * 1.4)), h: Math.round(FISH_DRAW_PX * 1.35),
+            fill: auraCol, alpha: a * 0.32,
+        });
+    }
+    if (model.squadHurtTimer > 0) {
+        const a = Math.min(1, model.squadHurtTimer / 0.38);
+        cmds.push({
+            id: 'squad-hurt-aura', kind: 'ellipse',
+            x: x + hurtShakeX, y: y + stackBottom * 0.35, w: Math.round(TILE_W * 2.1), h: Math.round(FISH_DRAW_PX * 1.35),
+            fill: '#ff2a6d', alpha: a * 0.38,
+        });
+    }
     if (model.shieldTimer > 0) {
         cmds.push({
             id: 'squad-shield', kind: 'ellipse',
-            x, y: y + stackBottom * 0.35, w: TILE_W * 1.85, h: size * 1.45,
+            x, y: y + stackBottom * 0.35, w: TILE_W * 1.85, h: FISH_DRAW_PX * 1.45,
             fill: '#64f5ec', alpha: 0.25, stroke: '#9dfffa', line: 3,
         });
     }
@@ -690,13 +951,22 @@ function drawSquad(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number)
         const { ox, oy } = squadOffset(i, stackX, stackY);
         cmds.push({
             id: `unit-${i}`, kind: 'image',
-            x: Math.round(x + ox), y: Math.round(y + oy), w: size, h: size, asset: heroAsset,
+            x: Math.round(x + ox + hurtShakeX), y: Math.round(y + oy), w: size, h: size, asset: heroAsset,
         });
     }
     if (visual > 0 && model.weaponAsset) {
+        const wpPop = model.weaponFx ? Math.sin(Math.min(1, model.weaponFx.timer / model.weaponFx.maxTimer) * Math.PI) * 18 : 0;
+        const wpSize = Math.round(34 + wpPop);
+        if (model.weaponFx) {
+            cmds.push({
+                id: 'unit-weapon-glow', kind: 'ellipse',
+                x: Math.round(x + size * 0.42 + hurtShakeX), y: Math.round(y + 2),
+                w: wpSize + 24, h: wpSize + 24, fill: model.weaponFx.color, alpha: 0.45,
+            });
+        }
         cmds.push({
             id: 'unit-weapon-0', kind: 'image',
-            x: Math.round(x + size * 0.42), y: Math.round(y + 2), w: 34, h: 34, asset: model.weaponAsset,
+            x: Math.round(x + size * 0.42 + hurtShakeX), y: Math.round(y + 2), w: wpSize, h: wpSize, asset: model.weaponAsset,
         });
     }
     if (model.unitCount > 8) {
@@ -750,76 +1020,7 @@ function inferPixelLip(fill: string): string {
 }
 
 /**
- * Emits horizontal scan-slices forming an asymmetric 45° Cyberpunk chamfered plate
- * (top-left and bottom-right corners clipped) inside a single batched Graphics call.
- */
-function pushCombatCyberSlices(
-    target: DrawCommand[],
-    idPrefix: string,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    cut: number,
-    fill: string,
-    step = 1,
-) {
-    const hw = w * 0.5;
-    const hh = h * 0.5;
-    const x0 = x - hw;
-    const y0 = y - hh;
-    const c = Math.max(0, Math.min(Math.floor(cut), Math.floor(Math.min(w, h) * 0.42)));
-    let idx = 0;
-
-    for (let dy = 0; dy < c; dy += step) {
-        const sh = Math.min(step, c - dy);
-        const trimL = Math.max(0, c - dy - sh * 0.5);
-        const sw = Math.max(1, w - trimL);
-        target.push({
-            id: `${idPrefix}-t${idx++}`,
-            kind: 'rect',
-            x: x0 + trimL + sw * 0.5,
-            y: y0 + dy + sh * 0.5,
-            w: sw,
-            h: sh + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-
-    const midH = h - c * 2;
-    if (midH > 0) {
-        target.push({
-            id: `${idPrefix}-m`,
-            kind: 'rect',
-            x,
-            y,
-            w,
-            h: midH + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-
-    for (let dy = 0; dy < c; dy += step) {
-        const sh = Math.min(step, c - dy);
-        const trimR = Math.max(0, dy + sh * 0.5);
-        const sw = Math.max(1, w - trimR);
-        target.push({
-            id: `${idPrefix}-b${idx++}`,
-            kind: 'rect',
-            x: x0 + sw * 0.5,
-            y: y + hh - c + dy + sh * 0.5,
-            w: sw,
-            h: sh + 0.5,
-            fill,
-            radius: 0,
-        });
-    }
-}
-
-/**
- * Cyberpunk × Gilded Obsidian asymmetric 45° chamfered plaque & button renderer
+ * Cyberpunk Pixel-Art stepped-chamfered plaque & button renderer
  * for combat modals (Leaderboard, Control Mode, Pause, Ready/Result).
  */
 function pushPixelPlaque(
@@ -842,111 +1043,76 @@ function pushPixelPlaque(
     const ry = Math.round(y);
     const rw = Math.round(w);
     const rh = Math.round(h);
-    const x0 = rx - rw * 0.5;
-    const x1 = rx + rw * 0.5;
-    const y0 = ry - rh * 0.5;
-    const y1 = ry + rh * 0.5;
-    const cut = Math.max(7, Math.min(18, Math.round(Math.min(rw, rh) * (isButton ? 0.22 : 0.08))));
     const lowFill = fill.toLowerCase();
     const isGoldCta = lowFill === '#b88422' || lowFill === '#cf972e';
     const isActiveTeal = lowFill === '#143f4d' || lowFill === '#0e2c3a';
     const isDisabled = lowFill === '#141822' || lowFill === '#121621';
 
     const rimTL = isDisabled
-        ? '#242c3e'
+        ? '#585a63'
         : isGoldCta
-            ? '#f5d27a'
+            ? '#f5d882'
             : isActiveTeal || border.toLowerCase() === '#f5d27a' || border.toLowerCase() === '#d9ab4c'
-                ? '#00f0ff'
+                ? '#5ce6f0'
                 : border;
     const rimBR = isDisabled
-        ? '#242c3e'
+        ? '#585a63'
         : isGoldCta
-            ? '#00f0ff'
+            ? '#5ce6f0'
             : isActiveTeal || border.toLowerCase() === '#f5d27a' || border.toLowerCase() === '#d9ab4c'
-                ? '#f5d27a'
-                : '#3f537a';
+                ? '#f5d882'
+                : '#989ba3';
 
     const coreFill = isGoldCta
-        ? (lowFill === '#cf972e' ? '#8f6416' : '#785212')
+        ? (lowFill === '#cf972e' ? '#b88228' : '#a1701e')
         : lowFill === '#161b26'
-            ? '#0c101a'
+            ? '#2f3036'
             : lowFill === '#1e2433'
-                ? '#121929'
+                ? '#3e4047'
                 : lowFill === '#2a3247'
-                    ? '#17263a'
+                    ? '#4d4f57'
                     : fill;
-    const bezelCol = isDisabled ? '#181e2c' : isGoldCta ? '#3d2908' : '#102938';
+    const bezelCol = isDisabled ? '#2c2d33' : isGoldCta ? '#5c4114' : '#484a52';
 
     if (isButton && !isDisabled && (isGoldCta || isActiveTeal)) {
         cmds.push({
             id: `${id}-aura`,
             kind: 'rect',
             x: rx,
-            y: ry + 1,
-            w: rw + 8,
-            h: rh + 6,
+            y: ry + 2,
+            w: rw + 12,
+            h: rh + 12,
             fill: isGoldCta ? '#f5d27a' : '#00f0ff',
-            alpha: 0.13,
-            radius: 4,
-        });
-    }
-
-    const sub: DrawCommand[] = [];
-    if (!recessed) {
-        pushCombatCyberSlices(sub, `${id}-sh`, rx + 1, ry + 4, rw + 2, rh, cut, '#04060a', 2);
-    }
-    pushCombatCyberSlices(sub, `${id}-bd`, rx, ry, rw, rh, cut, bezelCol, 1);
-    pushCombatCyberSlices(sub, `${id}-in`, rx, ry, Math.max(8, rw - 4), Math.max(8, rh - 4), Math.max(4, cut - 2), coreFill, 1);
-
-    if (!isDisabled && rh >= 32) {
-        sub.push({
-            id: `${id}-laser`,
-            kind: 'rect',
-            x: rx + cut * 0.35,
-            y: y0 + 3,
-            w: Math.max(20, rw - cut - 14),
-            h: isButton ? 2.5 : 2,
-            fill: isGoldCta ? (hi ?? '#fff4cc') : rimTL,
+            alpha: 0.15,
             radius: 0,
         });
     }
-    if (!isDisabled && rw >= 60 && rh >= 36) {
-        sub.push({
-            id: `${id}-led`,
-            kind: 'rect',
-            x: x0 + 10,
-            y: y1 - 9,
-            w: 5,
-            h: 5,
-            fill: isGoldCta ? '#ff2a6d' : '#00f0ff',
-            radius: 0,
-        });
-    }
-    if (isButton && !isDisabled && rw >= 240 && rh >= 56) {
-        const barY = y1 - 8;
-        sub.push(
-            { id: `${id}-tb0`, kind: 'rect', x: rx - 42, y: barY, w: 14, h: 3, fill: '#ff2a6d', radius: 0 },
-            { id: `${id}-tb1`, kind: 'rect', x: rx + 2, y: barY, w: 58, h: 3, fill: '#00f0ff', radius: 0 },
-            { id: `${id}-tb2`, kind: 'rect', x: rx + 46, y: barY, w: 18, h: 3, fill: '#f5d27a', radius: 0 },
-        );
-    }
 
-    cmds.push({
-        id: `${id}-body`,
-        kind: 'graphicsBatch',
-        fill: `cpx:${rx}:${ry}:${rw}:${rh}:${cut}:${coreFill}:${rimTL}:${rimBR}:${isButton ? 1 : 0}`,
-        graphicsCommands: sub,
+    const pixel = cfg.pixel ?? (Math.min(rw, rh) <= 44 ? 3 : 4);
+    const steps = Math.min(rw, rh) >= 180 ? 4 : Math.min(rw, rh) >= 64 ? 3 : 2;
+    const lipH = recessed ? 0 : Math.max(3, Math.round(cfg.lipHeight ?? (isButton ? 5 : 6)));
+
+    pushCyberPixelPlate(cmds, `${id}-body`, {
+        x: rx,
+        y: ry,
+        w: rw,
+        h: rh,
+        fill: coreFill,
+        rimTL,
+        rimBR,
+        hiColor: !isDisabled ? (isGoldCta ? (hi ?? '#fff4cc') : hi) : undefined,
+        laserColor: !isDisabled && rh >= 32 ? (isGoldCta ? (hi ?? '#fff4cc') : rimTL) : undefined,
+        bezelColor: bezelCol,
+        lipColor: cfg.lip ?? inferPixelLip(fill),
+        lipHeight: lipH,
+        pixel,
+        steps,
+        shadow: !recessed,
+        ledColor: !isDisabled && rw >= 60 && rh >= 36 ? (isGoldCta ? '#ff2a6d' : '#00f0ff') : undefined,
+        telemetryColors: isButton && !isDisabled && rw >= 240 && rh >= 56
+            ? ['#ff2a6d', '#00f0ff', '#f5d27a']
+            : undefined,
     });
-
-    const lwMain = isButton ? 2 : 1.5;
-    const lwDiag = isButton ? 2.5 : 2;
-    cmds.push({ id: `${id}-e-tl`, kind: 'line', x: x0, y: y0 + cut, x2: x0 + cut, y2: y0, stroke: rimTL, line: lwDiag });
-    cmds.push({ id: `${id}-e-t`, kind: 'line', x: x0 + cut, y: y0, x2: x1, y2: y0, stroke: rimTL, line: lwMain, alpha: 0.92 });
-    cmds.push({ id: `${id}-e-l`, kind: 'line', x: x0, y: y0 + cut, x2: x0, y2: y1, stroke: rimTL, line: 1.5, alpha: 0.72 });
-    cmds.push({ id: `${id}-e-r`, kind: 'line', x: x1, y: y0, x2: x1, y2: y1 - cut, stroke: rimBR, line: 1.5, alpha: 0.78 });
-    cmds.push({ id: `${id}-e-br`, kind: 'line', x: x1, y: y1 - cut, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwDiag });
-    cmds.push({ id: `${id}-e-b`, kind: 'line', x: x0, y: y1, x2: x1 - cut, y2: y1, stroke: rimBR, line: lwMain, alpha: 0.88 });
 }
 
 /** Crisp shadowed floating text directly over the battlefield (no box required). */
@@ -984,7 +1150,7 @@ function pushCombatSoulFlames(cmds: DrawCommand[], id: string, cx: number, cy: n
     });
 }
 
-/** Circular skill button: opaque only (alpha would split Graphics batches). */
+/** Pixel-art weapon tier pip (hard black outline + stepped neon core). */
 function pushPixelRing(
     cmds: DrawCommand[],
     id: string,
@@ -994,14 +1160,21 @@ function pushPixelRing(
     accent: string,
     lit: boolean,
 ) {
+    const s = Math.round(size);
     cmds.push({
-        id: `${id}-out`, kind: 'ellipse',
-        x, y, w: size + 6, h: size + 6, fill: '#141414',
+        id: `${id}-out`, kind: 'rect',
+        x, y, w: s + 6, h: s + 6, fill: PX_OUTLINE, radius: 0,
     });
     cmds.push({
-        id: `${id}-disk`, kind: 'ellipse',
-        x, y, w: size, h: size, fill: lit ? accent : '#3a3a3a',
+        id: `${id}-disk`, kind: 'rect',
+        x, y, w: s, h: s, fill: lit ? accent : '#242e42', radius: 0,
     });
+    if (lit) {
+        cmds.push({
+            id: `${id}-hi`, kind: 'rect',
+            x, y: y - Math.round(s * 0.5) + 3, w: Math.max(4, s - 6), h: 3, fill: '#ffffff', radius: 0,
+        });
+    }
 }
 
 /** Plaques already have black chrome — one Label is enough (9× outline killed FPS). */
@@ -1023,7 +1196,9 @@ function drawFeedback(cmds: DrawCommand[], f: Feedback, cameraY: number) {
     const size = f.kind === 'damage' ? 22 : f.kind === 'gate' ? 28 : 24;
     const fill = f.kind === 'damage' ? '#ffe566'
         : f.good ? '#9dffb0' : '#ff8f8f';
-    const x = laneToX(f.col);
+    const rawX = laneToX(f.col);
+    const estHalfW = Math.min(260, Math.round(f.text.length * size * 0.44) + 18);
+    const x = Math.max(estHalfW, Math.min(W - estHalfW, rawX));
     const y = worldToScreenY(f.y, cameraY) - 28 - rise;
     const alpha = Math.min(1, t * 1.4);
     // Single shadow offset, not 8-way outline (Label storm).
@@ -1050,68 +1225,126 @@ function drawHud(
     const leftOff = safe.left;
     const inCombat = model.phase === 'playing' || model.phase === 'intro';
 
-    // Top-left: Floating Cyberpunk circular hero orb + angled cyan/gold squad wing readout
+    // Top-left: Cyberpunk Pixel-Art octagonal hero pod + stepped-pixel squad counter wing
     const avX = 48 + leftOff;
     const avY = 44 + topOff;
-    cmds.push({
-        id: 'hudUnitsPill', kind: 'rect',
-        x: avX + 58, y: avY, w: 108, h: 38,
-        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.78,
+    const sqFx = model.squadDeltaFx;
+    const sqActive = Boolean(sqFx && sqFx.timer > 0);
+    const sqGain = Boolean(sqFx && sqFx.delta > 0);
+    const sqT = sqFx ? Math.max(0, Math.min(1, sqFx.timer / Math.max(1e-4, sqFx.maxTimer))) : 0;
+    const sqPop = sqActive ? Math.sin(Math.min(1, (1 - sqT) / 0.35) * Math.PI) : 0;
+    const sqShakeX = sqActive && !sqGain ? Math.round(Math.sin(model.clock * 72) * 4 * sqT) : 0;
+    const unitsRim = sqActive ? (sqGain ? '#64e3ad' : '#ff668c') : '#5ce6f0';
+    const unitsTxtCol = sqActive ? (sqGain ? '#b0ffcf' : '#ff8fab') : '#f5d882';
+
+    if (sqActive) {
+        const auraS = Math.round((68 + (1 - sqT) * 28) / 4) * 4;
+        cmds.push({
+            id: 'hudUnitsAura', kind: 'rect',
+            x: avX + sqShakeX, y: avY,
+            w: auraS, h: auraS,
+            fill: unitsRim, alpha: sqT * 0.28, radius: 0,
+        });
+    }
+    pushCyberPixelPlate(cmds, 'hudUnitsPill', {
+        x: avX + 64 + sqShakeX,
+        y: avY,
+        w: 102,
+        h: 40,
+        fill: sqActive && !sqGain ? '#572838' : '#323338',
+        rimTL: unitsRim,
+        rimBR: '#f5d882',
+        bezelColor: '#4a4c54',
+        lipColor: '#202126',
+        lipHeight: 3,
+        pixel: 3,
+        steps: 2,
     });
-    cmds.push({ id: 'hudUnitsTop', kind: 'line', x: avX + 18, y: avY - 19, x2: avX + 112, y2: avY - 19, stroke: '#00f0ff', line: 1.5, alpha: 0.88 });
-    cmds.push({ id: 'hudUnitsBR', kind: 'line', x: avX + 112, y: avY + 11, x2: avX + 104, y2: avY + 19, stroke: '#f5d27a', line: 2 });
-    cmds.push({ id: 'hudUnitsBot', kind: 'line', x: avX + 18, y: avY + 19, x2: avX + 104, y2: avY + 19, stroke: '#f5d27a', line: 1.5, alpha: 0.82 });
-    cmds.push({
-        id: 'hudUnitsRing', kind: 'ellipse',
-        x: avX, y: avY, w: 56, h: 56,
-        fill: '#0c111d', stroke: '#00f0ff', line: 2.5, alpha: 0.94,
+    const ringS = Math.round(56 + sqPop * 8);
+    pushCyberPixelOctagon(cmds, 'hudUnitsRing', {
+        x: avX + sqShakeX,
+        y: avY,
+        w: ringS,
+        h: ringS,
+        fill: '#383a42',
+        rim: unitsRim,
+        rimBR: '#f5d882',
+        hiColor: '#e8eaef',
+        lipColor: '#202126',
+        lipHeight: 3,
+        pixel: 3,
+        steps: 2,
     });
     cmds.push({
         id: 'hudUnitsMark', kind: 'image',
-        x: avX, y: avY, w: 42, h: 42, asset: model.heroAsset || 'fish',
+        x: avX + sqShakeX, y: avY, w: Math.round(42 + sqPop * 6), h: Math.round(42 + sqPop * 6), asset: model.heroAsset || 'fish',
     });
-    pushFloatText(cmds, 'hudUnitsText', avX + 68, avY, `×${model.unitCount}`, 26, '#f5d27a');
+    pushFloatText(cmds, 'hudUnitsText', avX + 68 + sqShakeX, avY, `×${model.unitCount}`, Math.round(26 + sqPop * 6), unitsTxtCol);
+    if (sqActive && sqFx) {
+        const deltaStr = sqFx.delta > 0 ? `+${sqFx.delta}` : `−${Math.abs(sqFx.delta)}`;
+        const riseY = Math.round(avY + 24 - (1 - sqT) * 18);
+        cmds.push({
+            id: 'hudUnitsDeltaSh', kind: 'text',
+            x: avX + 126 + 2, y: riseY + 2, text: deltaStr, size: 22, bold: true, fill: '#05070c', alpha: Math.min(1, sqT * 1.5),
+        });
+        cmds.push({
+            id: 'hudUnitsDelta', kind: 'text',
+            x: avX + 126, y: riseY, text: deltaStr, size: 22, bold: true,
+            fill: sqGain ? '#5df5a8' : '#ff4d6d', alpha: Math.min(1, sqT * 1.5),
+        });
+    }
 
-    // Top-center: Open floating Cyberpunk bracketed stage title + razor-slim neon progress track
+    // Top-center: Cyberpunk Pixel-Art bracketed stage header + neutral dark-gray scrim behind progress rail
     const stageCenterX = 392;
+    cmds.push({
+        id: 'hudTopRailScrim', kind: 'rect',
+        x: stageCenterX, y: 48 + topOff, w: 376, h: 74,
+        fill: '#242529', alpha: 0.62, radius: 0,
+    });
     cmds.push({
         id: 'hudTitleRibbon', kind: 'rect',
         x: stageCenterX, y: 26 + topOff, w: 282, h: 24,
-        fill: '#080c14', radius: 0, alpha: 0.62,
+        fill: '#33343a', stroke: PX_OUTLINE, line: 3, radius: 0, alpha: 0.90,
     });
-    cmds.push({ id: 'hudTitleL', kind: 'line', x: stageCenterX - 141, y: 14 + topOff, x2: stageCenterX - 141, y2: 38 + topOff, stroke: '#00f0ff', line: 2 });
-    cmds.push({ id: 'hudTitleR', kind: 'line', x: stageCenterX + 141, y: 14 + topOff, x2: stageCenterX + 141, y2: 38 + topOff, stroke: '#f5d27a', line: 2 });
-    pushFloatText(cmds, 'hudTitleText', stageCenterX, 26 + topOff, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 15, '#f5f8fc');
+    cmds.push({ id: 'hudTitleL', kind: 'rect', x: stageCenterX - 140, y: 26 + topOff, w: 4, h: 24, fill: '#5ce6f0', radius: 0 });
+    cmds.push({ id: 'hudTitleR', kind: 'rect', x: stageCenterX + 140, y: 26 + topOff, w: 4, h: 24, fill: '#f5d882', radius: 0 });
+    pushFloatText(cmds, 'hudTitleText', stageCenterX, 26 + topOff, model.runMods.stageName || `第 ${model.stage || 1} 关 · 珊瑚隧道`, 15, '#ffffff');
 
     drawStationRail(cmds, model, topOff);
 
-    // Compact floating Cyberpunk Leaderboard orb tucked cleanly under avatar
+    // Compact floating Cyberpunk Pixel-Octagonal Leaderboard key tucked cleanly under avatar
     const boardBtn = leaderboardButtonHit(undefined, undefined, safe);
     const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
         && hover.y >= boardBtn.y0 && hover.y <= boardBtn.y1);
     const bdSize = boardHot || boardOpen ? LB_UI.buttonW + 4 : LB_UI.buttonW;
-    cmds.push({
-        id: 'hudBoardOrb', kind: 'ellipse',
-        x: boardBtn.cx, y: boardBtn.cy, w: bdSize, h: bdSize,
-        fill: boardOpen ? '#0e2c3a' : '#0b0f18',
-        stroke: boardHot || boardOpen ? '#00f0ff' : '#f5d27a',
-        line: 2,
-        alpha: boardOpen || boardHot ? 0.94 : 0.78,
+    pushCyberPixelOctagon(cmds, 'hudBoardOrb', {
+        x: boardBtn.cx,
+        y: boardBtn.cy,
+        w: bdSize,
+        h: bdSize,
+        fill: boardOpen ? '#344c54' : '#383a42',
+        rim: boardHot || boardOpen ? '#5ce6f0' : '#f5d882',
+        rimBR: boardHot || boardOpen ? '#f5d882' : '#989ba3',
+        hiColor: '#fff6d6',
+        lipColor: '#202126',
+        lipHeight: 3,
+        pixel: 3,
+        steps: 2,
     });
-    pushFloatText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '榜', 18, boardHot || boardOpen ? '#00f0ff' : '#f5d27a');
+    pushFloatText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '榜', 18, boardHot || boardOpen ? '#5ce6f0' : '#f5d882');
 
     if (inCombat && !boardOpen) {
         drawCombatUtilityIcons(cmds, hover, combatHud);
         const spdMul = model.speedMultiplier;
-        const spdColor = spdMul >= 1.5 ? '#ff2a6d' : spdMul >= 1.25 ? '#f5d27a' : '#00f0ff';
+        const spdColor = spdMul >= 1.5 ? '#ff668c' : spdMul >= 1.25 ? '#f5d882' : '#5ce6f0';
         cmds.push({
             id: 'hudSpeedPill', kind: 'rect',
             x: 124 + leftOff, y: 112 + topOff, w: 76, h: 24,
-            fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.74,
+            fill: '#33343a', stroke: PX_OUTLINE, line: 3, radius: 0, alpha: 0.90,
         });
         cmds.push({
             id: 'hudSpeedBar', kind: 'rect',
-            x: 88 + leftOff, y: 112 + topOff, w: 4, h: 22, fill: spdColor, radius: 0,
+            x: 88 + leftOff, y: 112 + topOff, w: 4, h: 24, fill: spdColor, radius: 0,
         });
         pushFloatText(cmds, 'hudSpeedText', 126 + leftOff, 112 + topOff, `×${spdMul.toFixed(1)}`, 14, spdColor);
 
@@ -1121,11 +1354,16 @@ function drawHud(
                 : `连击 ×${model.combo}`;
             const cbRim = model.feverActive ? '#f5d27a' : '#00f0ff';
             cmds.push({
+                id: 'hudComboOl', kind: 'rect',
+                x: stageCenterX, y: 106 + topOff, w: 184, h: 32,
+                fill: PX_OUTLINE, alpha: 0.90, radius: 0,
+            });
+            cmds.push({
                 id: 'hudComboPill', kind: 'rect',
-                x: stageCenterX, y: 106 + topOff, w: 176, h: 26,
+                x: stageCenterX, y: 106 + topOff, w: 178, h: 26,
                 fill: model.feverActive ? '#4a3108' : '#0b1524',
                 stroke: cbRim,
-                line: 1.5, radius: 0, alpha: 0.80,
+                line: 2, radius: 0, alpha: 0.92,
             });
             pushFloatText(cmds, 'hudComboText', stageCenterX, 106 + topOff, comboText, 15, model.feverActive ? '#fff4cc' : '#00f0ff');
         }
@@ -1133,9 +1371,14 @@ function drawHud(
         const alertText = combatAlertText(model);
         if (alertText) {
             cmds.push({
+                id: 'hudAlertOl', kind: 'rect',
+                x: stageCenterX, y: 142 + topOff, w: 222, h: 36,
+                fill: PX_OUTLINE, alpha: 0.92, radius: 0,
+            });
+            cmds.push({
                 id: 'hudAlertPill', kind: 'rect',
-                x: stageCenterX, y: 142 + topOff, w: 214, h: 30,
-                fill: '#4a0d20', stroke: '#ff2a6d', line: 2, radius: 0, alpha: 0.88,
+                x: stageCenterX, y: 142 + topOff, w: 216, h: 30,
+                fill: '#4a0d20', stroke: '#ff2a6d', line: 3, radius: 0, alpha: 0.94,
             });
             pushFloatText(cmds, 'hudAlertText', stageCenterX, 142 + topOff, alertText, 17, '#ffffff');
         }
@@ -1194,11 +1437,13 @@ export function combatHudFrameSignature(
     const feverKey = model.feverActive ? `f${model.feverTimer.toFixed(1)}` : model.combo >= 3 ? `c${model.combo}` : '';
     const alert = combatAlertText(model) ?? '';
     const safe = getSafeAreaInsets();
+    const sqSig = model.squadDeltaFx ? `${model.squadDeltaFx.burstId}:${Math.round(model.squadDeltaFx.timer * 15)}` : '';
+    const wpSig = model.weaponFx ? `${model.weaponFx.burstId}:${Math.round(model.weaponFx.timer * 15)}` : '';
     return [
         playH, safe.top, safe.bottom, safe.left, safe.right,
         model.phase, model.stage, model.unitCount, model.weaponTier,
         model.score, model.kills, model.speedMultiplier.toFixed(1),
-        railPx, feverKey, alert,
+        railPx, feverKey, alert, sqSig, wpSig,
         fState, Math.round(Math.max(0, Math.min(1, fRatio)) * barW),
         sState, Math.round(Math.max(0, Math.min(1, sRatio)) * barW),
         Math.floor(model.waveCharge), model.waveFxTimer > 0 ? 1 : 0, Math.round(Math.min(1, model.waveCharge / wMax) * barW),
@@ -1207,72 +1452,127 @@ export function combatHudFrameSignature(
     ].join('|');
 }
 
-/** Razor-slim Cyberpunk electric-cyan & cyber-gold optical progress track. */
+/** Chunky Cyberpunk Pixel-Art electric-cyan & cyber-gold progress track. */
 function drawStationRail(cmds: DrawCommand[], model: ZombieGateModel, topOff = 0) {
     const labels = ['起', '1', '2', '3', '终'];
     const y = 58 + topOff;
     const x0 = 224;
     const x1 = 560;
+    const span = x1 - x0;
     const progress = Math.min(1, model.elapsed / Math.max(1, model.duration));
-    cmds.push({
-        id: 'hudRailBg', kind: 'rect',
-        x: (x0 + x1) / 2, y, w: x1 - x0, h: 8,
-        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.84,
-    });
+    const railSub: DrawCommand[] = [
+        { id: 'hudRailOl', kind: 'rect', x: (x0 + x1) * 0.5, y, w: span + 6, h: 14, fill: PX_OUTLINE, radius: 0 },
+        { id: 'hudRailBg', kind: 'rect', x: (x0 + x1) * 0.5, y, w: span, h: 8, fill: '#2c2d33', radius: 0 },
+    ];
     if (progress > 0) {
-        const fillW = Math.max(8, Math.round((x1 - x0) * progress));
-        cmds.push({
-            id: 'hudRailFill', kind: 'rect',
-            x: Math.round(x0 + fillW * 0.5), y, w: fillW, h: 4,
-            fill: '#00f0ff', radius: 0,
-        });
+        const fillW = Math.max(8, Math.round((span * progress) / 4) * 4);
+        railSub.push(
+            { id: 'hudRailFill', kind: 'rect', x: Math.round(x0 + fillW * 0.5), y, w: fillW, h: 6, fill: '#5ce6f0', radius: 0 },
+            { id: 'hudRailHi', kind: 'rect', x: Math.round(x0 + fillW * 0.5), y: y - 2, w: fillW, h: 2, fill: '#e0fdff', radius: 0 },
+        );
     }
     const cursor = progress * (labels.length - 1);
     for (let i = 0; i < labels.length; i++) {
-        const x = x0 + (x1 - x0) * (i / (labels.length - 1));
+        const x = Math.round(x0 + span * (i / (labels.length - 1)));
         const reached = cursor + 0.02 >= i;
         const current = Math.abs(cursor - i) < 0.55;
         const d = current ? 14 : 10;
-        cmds.push({
-            id: `hudStop${i}`, kind: 'rect',
-            x, y, w: d, h: d,
-            fill: current ? '#f5d27a' : reached ? '#00f0ff' : '#121826',
-            stroke: current ? '#ffffff' : reached ? '#f5d27a' : '#35486b',
-            line: 1.5, radius: 0,
-        });
-        pushFloatText(cmds, `hudStopText${i}`, x, y + 18, labels[i], 11, current ? '#f5d27a' : reached ? '#00f0ff' : '#7b8aa8');
+        railSub.push(
+            { id: `hudStopOl${i}`, kind: 'rect', x, y, w: d + 6, h: d + 6, fill: PX_OUTLINE, radius: 0 },
+            { id: `hudStopRim${i}`, kind: 'rect', x, y, w: d + 2, h: d + 2, fill: current ? '#ffffff' : reached ? '#f5d27a' : '#35486b', radius: 0 },
+            { id: `hudStop${i}`, kind: 'rect', x, y, w: d - 2, h: d - 2, fill: current ? '#f5d27a' : reached ? '#00f0ff' : '#121826', radius: 0 },
+        );
+    }
+    cmds.push({
+        id: 'hudRailBatch',
+        kind: 'graphicsBatch',
+        fill: `rail:${Math.round(progress * 80)}:${topOff}`,
+        graphicsCommands: railSub,
+    });
+    for (let i = 0; i < labels.length; i++) {
+        const x = Math.round(x0 + span * (i / (labels.length - 1)));
+        const reached = cursor + 0.02 >= i;
+        const current = Math.abs(cursor - i) < 0.55;
+        pushFloatText(cmds, `hudStopText${i}`, x, y + 19, labels[i], 11, current ? '#f5d27a' : reached ? '#00f0ff' : '#7b8aa8');
     }
 }
 
-/** Bottom: Floating Cyberpunk weapon orb + angled cyber-wing (left) & 3 floating neon circular skill orbs (right). */
+/** Bottom: Cyberpunk Pixel-Art weapon octagon + stepped wing (left) & 3 pixel-octagonal neon skill pads (right). */
 function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: number; y: number } | null) {
     const safe = getSafeAreaInsets();
     const y = H - safe.bottom - SKILL_BAR.bottomInset;
     const wpOrbX = 56 + safe.left;
     const weapon = model.weapon;
-    const weaponTitle = model.weaponTier === 0 ? '水炮枪' : weapon.name;
+    const weaponTitle = model.weaponName ? weapon.name : (model.weaponTier === 0 ? '水炮枪' : weapon.name);
     const wpRim = model.weaponColor || '#00f0ff';
+    const wpFx = model.weaponFx;
+    const wpActive = Boolean(wpFx && wpFx.timer > 0);
+    const wpT = wpFx ? Math.max(0, Math.min(1, wpFx.timer / Math.max(1e-4, wpFx.maxTimer))) : 0;
+    const wpPop = wpActive ? Math.sin(Math.min(1, (1 - wpT) / 0.36) * Math.PI) : 0;
 
-    cmds.push({
-        id: 'hudWeaponRibbon', kind: 'rect',
-        x: wpOrbX + 124, y, w: 204, h: 54,
-        fill: '#080c14', stroke: '#24304a', line: 1, radius: 0, alpha: 0.74,
+    if (wpActive) {
+        const auraS = Math.round((84 + (1 - wpT) * 44) / 4) * 4;
+        cmds.push({
+            id: 'hudWeaponAura', kind: 'rect',
+            x: wpOrbX, y,
+            w: auraS, h: auraS,
+            fill: wpRim, alpha: wpT * 0.36, radius: 0,
+        });
+        for (let r = 0; r < 6; r++) {
+            const ang = model.clock * 4 + (r / 6) * Math.PI * 2;
+            const rad = 42 + (1 - wpT) * 16;
+            cmds.push({
+                id: `hudWeaponRay${r}`, kind: 'rect',
+                x: Math.round((wpOrbX + Math.cos(ang) * rad) / 4) * 4,
+                y: Math.round((y + Math.sin(ang) * rad) / 4) * 4,
+                w: 8, h: 8,
+                fill: r % 2 === 0 ? '#ffe566' : wpRim, alpha: wpT * 0.9, radius: 0,
+            });
+        }
+    }
+    pushCyberPixelPlate(cmds, 'hudWeaponRibbon', {
+        x: wpOrbX + 128,
+        y,
+        w: 196,
+        h: 54,
+        fill: wpActive ? '#464852' : '#323338',
+        rimTL: wpActive ? '#ffe566' : '#5ce6f0',
+        rimBR: '#f5d882',
+        bezelColor: '#4a4c54',
+        lipColor: '#202126',
+        lipHeight: 4,
+        pixel: 3,
+        steps: 2,
     });
-    cmds.push({ id: 'hudWeaponTop', kind: 'line', x: wpOrbX + 26, y: y - 27, x2: wpOrbX + 226, y2: y - 27, stroke: '#00f0ff', line: 1.5, alpha: 0.85 });
-    cmds.push({ id: 'hudWeaponBR', kind: 'line', x: wpOrbX + 226, y: y + 16, x2: wpOrbX + 215, y2: y + 27, stroke: '#f5d27a', line: 2 });
-    cmds.push({ id: 'hudWeaponBot', kind: 'line', x: wpOrbX + 26, y: y + 27, x2: wpOrbX + 215, y2: y + 27, stroke: '#f5d27a', line: 1.5, alpha: 0.75 });
-    cmds.push({
-        id: 'hudWeaponOrb', kind: 'ellipse',
-        x: wpOrbX, y, w: 66, h: 66,
-        fill: '#0c111d', stroke: wpRim, line: 2.5, alpha: 0.94,
+    const wpOrbS = Math.round(66 + wpPop * 12);
+    pushCyberPixelOctagon(cmds, 'hudWeaponOrb', {
+        x: wpOrbX,
+        y,
+        w: wpOrbS,
+        h: wpOrbS,
+        fill: '#383a42',
+        rim: wpActive ? '#ffe566' : wpRim,
+        rimBR: '#f5d882',
+        hiColor: '#fff6d6',
+        lipColor: '#202126',
+        lipHeight: 4,
+        pixel: 3,
+        steps: 2,
     });
     if (model.weaponAsset) {
         cmds.push({
             id: 'hudWeaponArt', kind: 'image',
-            x: wpOrbX, y, w: 46, h: 46, asset: model.weaponAsset,
+            x: wpOrbX, y, w: Math.round(46 + wpPop * 10), h: Math.round(46 + wpPop * 10), asset: model.weaponAsset,
         });
     }
-    pushFloatText(cmds, 'hudWeaponName', wpOrbX + 128, y - 10, `${weaponTitle} LV.${model.weaponTier + 1}`, 16, '#f5f8fc');
+    if (wpActive) {
+        cmds.push({
+            id: 'hudWeaponUpTag', kind: 'text',
+            x: wpOrbX, y: Math.round(y - 44 - (1 - wpT) * 12),
+            text: '▲ 进化! ▲', size: 15, bold: true, fill: '#ffe566', alpha: Math.min(1, wpT * 1.4),
+        });
+    }
+    pushFloatText(cmds, 'hudWeaponName', wpOrbX + 128, y - 10, `${weaponTitle} LV.${model.weaponTier + 1}`, Math.round(16 + wpPop * 3), wpActive ? '#ffe566' : '#f5f8fc');
     pushFloatText(cmds, 'hudScoreText', wpOrbX + 128, y + 13, `得分 ${model.score} · 击破 ${model.kills}`, 12, '#8fd8e6');
 
     const waveMax = BATTLE_CONFIG.skills.wave.maxCharge;
@@ -1303,10 +1603,10 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
                 : model.focusCooldown > 0
                     ? `${Math.ceil(model.focusCooldown)}s`
                     : '就绪',
-            orbFill: '#0b2b38',
-            orbDim: '#0c101a',
-            orbHi: '#9bfcff',
-            edge: '#00f0ff',
+            orbFill: '#344c54',
+            orbDim: '#303136',
+            orbHi: '#d4fdff',
+            edge: '#5ce6f0',
         },
         {
             name: BATTLE_CONFIG.skills.shield.name,
@@ -1323,10 +1623,10 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
                 : model.shieldCooldown > 0
                     ? `${Math.ceil(model.shieldCooldown)}s`
                     : '就绪',
-            orbFill: '#420d22',
-            orbDim: '#140f17',
-            orbHi: '#ff9ec0',
-            edge: '#ff2a6d',
+            orbFill: '#6b3248',
+            orbDim: '#323036',
+            orbHi: '#ffc7da',
+            edge: '#ff668c',
         },
         {
             name: BATTLE_CONFIG.skills.wave.name,
@@ -1337,10 +1637,10 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
             status: model.canUseSkill('wave')
                 ? '满能'
                 : `${Math.floor(model.waveCharge)}/${waveMax}`,
-            orbFill: '#4a3108',
-            orbDim: '#12141c',
-            orbHi: '#fff4cc',
-            edge: '#f5d27a',
+            orbFill: '#6e5220',
+            orbDim: '#303136',
+            orbHi: '#fff6d6',
+            edge: '#f5d882',
         },
     ];
 
@@ -1354,54 +1654,66 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
         const ringCol = card.active ? '#ffffff' : lit ? card.edge : '#2c3954';
         const coreCol = lit ? card.orbFill : card.orbDim;
 
-        if (lit) {
-            cmds.push({
-                id: `hudSkillGlow${i}`, kind: 'ellipse',
-                x: hit.cx, y: orbY, w: orbD + 18, h: orbD + 18,
-                fill: card.edge, alpha: card.active ? 0.34 : 0.16,
-            });
-        }
-        cmds.push({
-            id: `hudSkillOrb${i}`, kind: 'ellipse',
-            x: hit.cx, y: orbY, w: orbD, h: orbD,
-            fill: coreCol, stroke: ringCol, line: lit ? 2.5 : 1.5, alpha: lit ? 0.92 : 0.72,
-        });
-        cmds.push({
-            id: `hudSkillShine${i}`, kind: 'rect',
-            x: hit.cx, y: orbY - 22, w: 28, h: 2.5,
-            fill: lit ? card.orbHi : '#2c3954', alpha: lit ? 0.85 : 0.35, radius: 0,
+        pushCyberPixelOctagon(cmds, `hudSkillOrb${i}`, {
+            x: hit.cx,
+            y: orbY,
+            w: orbD,
+            h: orbD,
+            fill: coreCol,
+            rim: ringCol,
+            hiColor: lit ? card.orbHi : '#2c3954',
+            lipColor: '#050810',
+            lipHeight: lit ? 4 : 2,
+            pixel: 4,
+            steps: 3,
+            glowColor: lit ? card.edge : undefined,
+            glowAlpha: card.active ? 0.30 : 0.16,
         });
 
         cmds.push({
             id: `hudSkillKeyBg${i}`, kind: 'rect',
-            x: hit.cx - 28, y: orbY - 26, w: 20, h: 20,
-            fill: '#06080e', stroke: ringCol, line: 1.5, alpha: 0.94, radius: 0,
+            x: hit.cx - 28, y: orbY - 28, w: 22, h: 22,
+            fill: '#2a2b30', stroke: ringCol, line: 2, alpha: 0.96, radius: 0,
         });
         cmds.push({
             id: `hudSkillKey${i}`, kind: 'text',
-            x: hit.cx - 28, y: orbY - 26, text: card.hotkey, size: 11, bold: true,
+            x: hit.cx - 28, y: orbY - 28, text: card.hotkey, size: 11, bold: true,
             fill: lit ? card.orbHi : '#6d7c9c',
         });
 
         pushFloatText(cmds, `hudSkillText${i}`, hit.cx, orbY - 4, card.name, 15, lit ? '#ffffff' : '#93a3bf');
         pushFloatText(cmds, `hudSkillState${i}`, hit.cx, orbY + 17, card.status, 12, card.active ? '#fff4cc' : lit ? card.orbHi : '#6d7c9c');
 
-        const barW = 68;
+        const barW = 72;
         const barY = hit.cy + 42;
         const ratio = Math.max(0, Math.min(1, card.ratio));
-        cmds.push({
-            id: `hudSkillBarBg${i}`, kind: 'rect',
-            x: hit.cx, y: barY, w: barW, h: 5, fill: '#080c14', radius: 0, alpha: 0.86,
-        });
-        if (ratio > 0) {
-            const fillW = Math.max(6, Math.round(barW * ratio));
-            cmds.push({
-                id: `hudSkillBarFill${i}`, kind: 'rect',
-                x: Math.round(hit.cx - barW * 0.5 + fillW * 0.5), y: barY,
-                w: fillW, h: 3,
-                fill: card.active ? '#ffffff' : card.edge, radius: 0,
+        const segs = 6;
+        const gap = 2;
+        const segW = Math.floor((barW - (segs + 1) * gap) / segs);
+        const litSegs = Math.round(ratio * segs);
+        const barSub: DrawCommand[] = [
+            { id: `hudSkillBarOl${i}`, kind: 'rect', x: hit.cx, y: barY, w: barW + 4, h: 10, fill: PX_OUTLINE, radius: 0 },
+            { id: `hudSkillBarBg${i}`, kind: 'rect', x: hit.cx, y: barY, w: barW, h: 6, fill: '#28292e', radius: 0 },
+        ];
+        const startX = Math.round(hit.cx - barW * 0.5 + gap + segW * 0.5);
+        for (let s = 0; s < segs; s++) {
+            barSub.push({
+                id: `hudSkillBarS${i}-${s}`,
+                kind: 'rect',
+                x: startX + s * (segW + gap),
+                y: barY,
+                w: segW,
+                h: 4,
+                fill: s < litSegs ? (card.active ? '#ffffff' : card.edge) : '#42444c',
+                radius: 0,
             });
         }
+        cmds.push({
+            id: `hudSkillBar${i}`,
+            kind: 'graphicsBatch',
+            fill: `skbar:${i}:${litSegs}:${card.active ? 1 : 0}:${barY}`,
+            graphicsCommands: barSub,
+        });
     }
 }
 
@@ -1461,13 +1773,19 @@ function drawCombatUtilityIcons(
         && hover.y >= ctrl.y0 && hover.y <= ctrl.y1);
     const ctrlOpen = combatHud.controlPopupOpen;
     const ctrlSize = ctrlHot || ctrlOpen ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW;
-    cmds.push({
-        id: 'hudControlOrb', kind: 'ellipse',
-        x: ctrl.cx, y: ctrl.cy, w: ctrlSize, h: ctrlSize,
-        fill: ctrlOpen ? '#0e2c3a' : '#0b0f18',
-        stroke: ctrlHot || ctrlOpen ? '#00f0ff' : '#35486b',
-        line: 2,
-        alpha: ctrlOpen || ctrlHot ? 0.94 : 0.78,
+    pushCyberPixelOctagon(cmds, 'hudControlOrb', {
+        x: ctrl.cx,
+        y: ctrl.cy,
+        w: ctrlSize,
+        h: ctrlSize,
+        fill: ctrlOpen ? '#344c54' : '#383a42',
+        rim: ctrlHot || ctrlOpen ? '#5ce6f0' : '#8a8d96',
+        rimBR: ctrlHot || ctrlOpen ? '#f5d882' : '#686a73',
+        hiColor: ctrlHot || ctrlOpen ? '#e0fdff' : '#d2d4db',
+        lipColor: '#202126',
+        lipHeight: 3,
+        pixel: 3,
+        steps: 2,
     });
     pushCombatHudIcon(cmds, 'hudControlIcon', 'control', ctrl.cx, ctrl.cy, ctrlHot || ctrlOpen, 2.3);
 
@@ -1476,13 +1794,19 @@ function drawCombatUtilityIcons(
         && hover.y >= pause.y0 && hover.y <= pause.y1);
     const resume = combatHud.paused;
     const pauseSize = pauseHot || resume ? COMBAT_HUD.iconW + 4 : COMBAT_HUD.iconW;
-    cmds.push({
-        id: 'hudPauseOrb', kind: 'ellipse',
-        x: pause.cx, y: pause.cy, w: pauseSize, h: pauseSize,
-        fill: resume ? '#785212' : '#0b0f18',
-        stroke: pauseHot || resume ? '#f5d27a' : '#00f0ff',
-        line: 2,
-        alpha: resume || pauseHot ? 0.94 : 0.78,
+    pushCyberPixelOctagon(cmds, 'hudPauseOrb', {
+        x: pause.cx,
+        y: pause.cy,
+        w: pauseSize,
+        h: pauseSize,
+        fill: resume ? '#a1701e' : '#383a42',
+        rim: pauseHot || resume ? '#f5d882' : '#5ce6f0',
+        rimBR: pauseHot || resume ? '#5ce6f0' : '#f5d882',
+        hiColor: '#fff6d6',
+        lipColor: '#202126',
+        lipHeight: 3,
+        pixel: 3,
+        steps: 2,
     });
     pushCombatHudIcon(
         cmds, 'hudPauseIcon', resume ? 'resume' : 'pause',
@@ -1524,13 +1848,16 @@ function drawPauseOverlay(cmds: DrawCommand[]) {
         id: 'pauseSquirrel', kind: 'image',
         x: cx + 176, y: bannerY + 36, w: 132, h: 132, asset: 'squirrel',
     });
-    cmds.push({
-        id: 'pauseClashOut', kind: 'ellipse',
-        x: cx + 8, y: bannerY + 8, w: 56, h: 56, fill: '#07080c',
-    });
-    cmds.push({
-        id: 'pauseClash', kind: 'ellipse',
-        x: cx + 8, y: bannerY + 8, w: 44, h: 44, fill: '#f5d27a',
+    pushCyberPixelOctagon(cmds, 'pauseClash', {
+        x: cx + 8,
+        y: bannerY + 8,
+        w: 48,
+        h: 48,
+        fill: '#f5d27a',
+        rim: '#00f0ff',
+        hiColor: '#ffffff',
+        pixel: 4,
+        steps: 2,
     });
     cmds.push({
         id: 'pauseFrost', kind: 'rect',
@@ -1669,16 +1996,24 @@ function drawMoveButton(
         && Math.abs(hover.y - cy) <= MOVE_PAD.buttonH * 0.5 + 8);
     const lit = pressed || hot;
     const d = lit ? MOVE_PAD.buttonW + 4 : MOVE_PAD.buttonW;
-    cmds.push({
-        id: `${id}Orb`, kind: 'ellipse',
-        x: cx, y: cy, w: d, h: d,
-        fill: pressed ? '#0e2c3a' : '#0b0f18',
-        stroke: lit ? '#00f0ff' : '#35486b',
-        line: lit ? 2.5 : 1.5,
-        alpha: lit ? 0.90 : 0.64,
+    pushCyberPixelOctagon(cmds, `${id}Orb`, {
+        x: cx,
+        y: pressed ? cy + 2 : cy,
+        w: d,
+        h: d,
+        fill: pressed ? '#344c54' : '#383a42',
+        rim: lit ? '#5ce6f0' : '#8a8d96',
+        rimBR: lit ? '#f5d882' : '#686a73',
+        hiColor: lit ? '#e0fdff' : '#d2d4db',
+        lipColor: '#202126',
+        lipHeight: pressed ? 2 : 5,
+        pixel: 4,
+        steps: 3,
+        glowColor: lit ? '#5ce6f0' : undefined,
+        glowAlpha: 0.14,
     });
-    pushFloatText(cmds, `${id}Glyph`, cx, cy - 8, label, 30, lit ? '#f5d27a' : '#f5f7fa');
-    pushFloatText(cmds, `${id}Hint`, cx, cy + 22, id === 'moveL' ? '左道' : '右道', 13, '#9da8bf');
+    pushFloatText(cmds, `${id}Glyph`, cx, (pressed ? cy + 2 : cy) - 8, label, 30, lit ? '#f5d27a' : '#f5f7fa');
+    pushFloatText(cmds, `${id}Hint`, cx, (pressed ? cy + 2 : cy) + 22, id === 'moveL' ? '左道' : '右道', 13, '#9da8bf');
 }
 
 function drawPanel(
@@ -1777,7 +2112,7 @@ function drawLeaderboard(
     });
     cmds.push({
         id: 'lbInner', kind: 'rect',
-        x, y: y - 3, w: LB_UI.panelW - 34, h: LB_UI.panelH - 42, fill: '#080c14', stroke: '#1f2c45', line: 2, radius: 0,
+        x, y: y - 3, w: LB_UI.panelW - 34, h: LB_UI.panelH - 42, fill: '#28292e', stroke: '#585a63', line: 2, radius: 0,
     });
     pushCombatSoulFlames(cmds, 'lbFl', x, y, LB_UI.panelW, LB_UI.panelH);
 
@@ -1834,29 +2169,29 @@ function drawLeaderboard(
     const colY = y + LB_UI.colHeaderOffsetY;
     cmds.push({
         id: 'lbColBg', kind: 'rect',
-        x, y: colY, w: LB_UI.viewportW, h: 26, fill: '#141822', stroke: '#2e3548', line: 1.5, radius: 0,
+        x, y: colY, w: LB_UI.viewportW, h: 26, fill: '#35363c', stroke: '#5c5e66', line: 1.5, radius: 0,
     });
-    pushHudText(cmds, 'lbColRank', x - 208, colY, '名次', 13, '#7b869e');
-    pushHudText(cmds, 'lbColPlayer', x - 64, colY, '深海舰长', 13, '#7b869e');
-    pushHudText(cmds, 'lbColVal', x + 174, colY, tab === 'daily' ? '今日积分' : '最高通关', 13, '#7b869e');
+    pushHudText(cmds, 'lbColRank', x - 208, colY, '名次', 13, '#b8bac2');
+    pushHudText(cmds, 'lbColPlayer', x - 64, colY, '深海舰长', 13, '#b8bac2');
+    pushHudText(cmds, 'lbColVal', x + 174, colY, tab === 'daily' ? '今日积分' : '最高通关', 13, '#b8bac2');
 
     // Viewport Frame
     const vp = leaderboardViewportRect(H);
     cmds.push({
         id: 'lbViewport', kind: 'rect',
-        x: vp.cx, y: vp.cy, w: vp.w, h: vp.h, fill: '#0b0e14', stroke: '#2e3548', line: 2, radius: 0,
+        x: vp.cx, y: vp.cy, w: vp.w, h: vp.h, fill: '#26272c', stroke: '#5c5e66', line: 2, radius: 0,
     });
 
     if (useSubContext) {
-        pushHudText(cmds, 'lbSubLoading', vp.cx, vp.cy, '正在同步微信好友榜...', 18, '#7b869e');
+        pushHudText(cmds, 'lbSubLoading', vp.cx, vp.cy, '正在同步微信好友榜...', 18, '#b8bac2');
     } else if (slice.rows.length === 0) {
-        pushHudText(cmds, 'lbEmpty', vp.cx, vp.cy - 32, '暂无好友数据', 20, '#7b869e');
+        pushHudText(cmds, 'lbEmpty', vp.cx, vp.cy - 32, '暂无好友数据', 20, '#b8bac2');
     } else {
         slice.rows.forEach((row, index) => {
             const rank = slice.startRank + index;
             const ry = y + LB_UI.listStartOffsetY + index * LB_UI.rowGap;
-            const rowFill = row.self ? '#0d2633' : index % 2 === 0 ? '#0e1422' : '#0a0f1a';
-            const rowStroke = row.self ? '#00f0ff' : '#1f2b42';
+            const rowFill = row.self ? '#344a52' : index % 2 === 0 ? '#323338' : '#2c2d32';
+            const rowStroke = row.self ? '#5ce6f0' : '#4a4c54';
             cmds.push({
                 id: `lbRow${index}-body`,
                 kind: 'rect',
