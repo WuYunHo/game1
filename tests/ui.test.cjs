@@ -887,11 +887,15 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     assert.ok(hClose && hClose.x0 > 550 && hClose.y0 < 350, `hero detail close should be in upper-right corner, got ${JSON.stringify(hClose)}`);
     assert.ok(hHits.some(h => h.id.startsWith('detail-back-mask-')), 'hero detail modal must expose clickable backdrop mask');
     const vp = detailShowcaseViewport(1280);
-    assert.ok(vp.w >= 560 && vp.h >= 200, `detail showcase viewport too small: ${JSON.stringify(vp)}`);
+    assert.ok(vp.w >= 240 && vp.h >= 280, `detail showcase viewport too small: ${JSON.stringify(vp)}`);
+    assert.ok(vp.x < 360, `detail showcase should sit on the left side: ${JSON.stringify(vp)}`);
     for (const h of hHits) {
         const overlapVp = h.x0 < vp.x1 && h.x1 > vp.x0 && h.y0 < vp.y1 && h.y1 > vp.y0;
         assert.equal(overlapVp, false, `hit ${h.id} overlaps detailShowcaseViewport`);
     }
+    const hDetCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE, pixelQuality: DEFAULT_PIXEL_QUALITY }), null, 1280);
+    const hNameCmd = hDetCmds.find(c => c.id === 'hdet-name');
+    assert.ok(hNameCmd && hNameCmd.x > vp.x1, `hero info should sit to the right of left showcase: ${JSON.stringify(hNameCmd)} vs ${JSON.stringify(vp)}`);
 
     const events = [];
     ctrl.handleAction('hero-upgrade', { onFeedback: (e) => events.push(e) });

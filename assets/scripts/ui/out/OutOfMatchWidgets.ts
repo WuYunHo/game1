@@ -167,8 +167,9 @@ export function text(
     size: number,
     fill: string = COLORS.cream,
     alpha?: number,
+    align?: 'left' | 'center' | 'right',
 ) {
-    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha });
+    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align });
 }
 
 export function shadowText(
@@ -180,9 +181,10 @@ export function shadowText(
     size: number,
     fill: string = COLORS.ink,
     alpha?: number,
+    align?: 'left' | 'center' | 'right',
 ) {
-    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text: value, size, bold: true, fill: COLORS.black, alpha });
-    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha });
+    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text: value, size, bold: true, fill: COLORS.black, alpha, align });
+    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align });
 }
 
 export type FrameOptions = {
@@ -826,8 +828,8 @@ export function detailDeckMetrics(playH: number, safe?: Partial<SafeAreaInsets> 
     const s = resolveSafeArea(safe, h);
     const uh = usableHeight(h, s);
     const t = layoutT(uh);
-    const panelW = Math.min(660, 720 - s.left - s.right - 20);
-    const panelH = Math.min(820, Math.max(660, uh - 28));
+    const panelW = Math.min(688, 720 - s.left - s.right - 16);
+    const panelH = Math.min(980, Math.max(700, uh - 36));
     const minY = s.top + Math.ceil(panelH * 0.5) + 12;
     const maxY = h - s.bottom - Math.ceil(panelH * 0.5) - 12;
     const rawY = Math.round(s.top + uh * 0.5);
@@ -837,50 +839,63 @@ export function detailDeckMetrics(playH: number, safe?: Partial<SafeAreaInsets> 
     const x1 = Math.round(cx + panelW * 0.5);
     const y0 = Math.round(cy - panelH * 0.5);
     const y1 = Math.round(cy + panelH * 0.5);
-    const innerW = panelW - 44;
+    const innerW = panelW - 40;
+    const dt = clamp01((panelH - 820) / 160);
 
     const headerY = y0 + 36;
-    const stageTop = y0 + 72;
-    const botEdge = y1 - 54;
-    const gap = 8;
-    const actionH = 72;
+    const stageTop = y0 + 74;
+    const botEdge = y1 - 48;
+    const gap = Math.round(lerp(10, 16, dt));
+
+    const actionH = Math.round(lerp(74, 84, dt));
     const actionY = botEdge - Math.floor(actionH * 0.5);
     const actionTop = actionY - Math.floor(actionH * 0.5);
 
-    const passiveH = 94;
-    const passiveY = actionTop - gap - Math.floor(passiveH * 0.5);
-    const passiveTop = passiveY - Math.floor(passiveH * 0.5);
+    const nextH = Math.round(lerp(42, 50, dt));
+    const nextY = actionTop - gap - Math.floor(nextH * 0.5);
+    const nextTop = nextY - Math.floor(nextH * 0.5);
 
-    const statRowH = 72;
-    const statGap = 8;
-    const statRow1Y = passiveTop - gap - Math.floor(statRowH * 0.5);
+    const statRowH = Math.round(lerp(86, 108, dt));
+    const statGap = Math.round(lerp(10, 14, dt));
+    const statRow1Y = nextTop - gap - Math.floor(statRowH * 0.5);
     const statRow0Y = statRow1Y - statRowH - statGap;
     const statTop = statRow0Y - Math.floor(statRowH * 0.5);
 
-    const progH = 58;
-    const progY = statTop - gap - Math.floor(progH * 0.5);
-    const deckTop = progY - Math.floor(progH * 0.5) - gap;
+    const dividerY = statTop - gap - 10;
+    const heroSecBot = dividerY - 10 - gap;
+    const heroSecH = Math.max(220, heroSecBot - stageTop);
+
+    const vpGap = 14;
+    const vpW = Math.round(innerW * 0.54);
+    const vpX0 = cx - Math.floor(innerW * 0.5);
+    const vpX1 = vpX0 + vpW;
+    const infoX0 = vpX1 + vpGap;
+    const infoX1 = cx + Math.floor(innerW * 0.5);
+    const infoW = infoX1 - infoX0;
+    const deckTop = heroSecBot + gap;
 
     return {
-        h, t, cx, cy, panelW, panelH, x0, x1, y0, y1, innerW,
+        h, t, dt, cx, cy, panelW, panelH, x0, x1, y0, y1, innerW,
         headerY, stageTop, botEdge, gap,
         actionH, actionY, actionTop,
-        passiveH, passiveY, passiveTop,
+        nextH, nextY, nextTop,
         statRowH, statGap, statRow0Y, statRow1Y, statTop,
-        progH, progY, deckTop,
+        dividerY, heroSecBot, heroSecH,
+        vpGap, vpW, vpX0, vpX1, infoX0, infoX1, infoW,
+        deckTop,
     };
 }
 
-/** Interactive 3D voxel showcase viewport inside Hero / Weapon Detail Large Modals. */
+/** Interactive left-column 3D voxel / portrait showcase viewport inside Hero / Weapon Detail Large Modals. */
 export function detailShowcaseViewport(playH = 1280, safe?: Partial<SafeAreaInsets> | null): HeroViewportRect {
     const m = detailDeckMetrics(playH, safe);
-    const x0 = m.cx - Math.floor(m.innerW * 0.5);
-    const x1 = m.cx + Math.floor(m.innerW * 0.5);
+    const x0 = m.vpX0;
+    const x1 = m.vpX1;
     const y0 = m.stageTop;
-    const y1 = Math.max(y0 + 120, m.deckTop);
+    const y1 = Math.max(y0 + 180, m.heroSecBot);
     return {
-        x: m.cx,
-        y: (y0 + y1) * 0.5,
+        x: Math.round((x0 + x1) * 0.5),
+        y: Math.round((y0 + y1) * 0.5),
         w: x1 - x0,
         h: y1 - y0,
         x0,
@@ -1273,7 +1288,7 @@ export function pushCyberModalShell(
     opts: { border?: string; accent?: string } = {},
 ): ModalShellMetrics {
     const uh = usableHeight(h, safe);
-    const clampedW = Math.min(panelW, 720 - safe.left - safe.right - 20);
+    const clampedW = Math.min(panelW, 720 - safe.left - safe.right - 16);
     const clampedH = Math.min(panelH, Math.max(320, uh - 28));
     const minY = safe.top + Math.ceil(clampedH * 0.5) + 12;
     const maxY = h - safe.bottom - Math.ceil(clampedH * 0.5) - 12;

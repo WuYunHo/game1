@@ -20,6 +20,8 @@ export type CombatPixelKey =
     | 'tunnelWall'
     | 'tunnelPillar'
     | 'tunnelCeiling'
+    | 'tunnelCeilingRed'
+    | 'tunnelCeilingYellow'
     | 'crate0'
     | 'crate1'
     | 'crate2'
@@ -198,9 +200,9 @@ function buildTunnelPillar(): PixelBitmap {
     });
 }
 
-function buildTunnelCeiling(): PixelBitmap {
+function buildTunnelCeiling(tint: readonly [number, number, number] = [0.56, 0.92, 1.18]): PixelBitmap {
     return tileBitmap(64, 64, (x, y) => {
-        // Coffered deep-sea subway vault panel with soft recessed bevels, central rib, and corner rivets
+        // Coffered subway vault panel with soft recessed bevels, central rib, and corner rivets
         const fx = (x + 0.5) / 64;
         const fy = (y + 0.5) / 64;
         const edgeX = Math.min(fx, 1 - fx);
@@ -230,7 +232,7 @@ function buildTunnelCeiling(): PixelBitmap {
 
         let lum: number;
         if (isOuterRib || isCenterRib || isCrossRib) {
-            // Softly beveled iron-slate structural rib
+            // Softly beveled structural rib
             const ribHighlight = (Math.abs(fx - 0.065) < 0.02 || Math.abs(fy - 0.065) < 0.02) ? 0.06 : 0;
             const rivet = ((x === 3 || x === 60) && (y % 16 === 8)) || ((y === 3 || y === 60) && (x % 16 === 8));
             lum = rivet ? 0.34 : 0.16 + ribHighlight + grain * 0.5;
@@ -239,9 +241,9 @@ function buildTunnelCeiling(): PixelBitmap {
         }
 
         const clamped = Math.max(0.06, Math.min(0.42, lum));
-        const r = Math.round(clamped * 0.56 * 255);
-        const g = Math.round(clamped * 0.92 * 255);
-        const b = Math.round(clamped * 1.18 * 255);
+        const r = Math.min(255, Math.round(clamped * tint[0] * 255));
+        const g = Math.min(255, Math.round(clamped * tint[1] * 255));
+        const b = Math.min(255, Math.round(clamped * tint[2] * 255));
         return [r, g, b, 255] as const;
     });
 }
@@ -643,7 +645,9 @@ export function getCombatPixelBitmaps(): Record<CombatPixelKey, PixelBitmap> {
         platformCurb: buildPlatformCurb(),
         tunnelWall: buildTunnelWall(),
         tunnelPillar: buildTunnelPillar(),
-        tunnelCeiling: buildTunnelCeiling(),
+        tunnelCeiling: buildTunnelCeiling([0.56, 0.92, 1.18]),
+        tunnelCeilingRed: buildTunnelCeiling([1.14, 0.50, 0.52]),
+        tunnelCeilingYellow: buildTunnelCeiling([1.22, 0.96, 0.50]),
         crate0: buildCrate(0),
         crate1: buildCrate(1),
         crate2: buildCrate(2),

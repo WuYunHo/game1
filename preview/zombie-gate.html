@@ -249,7 +249,7 @@ function draw(c) {
   ctx.lineWidth = c.line || 1;
   const x = c.x || 0, y = c.y || 0, w = c.w || 1, h = c.h || 1;
   if (c.kind === 'text') {
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.textAlign = c.align || 'center'; ctx.textBaseline = 'middle';
     ctx.font = `${c.bold ? '700' : '400'} ${c.size}px Arial,"Microsoft YaHei",sans-serif`;
     ctx.fillText(c.text, x, y);
   } else if (c.kind === 'image') {
@@ -403,7 +403,8 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgra
   }
 
   const camDist = 3.85;
-  const focal = Math.min(vp.w * 0.62, vp.h * 0.90) * 2.15 * fxScale;
+  const widthFactor = vp.w < 420 ? (isWeapon ? 0.86 : 0.92) : 0.62;
+  const focal = Math.min(vp.w * widthFactor, vp.h * 0.88) * 2.15 * fxScale;
   const cx = vp.x;
   const cy = vp.y0 + vp.h * 0.54 + Math.sin(clock * 2.2) * 4 - fxLift;
   const centerX = isWeapon ? mesh.cx : 0;
@@ -461,7 +462,7 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgra
   ctx.save();
   ctx.globalAlpha = 0.34 + fxRingBoost * 0.50;
   ctx.fillStyle = fxRingBoost > 0.05 ? '#ffe566' : accent;
-  const rx = Math.round(Math.min(isWeapon ? 156 : 130, vp.w * 0.25) * (1 + fxRingBoost * 0.45) / 4) * 4;
+  const rx = Math.round(Math.min(isWeapon ? 156 : 130, vp.w * (vp.w < 420 ? 0.34 : 0.25)) * (1 + fxRingBoost * 0.45) / 4) * 4;
   const ry = Math.round(20 * (1 + fxRingBoost * 0.45) / 4) * 4;
   const ringDots = 24;
   const dotS = fxRingBoost > 0.05 ? 6 : 4;

@@ -1,21 +1,15 @@
 import type { DrawCommand } from '../../combat/ZombieGatePresentation';
 import {
-    ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
-    HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
-    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
-    getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
-    getTalentUpgradeCost, getWeaponAwakenCost, getWeaponAwakenLevel, getWeaponLevel,
-    getWeaponLevelMuls, getWeaponUpgradeCost, isStageCleared, isStageUnlocked,
-    isWeaponUnlocked, type MetaSave,
+    ARMORY_DEFS, getArmoryDef, getWeaponAwakenCost, getWeaponAwakenLevel,
+    getWeaponLevel, getWeaponUpgradeCost, isWeaponUnlocked, type MetaSave,
 } from '../../../meta/index';
-import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import type { OutOfMatchHit, OutOfMatchState } from '../OutOfMatchTypes';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
-    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
-    hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
-    stationHeader, text, weaponShowcaseViewport,
+    COLORS, button, framePlaque, heroDeckMetrics, isHot, lerp, raritySlot,
+    shadowText, stationHeader, text, weaponShowcaseViewport,
 } from '../OutOfMatchWidgets';
+
 export function weaponsPage(
     cmds: DrawCommand[],
     hits: OutOfMatchHit[],
@@ -36,57 +30,54 @@ export function weaponsPage(
     const maxed = unlocked && upCost === null;
     const live3d = state.hasLive3dBackdrop === true;
 
-    const lvTag = awaken > 0 ? `觉${awaken} LV.${lv}/${previewWeapon.maxLevel}` : `LV.${lv}/${previewWeapon.maxLevel}`;
-    const subtitle = isEquipped
-        ? `当前装备：${deployedWeapon.name}（${lvTag}） · 点击卡牌直接查看详情与强化`
-        : `预览中：${previewWeapon.name} · 点击卡牌直接查看完整属性、强化与觉醒`;
-    stationHeader(cmds, '武器主界面', subtitle, 136, 58, safe);
+    const lvTag = awaken > 0 ? `觉${awaken} LV.${lv}` : `LV.${lv}/${previewWeapon.maxLevel}`;
+    stationHeader(cmds, '武器库', `装备：${deployedWeapon.name} · 点卡牌查看详情`, 136, 58, safe);
 
     const m = heroDeckMetrics(h, safe);
     const vp = weaponShowcaseViewport(h, safe);
     const t = m.t;
 
-    // Floating corner status badges in the open upper 3D showcase stage (recessed, non-clickable)
-    const badgeY = vp.y0 + 30;
+    // Floating corner status badges in the open upper 3D showcase stage (non-clickable)
+    const badgeY = vp.y0 + 32;
     framePlaque(
         cmds,
         'wp-role-pill',
-        136,
+        134,
         badgeY,
-        200,
-        44,
+        192,
+        50,
         COLORS.readoutFill,
         awaken > 0 ? COLORS.awakenBorder : previewWeapon.color,
         awaken > 0 ? COLORS.awakenHi : previewWeapon.color,
         { alpha: 0.90, raised: false },
     );
-    shadowText(cmds, 'wp-name', 136, badgeY - 9, `${previewWeapon.name} · ${previewWeapon.codename}`, 16, COLORS.ink);
-    text(cmds, 'wp-role-txt', 136, badgeY + 12, `${previewWeapon.role} · ${lvTag}`, 13, awaken > 0 ? COLORS.awakenBright : previewWeapon.color);
+    shadowText(cmds, 'wp-name', 134, badgeY - 10, previewWeapon.name, 19, COLORS.ink);
+    text(cmds, 'wp-role-txt', 134, badgeY + 13, `${previewWeapon.role} · ${lvTag}`, 13, awaken > 0 ? COLORS.awakenBright : previewWeapon.color);
 
     framePlaque(
         cmds,
         'wp-active-pill',
-        584,
+        598,
         badgeY,
-        200,
-        44,
+        164,
+        50,
         isEquipped ? '#133325' : unlocked ? COLORS.readoutFill : '#1d2230',
         isEquipped ? COLORS.goodBorder : unlocked ? COLORS.cyanBright : COLORS.brightGold,
         isEquipped ? COLORS.goodHi : COLORS.cyanBright,
         { alpha: 0.90, raised: false },
     );
     const statusLabel = isEquipped
-        ? '当前装备 ✓'
+        ? '已装备 ✓'
         : unlocked
-            ? '已解锁 · 可装备'
-            : `未解锁 · ${previewWeapon.unlockVisa}核心`;
+            ? '已解锁'
+            : `${previewWeapon.unlockVisa}核心解锁`;
     const statusColor = isEquipped
         ? COLORS.goodBright
         : unlocked
             ? COLORS.cyanBright
             : COLORS.brightGold;
-    shadowText(cmds, 'wp-active-txt', 584, badgeY - 9, statusLabel, 15, statusColor);
-    text(cmds, 'wp-vp-hint', 584, badgeY + 12, '左右拖动 360° 预览', 12, COLORS.muted);
+    shadowText(cmds, 'wp-active-txt', 598, badgeY - 10, statusLabel, 16, statusColor);
+    text(cmds, 'wp-vp-hint', 598, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
     if (!live3d) {
         cmds.push({
@@ -102,14 +93,13 @@ export function weaponsPage(
         });
     }
 
-    // Lower Command Deck: Concise Trait Summary + Unlock/Equip & Weapon Detail Entry + 5 Meme Weapon Grid
-    // Left: Recessed Meme Weapon Trait Summary Plaque (x = 172, w = 272 -> [36, 308])
+    // Lower Command Deck: Concise Trait Summary + Unlock/Equip & Weapon Detail Entry + Left-Image/Right-Info Grid
     framePlaque(
         cmds,
         'wp-pass-box',
-        172,
+        168,
         m.actionY,
-        272,
+        264,
         m.actionH,
         COLORS.readoutFill,
         maxed ? COLORS.awakenBorder : COLORS.gold,
@@ -119,28 +109,43 @@ export function weaponsPage(
     shadowText(
         cmds,
         'wp-pass-title',
-        172,
-        m.actionY - Math.round(m.actionH * 0.22),
-        awaken > 0 ? `${previewWeapon.name} · 觉${awaken} LV.${lv}` : `${previewWeapon.name} · LV.${lv}/${previewWeapon.maxLevel}`,
-        15,
+        52,
+        m.actionY - Math.round(m.actionH * 0.21),
+        previewWeapon.passiveTitle,
+        16,
         maxed ? COLORS.awakenBright : COLORS.brightGold,
+        undefined,
+        'left',
+    );
+    text(
+        cmds,
+        'wp-pass-lv',
+        284,
+        m.actionY - Math.round(m.actionH * 0.21),
+        unlocked ? lvTag : '未解锁',
+        13,
+        unlocked ? (awaken > 0 ? COLORS.awakenBright : COLORS.muted) : COLORS.brightGold,
+        undefined,
+        'right',
     );
     text(
         cmds,
         'wp-pass-desc',
-        172,
+        52,
         m.actionY + Math.round(m.actionH * 0.22),
-        `${previewWeapon.passiveTitle} · ${previewWeapon.shortTrait}`,
-        13,
+        previewWeapon.shortTrait,
+        14,
         COLORS.cream,
+        undefined,
+        'left',
     );
 
-    // Middle-Right: Unlock / Equip Primary Button (x = 412, w = 176 -> hit [322, 502])
+    // Middle-Right: Unlock / Equip Primary Button
     const canUnlock = !unlocked && meta.visaCores >= previewWeapon.unlockVisa;
     const primaryLabel = isEquipped
         ? '已装备 ✓'
         : unlocked
-            ? `装备 · ${previewWeapon.name}`
+            ? '装备'
             : `解锁 ${previewWeapon.unlockVisa}核心`;
     const primaryFill = isEquipped
         ? COLORS.goodFill
@@ -168,14 +173,14 @@ export function weaponsPage(
         hits,
         hover,
         'weapon-primary',
-        412,
+        408,
         m.actionY,
         primaryLabel,
         176,
         m.actionH,
         primaryFill,
         primaryBorder,
-        Math.round(lerp(16, 18, t)),
+        Math.round(lerp(17, 19, t)),
         {
             hi: isEquipped ? COLORS.goodHi : COLORS.ctaHi,
             lip: primaryLip,
@@ -185,16 +190,16 @@ export function weaponsPage(
         },
     );
 
-    // Far-Right: Enter Weapon Detail Page (Upgrade, Awaken & Full Stats live inside Detail Page)
+    // Far-Right: Enter Weapon Detail Modal
     const canUp = unlocked && upCost !== null && meta.rice >= upCost;
     const canAwaken = maxed && awakenCost !== null && meta.visaCores >= awakenCost;
     const detSub = !unlocked
-        ? '查看完整属性 ▸'
+        ? '详情 ▸'
         : canAwaken
-            ? '可觉醒突破 ▸'
+            ? '可觉醒 ▸'
             : canUp
-                ? '可强化升级 ▸'
-                : '详情与强化 ▸';
+                ? '可强化 ▸'
+                : '详情 ▸';
     const detFill = canAwaken ? COLORS.awakenFill : canUp ? COLORS.ctaFill : COLORS.activeFill;
     const detBorder = canAwaken ? COLORS.awakenBorder : canUp ? COLORS.ctaBorder : COLORS.cyanBright;
     const detLip = canAwaken ? COLORS.awakenLip : canUp ? COLORS.ctaLip : COLORS.activeLip;
@@ -203,14 +208,14 @@ export function weaponsPage(
         hits,
         hover,
         'open-weapon-detail',
-        598,
+        596,
         m.actionY,
         '武器详情',
-        172,
+        176,
         m.actionH,
         detFill,
         detBorder,
-        Math.round(lerp(16, 18, t)),
+        Math.round(lerp(17, 19, t)),
         {
             sub: detSub,
             subColor: canAwaken ? COLORS.awakenHi : canUp ? COLORS.ctaHi : COLORS.cyanBright,
@@ -222,8 +227,8 @@ export function weaponsPage(
         },
     );
 
-    // Left-Aligned 5 Meme Weapon Cards Grid (Row 0 = 0..2, Row 1 = 3..4 left-aligned!)
-    const cardW = 204;
+    // Left-Aligned 5 Meme Weapon Cards Grid (Left-Image / Right-Info cards)
+    const cardW = 212;
     const cardH = m.cardH;
     for (let i = 0; i < ARMORY_DEFS.length; i++) {
         const item = ARMORY_DEFS[i];
@@ -278,66 +283,71 @@ export function weaponsPage(
             { raised: true, lip, lipHeight: 5, rivets: true, rivetColor: border },
         );
 
-        const pillH = 24;
-        const pillY = y + cardH * 0.5 - 16;
-        const bodyCenterY = Math.round((y - cardH * 0.5 + (pillY - pillH * 0.5)) * 0.5);
-        const wellS = Math.round(lerp(52, 74, t));
-        const portX = x - Math.round(lerp(58, 54, t));
-        raritySlot(cmds, `wp-cwell-${item.id}`, portX, bodyCenterY, wellS + 2, wellS + 2, itemUnlocked ? (previewing ? COLORS.brightGold : item.color) : COLORS.disabledBorder, COLORS.well);
+        const wellS = Math.round(lerp(56, 78, t));
+        const portX = Math.round(x - cardW * 0.5 + 14 + wellS * 0.5);
+        raritySlot(cmds, `wp-cwell-${item.id}`, portX, y, wellS + 2, wellS + 2, itemUnlocked ? (previewing ? COLORS.brightGold : item.color) : COLORS.disabledBorder, COLORS.well);
         cmds.push({
             id: `wp-cart-${item.id}`,
             kind: 'image',
             x: portX,
-            y: bodyCenterY,
+            y,
             w: wellS,
             h: wellS,
             asset: item.asset,
             alpha: itemUnlocked || previewing ? 1 : 0.65,
         });
 
-        const txtX = x + Math.round(lerp(32, 36, t));
-        shadowText(cmds, `wp-cname-${item.id}`, txtX, bodyCenterY - Math.round(lerp(13, 18, t)), item.name, Math.round(lerp(18, 21, t)), previewing ? COLORS.brightGold : itemUnlocked ? COLORS.ink : COLORS.muted);
-        const cardRoleLabel = itemUnlocked
-            ? (itemAwaken > 0 ? `觉${itemAwaken} LV.${itemLv}` : `${item.role} LV.${itemLv}`)
-            : `${item.unlockVisa}核心解锁`;
-        text(cmds, `wp-crole-${item.id}`, txtX, bodyCenterY + Math.round(lerp(12, 10, t)), cardRoleLabel, 13, previewing ? COLORS.ctaHi : itemAwaken > 0 ? COLORS.awakenBright : itemUnlocked ? COLORS.muted : COLORS.brightGold);
-        if (cardH >= 132) {
-            text(cmds, `wp-ccode-${item.id}`, txtX, bodyCenterY + 30, item.codename, 12, COLORS.dim);
-        }
-
-        const pillFill = itemEquipped ? '#133325' : previewing ? '#4f3912' : itemMaxed ? '#2a1b42' : COLORS.well;
-        const pillBorder = itemEquipped ? COLORS.goodBorder : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBorder : itemUnlocked ? item.color : COLORS.disabledBorder;
-        const pillText = itemEquipped
-            ? (itemMaxed ? '已装备 · 可觉醒' : '已装备 ✓')
-            : previewing
-                ? '预览中'
-                : itemMaxed
-                    ? '满级可觉醒'
-                    : itemUnlocked
-                        ? item.shortTrait
-                        : `需 ${item.unlockVisa} VISA核心`;
-        const pillCol = itemEquipped
-            ? COLORS.goodBright
-            : previewing
-                ? COLORS.brightGold
-                : itemMaxed
-                    ? COLORS.awakenBright
-                    : itemUnlocked
-                        ? item.color
-                        : COLORS.dim;
-        framePlaque(
+        const txtLeft = Math.round(portX + wellS * 0.5 + 14);
+        shadowText(
             cmds,
-            `wp-cpill-${item.id}`,
-            x,
-            pillY,
-            182,
-            pillH,
-            pillFill,
-            pillBorder,
-            COLORS.ink,
-            { raised: false },
+            `wp-cname-${item.id}`,
+            txtLeft,
+            y - Math.round(cardH * 0.25),
+            item.name,
+            Math.round(lerp(18, 21, t)),
+            previewing ? COLORS.brightGold : itemUnlocked ? COLORS.ink : COLORS.muted,
+            undefined,
+            'left',
         );
-        text(cmds, `wp-cstat-${item.id}`, x, pillY, pillText, 13, pillCol);
+        const cardLvLabel = itemUnlocked
+            ? (itemAwaken > 0 ? `觉${itemAwaken} LV.${itemLv}` : `LV.${itemLv}`)
+            : `${item.unlockVisa}核心`;
+        text(
+            cmds,
+            `wp-crole-${item.id}`,
+            txtLeft,
+            y + Math.round(cardH * 0.02),
+            cardLvLabel,
+            14,
+            itemUnlocked ? (itemAwaken > 0 ? COLORS.awakenBright : previewing ? COLORS.ctaHi : COLORS.muted) : COLORS.brightGold,
+            undefined,
+            'left',
+        );
+        const tagText = itemEquipped
+            ? '已装备 ✓'
+            : itemMaxed
+                ? '可觉醒'
+                : itemUnlocked
+                    ? item.role
+                    : '未解锁';
+        const tagCol = itemEquipped
+            ? COLORS.goodBright
+            : itemMaxed
+                ? COLORS.awakenBright
+                : itemUnlocked
+                    ? item.color
+                    : COLORS.dim;
+        text(
+            cmds,
+            `wp-cstat-${item.id}`,
+            txtLeft,
+            y + Math.round(cardH * 0.27),
+            tagText,
+            13,
+            tagCol,
+            undefined,
+            'left',
+        );
 
         hits.push({
             id: `preview-weapon-${item.id}`,
@@ -348,4 +358,3 @@ export function weaponsPage(
         });
     }
 }
-

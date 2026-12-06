@@ -1,5 +1,7 @@
 /** Canvas/Cocos-agnostic draw commands for the grid early-combat mode. */
 import { BATTLE_CONFIG, resolveEnemyDef } from '../../core/ZombieGateConfig';
+import { getStageTheme } from '../../meta/MetaDefs';
+import type { SceneThemeId } from '../../meta/MetaTypes';
 import {
     ZombieGateModel, ZG_RULES, WEAPONS, evalShotPhase,
     type BurstPixel, type GateEntity, type EnemyEntity, type EnemyProjectile,
@@ -41,7 +43,7 @@ export type DrawCommand = {
     x?: number; y?: number; w?: number; h?: number;
     x2?: number; y2?: number;
     fill?: string; stroke?: string; line?: number;
-    text?: string; size?: number; bold?: boolean;
+    text?: string; size?: number; bold?: boolean; align?: 'left' | 'center' | 'right';
     radius?: number; asset?: string; alpha?: number;
     graphicsCommands?: DrawCommand[];
     /** Floor: integer camera row used to build geometry (rebuild only when this changes). */
@@ -131,10 +133,45 @@ export function cameraForPlayer(playerY: number): number {
 /** Cached floor geometry — avoid reallocating ~900 rect cmds every frame. */
 let floorCacheSnap = Number.NaN;
 let floorCacheH = 0;
+let floorCacheTheme: SceneThemeId = 'blue';
 let floorCacheCmds: DrawCommand[] = [];
 
-function buildFloorTiles(floorSnap: number): DrawCommand[] {
-    if (floorSnap === floorCacheSnap && floorCacheH === H && floorCacheCmds.length > 0) return floorCacheCmds;
+const FLOOR_2D_PALETTES: Record<SceneThemeId, {
+    borderDark: string;
+    borderLight: string;
+    tileDark: string;
+    tileLight: string;
+}> = {
+    blue: {
+        borderDark: '#203242',
+        borderLight: '#283d50',
+        tileDark: '#364d60',
+        tileLight: '#3f596e',
+    },
+    red: {
+        borderDark: '#30171c',
+        borderLight: '#3d1e24',
+        tileDark: '#522a30',
+        tileLight: '#5e3239',
+    },
+    yellow: {
+        borderDark: '#423118',
+        borderLight: '#523e1f',
+        tileDark: '#6e552d',
+        tileLight: '#7d6236',
+    },
+};
+
+function buildFloorTiles(floorSnap: number, sceneTheme: SceneThemeId = 'blue'): DrawCommand[] {
+    if (
+        floorSnap === floorCacheSnap
+        && floorCacheH === H
+        && floorCacheTheme === sceneTheme
+        && floorCacheCmds.length > 0
+    ) {
+        return floorCacheCmds;
+    }
+    const pal = FLOOR_2D_PALETTES[sceneTheme];
     const floorByFill = new Map<string, DrawCommand[]>();
     const pushFloor = (id: string, x: number, y: number, w: number, h: number, fill: string) => {
         let bucket = floorByFill.get(fill);
@@ -155,10 +192,9 @@ function buildFloorTiles(floorSnap: number): DrawCommand[] {
         for (let col = 0; col < BOARD_COLS; col++) {
             const isBorder = col === BORDER_LEFT || col === BORDER_RIGHT;
             const dark = (row + col) % 2 === 0;
-            // Bright neutral monochrome concrete flagstones — clean contrast so colorful sprites & effects pop.
             const fill = isBorder
-                ? (dark ? '#2d2e33' : '#35363c')
-                : (dark ? '#4c4e54' : '#55575e');
+                ? (dark ? pal.borderDark : pal.borderLight)
+                : (dark ? pal.tileDark : pal.tileLight);
             pushFloor(`f-${row}-${col}`, colToX(col), y, tw, th, fill);
         }
     }
@@ -166,6 +202,7 @@ function buildFloorTiles(floorSnap: number): DrawCommand[] {
     for (const bucket of floorByFill.values()) floorTiles.push(...bucket);
     floorCacheSnap = floorSnap;
     floorCacheH = H;
+    floorCacheTheme = sceneTheme;
     floorCacheCmds = floorTiles;
     return floorTiles;
 }
@@ -236,16 +273,17 @@ export function composeZombieGate(
     const hideWorld = options.hideWorld === true;
 
     if (!hideWorld) {
-        // Floor = 1 Graphics node; rebuild only when floorSnap changes (cached).
+        // Floor = 1 Graphics node; rebuild only when floorSnap or stage sceneTheme changes (cached).
         const floorSnap = Math.floor(cameraY);
         const scrollY = (cameraY - floorSnap) * ROW_PX;
+        const sceneTheme = getStageTheme(model.stage || 1).sceneTheme;
         cmds.push({
             id: 'floor',
             kind: 'graphicsBatch',
             x: W / 2, y: H / 2, w: W, h: H,
             floorSnap,
             scrollY,
-            graphicsCommands: buildFloorTiles(floorSnap),
+            graphicsCommands: buildFloorTiles(floorSnap, sceneTheme),
         });
 
         for (const gate of model.gates) drawGate(cmds, gate, cameraY, model);

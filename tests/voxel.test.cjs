@@ -13,7 +13,7 @@ test('3D combat pixel art bitmaps have valid RGBA buffers and non-empty pixels',
     const bitmaps = getCombatPixelBitmaps();
     const required = [
         'trackCenter', 'trackSide', 'platformCurb', 'tunnelWall', 'tunnelPillar',
-        'tunnelCeiling', 'crate0', 'crate1', 'crate2', 'shadow', 'lamp', 'lampGlow',
+        'tunnelCeiling', 'tunnelCeilingRed', 'tunnelCeilingYellow', 'crate0', 'crate1', 'crate2', 'shadow', 'lamp', 'lampGlow',
         'shot', 'muzzle', 'spark', 'aggro', 'exitGate', 'startLine',
         'gateCurtain', 'energyBeam', 'roadDetail', 'stoneDetail',
     ];
@@ -313,6 +313,108 @@ test('baked tunnel/road lighting stays in [0, 1], adds smooth warm falloff, and 
         assert.equal(bmp.width, 128, `${key} width should be 128`);
         assert.equal(bmp.height, 128, `${key} height should be 128`);
     }
+});
+
+test('3-color tunnel themes (blue, red, yellow) build distinct, valid, budget-safe voxel scenes and ceilings', () => {
+    const {
+        TUNNEL_THEME_IDS,
+        buildArchBayGeometry, buildWallBayGeometry, buildWallLanternGeometry,
+        buildPlatformSegGeometry, buildRoadSegGeometry, buildThemePropGeometry,
+        buildExitGateGeometry, mergeVoxelGeometries,
+        bakeTunnelBayLighting, bakeRoadChunkLighting,
+    } = require('../assets/scripts/render3d/voxel/index.ts');
+    const { getCombatPixelBitmaps } = require('../assets/scripts/render3d/CombatPixelArt.ts');
+
+    assert.deepEqual([...TUNNEL_THEME_IDS], ['blue', 'red', 'yellow']);
+
+    const avgVertexRgb = (geo) => {
+        let r = 0, g = 0, b = 0;
+        const n = geo.colors.length / 4;
+        for (let i = 0; i < geo.colors.length; i += 4) {
+            r += geo.colors[i];
+            g += geo.colors[i + 1];
+            b += geo.colors[i + 2];
+        }
+        return [r / n, g / n, b / n];
+    };
+
+    const avgBitmapRgb = (bmp) => {
+        let r = 0, g = 0, b = 0;
+        const n = bmp.width * bmp.height;
+        for (let i = 0; i < bmp.data.length; i += 4) {
+            r += bmp.data[i];
+            g += bmp.data[i + 1];
+            b += bmp.data[i + 2];
+        }
+        return [r / n, g / n, b / n];
+    };
+
+    for (const theme of TUNNEL_THEME_IDS) {
+        const archGeo = buildArchBayGeometry(theme);
+        const wallGeo = buildWallBayGeometry(theme);
+        const lanternGeo = buildWallLanternGeometry(theme);
+        const platGeo = buildPlatformSegGeometry(theme);
+        const roadGeo = buildRoadSegGeometry(theme);
+        const propA = buildThemePropGeometry(theme, false);
+        const propB = buildThemePropGeometry(theme, true);
+        const exitGeo = buildExitGateGeometry(theme);
+
+        assert.ok(roadGeo.faceCount < 700, `${theme} roadSeg should stay compact, got ${roadGeo.faceCount} faces`);
+        assert.ok(lanternGeo.faceCount > 80 && lanternGeo.positions.length / 3 < 4000, `${theme} lantern faces=${lanternGeo.faceCount}`);
+        assert.ok(propA.faceCount > 60 && propB.faceCount > 60, `${theme} props should have detailed geometry`);
+        assert.ok(exitGeo.faceCount > 100 && exitGeo.positions.length / 3 < 65535, `${theme} exitGate valid`);
+
+        const rawBay = mergeVoxelGeometries([
+            { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallGeo, x: -4.95, y: 0, z: 4.7, rotYDeg: 180 },
+            { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: lanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+            { geo: lanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
+            { geo: propA, x: 3.82, y: 0.63, z: 2.256, rotYDeg: -30, scale: 1.08 },
+            { geo: propB, x: -3.82, y: 0.63, z: 2.256, rotYDeg: 20, scale: 1.08 },
+        ]);
+        const beforeColors = rawBay.colors.slice();
+        const bakedBay = bakeTunnelBayLighting(rawBay, { bayLen: 4.7, coralZ: 2.256, leftCoralRose: false, theme });
+        const bayVerts = bakedBay.positions.length / 3;
+        assert.ok(bayVerts < 36000, `${theme} baked bay should stay within mobile vertex budget, got ${bayVerts}`);
+
+        let warmLiftCount = 0;
+        for (let i = 0; i < bakedBay.colors.length; i += 4) {
+            for (let ch = 0; ch < 4; ch++) {
+                const v = bakedBay.colors[i + ch];
+                assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `${theme} bay color out of range: ${v}`);
+            }
+            if (bakedBay.colors[i] > beforeColors[i] + 0.03) warmLiftCount++;
+        }
+        assert.ok(warmLiftCount > 200, `${theme} lantern bake should warmly light masonry, got ${warmLiftCount}`);
+
+        const roadChunk = bakeRoadChunkLighting(mergeVoxelGeometries([
+            { geo: roadGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: platGeo, x: 3.28, y: 0.06, z: 0, rotYDeg: 0 },
+            { geo: platGeo, x: -3.28, y: 0.06, z: 2.35, rotYDeg: 180 },
+        ]), theme);
+        for (let i = 0; i < roadChunk.colors.length; i++) {
+            const v = roadChunk.colors[i];
+            assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `${theme} roadChunk color out of range: ${v}`);
+        }
+
+        const [avgR, avgG, avgB] = avgVertexRgb(bakedBay);
+        if (theme === 'blue') {
+            assert.ok(avgB > avgR * 1.15, `blue bay should skew cool blue (r=${avgR.toFixed(3)}, b=${avgB.toFixed(3)})`);
+        } else if (theme === 'red') {
+            assert.ok(avgR > avgG * 1.35 && avgR > avgB * 1.35, `red bay should skew volcanic red (r=${avgR.toFixed(3)}, g=${avgG.toFixed(3)}, b=${avgB.toFixed(3)})`);
+        } else if (theme === 'yellow') {
+            assert.ok(avgR > avgB * 1.6 && avgG > avgB * 1.3, `yellow bay should skew warm gold (r=${avgR.toFixed(3)}, g=${avgG.toFixed(3)}, b=${avgB.toFixed(3)})`);
+        }
+    }
+
+    const bitmaps = getCombatPixelBitmaps();
+    const [bR, , bB] = avgBitmapRgb(bitmaps.tunnelCeiling);
+    const [rR, rG, rB] = avgBitmapRgb(bitmaps.tunnelCeilingRed);
+    const [yR, yG, yB] = avgBitmapRgb(bitmaps.tunnelCeilingYellow);
+    assert.ok(bB > bR * 1.5, 'blue ceiling should be cool blue');
+    assert.ok(rR > rG * 1.5 && rR > rB * 1.5, 'red ceiling should be crimson-basalt');
+    assert.ok(yR > yB * 1.8 && yG > yB * 1.4, 'yellow ceiling should be warm sandstone gold');
 });
 
 

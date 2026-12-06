@@ -110,6 +110,15 @@ export class DrawCommandRenderer {
                 }
                 const bold = c.bold ?? true;
                 if (l.isBold !== bold) l.isBold = bold;
+                const align = c.align ?? 'center';
+                const hAlign = align === 'left'
+                    ? HorizontalTextAlignment.LEFT
+                    : align === 'right'
+                        ? HorizontalTextAlignment.RIGHT
+                        : HorizontalTextAlignment.CENTER;
+                if (l.horizontalAlign !== hAlign) l.horizontalAlign = hAlign;
+                const anchorX = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
+                if (item.uit.anchorX !== anchorX) item.uit.setAnchorPoint(anchorX, 0.5);
                 const baseCol = parseCachedColor(c.fill ?? '#153d59');
                 item.color.set(baseCol.r, baseCol.g, baseCol.b, alpha);
                 l.color = item.color;
@@ -280,6 +289,7 @@ export class DrawCommandRenderer {
         item.lastSibling = -1;
         item.lastX = Number.NaN;
         item.lastY = Number.NaN;
+        if (item.uit.anchorX !== 0.5) item.uit.setAnchorPoint(0.5, 0.5);
         let pool = this.nodePools.get(item.poolKey);
         if (!pool) {
             pool = [];
@@ -303,7 +313,7 @@ export class DrawCommandRenderer {
             return `line|${c.x}|${c.y}|${c.x2}|${c.y2}|${c.stroke}|${c.line}|${c.alpha ?? 1}`;
         }
         if (c.kind === 'text') {
-            return `t|${c.w ?? 1}|${c.h ?? 1}|${c.fill ?? ''}|${c.text ?? ''}|${c.size ?? 24}|${c.bold ?? true}|${c.alpha ?? 1}`;
+            return `t|${c.w ?? 1}|${c.h ?? 1}|${c.fill ?? ''}|${c.text ?? ''}|${c.size ?? 24}|${c.bold ?? true}|${c.alpha ?? 1}|${c.align ?? 'center'}`;
         }
         if (c.kind === 'image') {
             const ready = c.asset && frames[c.asset] ? 1 : 0;

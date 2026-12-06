@@ -293,6 +293,7 @@ export function drawUpgradeCelebrationFx(
     }
 
     // 6. Dramatic Elastic Celebration Banner + Level Transition + Rising Stat Callout
+    const bannerCx = 360;
     const bannerIn = clamp01(t / 0.14);
     const bannerOut = t > 0.78 ? clamp01((t - 0.78) / 0.22) : 0;
     const bannerAlpha = bannerIn * (1 - bannerOut);
@@ -310,7 +311,7 @@ export function drawUpgradeCelebrationFx(
         cmds.push({
             id: 'upfx-ban-aura',
             kind: 'rect',
-            x: cx,
+            x: bannerCx,
             y: bannerY,
             w: bannerW + 56,
             h: bannerH + 28,
@@ -322,7 +323,7 @@ export function drawUpgradeCelebrationFx(
         framePlaque(
             cmds,
             'upfx-ban',
-            cx,
+            bannerCx,
             bannerY,
             bannerW,
             bannerH,
@@ -333,8 +334,8 @@ export function drawUpgradeCelebrationFx(
         );
 
         // Chunky pixel speed wings flanking the banner
-        const wingX0 = cx - bannerW * 0.5;
-        const wingX1 = cx + bannerW * 0.5;
+        const wingX0 = bannerCx - bannerW * 0.5;
+        const wingX1 = bannerCx + bannerW * 0.5;
         cmds.push({ id: 'upfx-wl0', kind: 'rect', x: Math.round(wingX0 - 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
         cmds.push({ id: 'upfx-wl1', kind: 'rect', x: Math.round(wingX0 - 16), y: bannerY + 10, w: 20, h: 4, fill: primary, alpha: bannerAlpha, radius: 0 });
         cmds.push({ id: 'upfx-wr0', kind: 'rect', x: Math.round(wingX1 + 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
@@ -346,7 +347,7 @@ export function drawUpgradeCelebrationFx(
         cmds.push({
             id: 'upfx-title-glc-l',
             kind: 'text',
-            x: cx - 3,
+            x: bannerCx - 3,
             y: titleY,
             text: fx.title,
             size: titleSize,
@@ -357,7 +358,7 @@ export function drawUpgradeCelebrationFx(
         cmds.push({
             id: 'upfx-title-glc-r',
             kind: 'text',
-            x: cx + 3,
+            x: bannerCx + 3,
             y: titleY,
             text: fx.title,
             size: titleSize,
@@ -365,11 +366,11 @@ export function drawUpgradeCelebrationFx(
             fill: secondary,
             alpha: bannerAlpha * 0.78,
         });
-        shadowText(cmds, 'upfx-title', cx, titleY, fx.title, titleSize, '#fff9e6', bannerAlpha);
+        shadowText(cmds, 'upfx-title', bannerCx, titleY, fx.title, titleSize, '#fff9e6', bannerAlpha);
 
         // Level transition + stat delta
-        shadowText(cmds, 'upfx-sub', cx, bannerY + 6, fx.subtitle, 19, isAwaken ? COLORS.awakenHi : CYBER.gold, bannerAlpha);
-        shadowText(cmds, 'upfx-stat', cx, bannerY + Math.round(bannerH * 0.32), `▲ ${fx.statPopup}`, 15, COLORS.goodBright, bannerAlpha);
+        shadowText(cmds, 'upfx-sub', bannerCx, bannerY + 6, fx.subtitle, 19, isAwaken ? COLORS.awakenHi : CYBER.gold, bannerAlpha);
+        shadowText(cmds, 'upfx-stat', bannerCx, bannerY + Math.round(bannerH * 0.32), `▲ ${fx.statPopup}`, 15, COLORS.goodBright, bannerAlpha);
     }
 
     // 7. Secondary Floating "+UP!" Callout rising cleanly near the top of the showcase
@@ -381,7 +382,7 @@ export function drawUpgradeCelebrationFx(
         cmds.push({
             id: 'upfx-pop-glc',
             kind: 'text',
-            x: cx + 2.5,
+            x: bannerCx + 2.5,
             y: floatY,
             text: tag,
             size: isAwaken ? 34 : 28,
@@ -389,6 +390,6 @@ export function drawUpgradeCelebrationFx(
             fill: secondary,
             alpha: fa * 0.7,
         });
-        shadowText(cmds, 'upfx-pop', cx, floatY, tag, isAwaken ? 34 : 28, isAwaken ? '#f7d6ff' : '#fff5b8', fa);
+        shadowText(cmds, 'upfx-pop', bannerCx, floatY, tag, isAwaken ? 34 : 28, isAwaken ? '#f7d6ff' : '#fff5b8', fa);
     }
 }

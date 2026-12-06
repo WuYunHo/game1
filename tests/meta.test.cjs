@@ -504,3 +504,30 @@ test('Stage 1 onboarding guarantees 2 starting units and 10-HP first crate, and 
     assert.ok(cfgFastBless.runMods.damageMul > cfgNoBless.runMods.damageMul * 1.2, 'excess fire-rate speedup should convert to damage');
 });
 
+test('stages automatically cycle through blue, red, and yellow battle scene themes by chapter', () => {
+    const { STAGE_THEMES, getStageDef, getStageTheme } = require('../assets/scripts/meta/index.ts');
+
+    assert.equal(STAGE_THEMES.length, 3);
+    assert.deepEqual(
+        STAGE_THEMES.map(t => [t.sceneTheme, t.name]),
+        [
+            ['blue', '海底珊瑚隧道'],
+            ['red', '地心熔岩矿道'],
+            ['yellow', '太阳神殿廊道'],
+        ],
+    );
+
+    assert.equal(getStageTheme(1).sceneTheme, 'blue');
+    assert.equal(getStageTheme(5).sceneTheme, 'blue');
+    assert.equal(getStageTheme(6).sceneTheme, 'red');
+    assert.equal(getStageTheme(10).sceneTheme, 'red');
+    assert.equal(getStageTheme(11).sceneTheme, 'yellow');
+    assert.equal(getStageTheme(15).sceneTheme, 'yellow');
+    assert.equal(getStageTheme(16).sceneTheme, 'blue');
+
+    assert.equal(getStageDef(1).sceneTheme, 'blue');
+    assert.equal(getStageDef(6).sceneTheme, 'red');
+    assert.equal(getStageDef(11).sceneTheme, 'yellow');
+    assert.equal(getStageDef(16).themeName, '海底珊瑚隧道·环2');
+});
+

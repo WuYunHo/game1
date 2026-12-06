@@ -498,6 +498,7 @@ export class OutOfMatchController {
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
+            this.resetPreviewPose();
             this.resetConfirmPending = false;
         } else if (id.indexOf('open-hero-detail-') === 0) {
             this.previewHeroId = id.slice('open-hero-detail-'.length) as HeroId;
@@ -539,6 +540,7 @@ export class OutOfMatchController {
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
+            this.resetPreviewPose();
             this.resetConfirmPending = false;
         } else if (id.indexOf('open-weapon-detail-') === 0) {
             this.previewWeaponId = id.slice('open-weapon-detail-'.length) as WeaponId;

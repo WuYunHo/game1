@@ -175,8 +175,11 @@ export type ArmoryWeaponDef = {
     pelletsBonus?: number;
 };
 
+export type SceneThemeId = 'blue' | 'red' | 'yellow';
+
 export type StageThemeDef = {
     index: number;
+    sceneTheme: SceneThemeId;
     name: string;
     tag: string;
     atmosphereHex: string;
@@ -191,6 +194,7 @@ export type StageDef = {
     chapter: number;
     stageInChapter: number;
     themeIndex: number;
+    sceneTheme: SceneThemeId;
     themeName: string;
     themeTag: string;
     isMilestone: boolean;

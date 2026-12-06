@@ -13,14 +13,15 @@ import { ZombieGateModel, ZG_RULES, WEAPONS, evalShotPhase } from '../core/Zombi
 import { getCombatPixelBitmaps, type CombatPixelKey, type PixelBitmap } from './CombatPixelArt';
 import {
     bakeRoadChunkLighting, bakeTunnelBayLighting,
-    buildArchBayGeometry, buildCoralGeometry, buildCrateGeometry, buildCrateGlowGeometry,
+    buildArchBayGeometry, buildCrateGeometry, buildCrateGlowGeometry,
     buildExitGateGeometry, buildGateArchGeometry, buildGateGlowGeometry,
     buildGatePedestalGeometry, buildHeroVoxelGeometry, buildTestHeroVoxelGeometry,
     buildPlatformSegGeometry, buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry,
-    buildWallBayGeometry, buildWallLanternGeometry, buildWeaponVoxelGeometry, mergeVoxelGeometries,
-    type VoxelGateKind, type VoxelGeometryData, type VoxelMergePart,
+    buildThemePropGeometry, buildWallBayGeometry, buildWallLanternGeometry,
+    buildWeaponVoxelGeometry, mergeVoxelGeometries,
+    type TunnelThemeId, type VoxelGateKind, type VoxelGeometryData, type VoxelMergePart,
 } from './voxel/index';
-import { getArmoryDef } from '../meta/index';
+import { getArmoryDef, getStageTheme } from '../meta/index';
 import {
     DEFAULT_PIXEL_QUALITY, pixelQualityScale, type PixelQuality,
 } from '../ui/combat/CombatHudUi';
@@ -65,21 +66,65 @@ export type OutOfMatchShowcaseState = {
     upgradeFx?: UpgradeCelebrationState | null;
 };
 
-const STAGE_ATMOSPHERE_HEX: readonly string[] = [
-    '#0a1c2b', // 珊瑚隧道
-    '#091f2c', // 旧水站
-    '#092226', // 酸液沟壑
-    '#0d1a2c', // 沉船装甲库
-    '#081624', // 深海闸口
-];
+type TunnelThemeVisuals = {
+    atmosphereHex: string;
+    tunnelTintHex: string;
+    ceilingTexKey: 'tunnelCeiling' | 'tunnelCeilingRed' | 'tunnelCeilingYellow';
+    lanternHaloHex: string;
+    lanternCoreHex: string;
+    lanternPoolHex: string;
+    propEvenLeftHex: string;
+    propEvenRightHex: string;
+    exitPortalGlowHex: string;
+    startLineFallbackHex: string;
+    moteHexes: readonly [string, string, string];
+    moteSpeedMul: number;
+};
 
-const STAGE_TUNNEL_TINT_HEX: readonly string[] = [
-    '#ffffff', // 珊瑚隧道
-    '#f2f8fc', // 旧水站
-    '#edf9f4', // 酸液沟壑
-    '#eef2fc', // 沉船装甲库
-    '#e7eef7', // 深海闸口
-];
+const TUNNEL_THEME_VISUALS: Record<TunnelThemeId, TunnelThemeVisuals> = {
+    blue: {
+        atmosphereHex: '#0a1c2b',
+        tunnelTintHex: '#ffffff',
+        ceilingTexKey: 'tunnelCeiling',
+        lanternHaloHex: '#ffca6e',
+        lanternCoreHex: '#fff7dc',
+        lanternPoolHex: '#ffcf7a',
+        propEvenLeftHex: '#5aece0',
+        propEvenRightHex: '#ff8ec0',
+        exitPortalGlowHex: '#64f5ec',
+        startLineFallbackHex: '#e2b657',
+        moteHexes: ['#7aece6', '#ffe29e', '#ffa8cc'],
+        moteSpeedMul: 1.0,
+    },
+    red: {
+        atmosphereHex: '#220b0e',
+        tunnelTintHex: '#ffffff',
+        ceilingTexKey: 'tunnelCeilingRed',
+        lanternHaloHex: '#ff6a38',
+        lanternCoreHex: '#fff0c2',
+        lanternPoolHex: '#ff783c',
+        propEvenLeftHex: '#ff5a2e',
+        propEvenRightHex: '#ff9e44',
+        exitPortalGlowHex: '#ff7438',
+        startLineFallbackHex: '#ff8a4c',
+        moteHexes: ['#ff5e36', '#ffa047', '#ffe28a'],
+        moteSpeedMul: 1.45,
+    },
+    yellow: {
+        atmosphereHex: '#24190a',
+        tunnelTintHex: '#ffffff',
+        ceilingTexKey: 'tunnelCeilingYellow',
+        lanternHaloHex: '#ffd859',
+        lanternCoreHex: '#ffffde',
+        lanternPoolHex: '#ffe070',
+        propEvenLeftHex: '#ffd64d',
+        propEvenRightHex: '#fff099',
+        exitPortalGlowHex: '#ffe066',
+        startLineFallbackHex: '#ffe066',
+        moteHexes: ['#ffe470', '#ffc447', '#fff8cc'],
+        moteSpeedMul: 0.85,
+    },
+};
 
 const LINEAR_FILTER_TEXTURES = new Set<CombatPixelKey>([
     'lampGlow',
@@ -87,6 +132,8 @@ const LINEAR_FILTER_TEXTURES = new Set<CombatPixelKey>([
     'gateCurtain',
     'energyBeam',
     'tunnelCeiling',
+    'tunnelCeilingRed',
+    'tunnelCeilingYellow',
     'roadDetail',
     'stoneDetail',
 ]);
@@ -123,6 +170,13 @@ type TunnelBay = {
 type RoadSeg = {
     node: Node;
     renderer: MeshRenderer;
+};
+
+type ThemeTunnelMeshes = {
+    roadChunk: Mesh;
+    bayEven: Mesh;
+    bayOdd: Mesh;
+    exitGate: Mesh;
 };
 
 type FeedbackSlot = {
@@ -503,13 +557,12 @@ export class CombatTrack3D {
     private camNode: Node;
     private camera: Camera;
     private uiRoot: Node;
-    private atmosphereStage = -1;
+    private activeTheme: TunnelThemeId = 'blue';
+    private atmosphereTheme: TunnelThemeId | null = null;
+    private themeMeshCache = new Map<TunnelThemeId, ThemeTunnelMeshes>();
     private quadMesh: Mesh | null = null;
     private boxMesh: Mesh | null = null;
     private voxelMeshes: {
-        roadChunk?: Mesh;
-        bayEven?: Mesh;
-        bayOdd?: Mesh;
         crate0?: Mesh;
         crate1?: Mesh;
         crate2?: Mesh;
@@ -517,7 +570,6 @@ export class CombatTrack3D {
         crateGlow1?: Mesh;
         crateGlow2?: Mesh;
         shot?: Mesh;
-        exitGate?: Mesh;
         gatePedestal?: Mesh;
         gateAdd?: Mesh;
         gateSub?: Mesh;
@@ -546,6 +598,7 @@ export class CombatTrack3D {
     private bed: Node | null = null;
     private bedRenderer: MeshRenderer | null = null;
     private tunnelCeil: Node | null = null;
+    private tunnelCeilRenderer: MeshRenderer | null = null;
     private shadowBatch: QuadBatch3D | null = null;
     private hpBarBatch: QuadBatch3D | null = null;
     private aggroBatch: QuadBatch3D | null = null;
@@ -627,27 +680,90 @@ export class CombatTrack3D {
         this.root.active = on && this.ready;
     }
 
+    private getThemeMeshes(theme: TunnelThemeId): ThemeTunnelMeshes {
+        let cached = this.themeMeshCache.get(theme);
+        if (cached) return cached;
+
+        const roadRowGeo = buildRoadSegGeometry(theme);
+        const platSegGeo = buildPlatformSegGeometry(theme);
+        const roadParts: VoxelMergePart[] = [];
+        for (let r = 0; r < ROAD_CHUNK_ROWS; r++) {
+            const zOff = r * ROW_Z;
+            roadParts.push(
+                { geo: roadRowGeo, x: 0, y: 0, z: zOff, rotYDeg: 0 },
+                { geo: platSegGeo, x: 3.28, y: 0.06, z: zOff, rotYDeg: 0 },
+                { geo: platSegGeo, x: -3.28, y: 0.06, z: zOff + ROW_Z, rotYDeg: 180 },
+            );
+        }
+        const roadChunk = this.toMesh(bakeRoadChunkLighting(mergeVoxelGeometries(roadParts), theme));
+
+        const wallGeo = buildWallBayGeometry(theme);
+        const archGeo = buildArchBayGeometry(theme);
+        const wallLanternGeo = buildWallLanternGeometry(theme);
+        const propAGeo = buildThemePropGeometry(theme, false);
+        const propBGeo = buildThemePropGeometry(theme, true);
+        const coralZ = BAY_LEN * 0.48;
+
+        const bayEven = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
+            { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
+            { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
+            { geo: propAGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -30, scale: 1.08 },
+            { geo: propBGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 20, scale: 1.08 },
+        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: false, theme }));
+
+        const bayOdd = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
+            { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
+            { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
+            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
+            { geo: propBGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 28, scale: 1.08 },
+            { geo: propAGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -12, scale: 1.08 },
+        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: true, theme }));
+
+        const exitGate = this.toMesh(buildExitGateGeometry(theme));
+        cached = { roadChunk, bayEven, bayOdd, exitGate };
+        this.themeMeshCache.set(theme, cached);
+        return cached;
+    }
+
     private applyAtmosphere(stage: number) {
-        const themeIdx = Math.floor((Math.max(1, Math.floor(stage || 1)) - 1) / 5) % STAGE_ATMOSPHERE_HEX.length;
-        if (themeIdx === this.atmosphereStage) return;
-        this.atmosphereStage = themeIdx;
-        const atmHex = STAGE_ATMOSPHERE_HEX[themeIdx] ?? '#0a1c2b';
-        const tintHex = STAGE_TUNNEL_TINT_HEX[themeIdx] ?? '#ffffff';
-        const color = new Color().fromHEX(atmHex);
+        const theme = getStageTheme(Math.max(1, Math.floor(stage || 1))).sceneTheme;
+        if (theme === this.atmosphereTheme) return;
+        this.atmosphereTheme = theme;
+        this.activeTheme = theme;
+
+        const vis = TUNNEL_THEME_VISUALS[theme];
+        const meshes = this.getThemeMeshes(theme);
+        const color = new Color().fromHEX(vis.atmosphereHex);
         this.camera.clearColor = color.clone();
         const fog = (this.sceneNode as unknown as Scene | null)?.globals?.fog;
         if (fog) fog.fogColor = color.clone();
         if (this.bedRenderer) {
-            this.bedRenderer.material = this.colorMat(atmHex);
+            this.bedRenderer.material = this.colorMat(vis.atmosphereHex);
         }
-        const bayMat = this.texturedVertexMat('stone', this.pixelTexs.stoneDetail!, tintHex);
+        if (this.tunnelCeilRenderer) {
+            const ceilTex = this.pixelTexs[vis.ceilingTexKey] ?? this.pixelTexs.tunnelCeiling!;
+            this.tunnelCeilRenderer.material = this.tiledMat(`tunnel-ceil-${theme}`, ceilTex, 4, 2 * TUNNEL_SEGS);
+        }
+        const bayMat = this.texturedVertexMat('stone', this.pixelTexs.stoneDetail!, vis.tunnelTintHex);
         for (let i = 0; i < this.bays.length; i++) {
+            const targetMesh = i % 2 === 0 ? meshes.bayEven : meshes.bayOdd;
+            if (this.bays[i].renderer.mesh !== targetMesh) {
+                this.bays[i].renderer.mesh = targetMesh;
+            }
             if (this.bays[i].renderer.sharedMaterial !== bayMat) {
                 this.bays[i].renderer.material = bayMat;
             }
         }
-        const roadMat = this.texturedVertexMat('road', this.pixelTexs.roadDetail!, tintHex);
+        const roadMat = this.texturedVertexMat('road', this.pixelTexs.roadDetail!, vis.tunnelTintHex);
         for (let i = 0; i < this.roadSegs.length; i++) {
+            if (this.roadSegs[i].renderer.mesh !== meshes.roadChunk) {
+                this.roadSegs[i].renderer.mesh = meshes.roadChunk;
+            }
             if (this.roadSegs[i].renderer.sharedMaterial !== roadMat) {
                 this.roadSegs[i].renderer.material = roadMat;
             }
@@ -965,14 +1081,18 @@ export class CombatTrack3D {
             }
             if (state.stage >= 5 && state.stage % 5 === 0) {
                 const pulse = 1 + Math.sin(clock * 4) * 0.04;
-                this.glowBatch?.pushUpright(0, 2.0, 26.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
-                this.placeVoxelMesh('exit-portal', this.voxelMeshes.exitGate!, 0, ROAD_TOP_Y + 0.05, 26, 1, 1, 1, 0, 0, 0, '#ffffff', false);
+                const vis = TUNNEL_THEME_VISUALS[this.activeTheme];
+                const exitMesh = this.getThemeMeshes(this.activeTheme).exitGate;
+                this.glowBatch?.pushUpright(0, 2.0, 26.35, 5.8 * pulse, 4.4 * pulse, vis.exitPortalGlowHex, 0.55);
+                this.placeVoxelMesh('exit-portal', exitMesh, 0, ROAD_TOP_Y + 0.05, 26, 1, 1, 1, 0, 0, 0, '#ffffff', false);
             }
         } else if (page === 'results') {
             if (state.result === 'won') {
                 const pulse = 1 + Math.sin(clock * 4) * 0.05;
-                this.glowBatch?.pushUpright(0, 2.0, 9.85, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
-                this.placeVoxelMesh('exit-portal', this.voxelMeshes.exitGate!, 0, ROAD_TOP_Y + 0.05, 9.5, 1, 1, 1, 0, 0, 0, '#ffffff', false);
+                const vis = TUNNEL_THEME_VISUALS[this.activeTheme];
+                const exitMesh = this.getThemeMeshes(this.activeTheme).exitGate;
+                this.glowBatch?.pushUpright(0, 2.0, 9.85, 5.8 * pulse, 4.4 * pulse, vis.exitPortalGlowHex, 0.55);
+                this.placeVoxelMesh('exit-portal', exitMesh, 0, ROAD_TOP_Y + 0.05, 9.5, 1, 1, 1, 0, 0, 0, '#ffffff', false);
                 const joyBob = Math.abs(Math.sin(clock * 5.2)) * 0.16;
                 this.pushShadow(0, ROAD_TOP_Y + 0.006, 5.4, 1.32 - joyBob * 1.2, 0.62);
                 this.placeHeroActor(
@@ -1075,43 +1195,7 @@ export class CombatTrack3D {
     }
 
     private initVoxelMeshes() {
-        const roadRowGeo = buildRoadSegGeometry();
-        const platSegGeo = buildPlatformSegGeometry();
-        const roadParts: VoxelMergePart[] = [];
-        for (let r = 0; r < ROAD_CHUNK_ROWS; r++) {
-            const zOff = r * ROW_Z;
-            roadParts.push(
-                { geo: roadRowGeo, x: 0, y: 0, z: zOff, rotYDeg: 0 },
-                { geo: platSegGeo, x: 3.28, y: 0.06, z: zOff, rotYDeg: 0 },
-                { geo: platSegGeo, x: -3.28, y: 0.06, z: zOff + ROW_Z, rotYDeg: 180 },
-            );
-        }
-        this.voxelMeshes.roadChunk = this.toMesh(bakeRoadChunkLighting(mergeVoxelGeometries(roadParts)));
-
-        const wallGeo = buildWallBayGeometry();
-        const archGeo = buildArchBayGeometry();
-        const wallLanternGeo = buildWallLanternGeometry();
-        const coralRoseGeo = buildCoralGeometry(true);
-        const coralJadeGeo = buildCoralGeometry(false);
-        const coralZ = BAY_LEN * 0.48;
-        this.voxelMeshes.bayEven = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
-            { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
-            { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
-            { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
-            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
-            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
-            { geo: coralJadeGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -30, scale: 1.08 },
-            { geo: coralRoseGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 20, scale: 1.08 },
-        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: false }));
-        this.voxelMeshes.bayOdd = this.toMesh(bakeTunnelBayLighting(mergeVoxelGeometries([
-            { geo: wallGeo, x: 4.95, y: 0, z: 0, rotYDeg: 0 },
-            { geo: wallGeo, x: -4.95, y: 0, z: BAY_LEN, rotYDeg: 180 },
-            { geo: archGeo, x: 0, y: 0, z: 0, rotYDeg: 0 },
-            { geo: wallLanternGeo, x: 4.20, y: 2.24, z: 0, rotYDeg: 0 },
-            { geo: wallLanternGeo, x: -4.20, y: 2.24, z: 0, rotYDeg: 180 },
-            { geo: coralRoseGeo, x: 3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: 28, scale: 1.08 },
-            { geo: coralJadeGeo, x: -3.82, y: PLATFORM_TOP_Y + 0.03, z: coralZ, rotYDeg: -12, scale: 1.08 },
-        ]), { bayLen: BAY_LEN, coralZ, leftCoralRose: true }));
+        this.getThemeMeshes('blue');
 
         this.voxelMeshes.crate0 = this.toMesh(buildCrateGeometry(0));
         this.voxelMeshes.crate1 = this.toMesh(buildCrateGeometry(1));
@@ -1120,7 +1204,6 @@ export class CombatTrack3D {
         this.voxelMeshes.crateGlow1 = this.toMesh(buildCrateGlowGeometry(1));
         this.voxelMeshes.crateGlow2 = this.toMesh(buildCrateGlowGeometry(2));
         this.voxelMeshes.shot = this.toMesh(buildShotGeometry());
-        this.voxelMeshes.exitGate = this.toMesh(buildExitGateGeometry());
         this.voxelMeshes.gatePedestal = this.toMesh(buildGatePedestalGeometry());
         this.voxelMeshes.gateAdd = this.toMesh(buildGateArchGeometry('add'));
         this.voxelMeshes.gateSub = this.toMesh(buildGateArchGeometry('sub'));
@@ -1189,17 +1272,18 @@ export class CombatTrack3D {
             widthSegments: 1,
             lengthSegments: 1,
         }));
-        bedRenderer.material = this.colorMat(STAGE_ATMOSPHERE_HEX[0]);
+        bedRenderer.material = this.colorMat(TUNNEL_THEME_VISUALS.blue.atmosphereHex);
         this.bed = bed;
         this.bedRenderer = bedRenderer;
 
+        const blueMeshes = this.getThemeMeshes('blue');
         const roadMat = this.texturedVertexMat('road', this.pixelTexs.roadDetail!, '#ffffff');
         for (let i = 0; i < ROAD_CHUNKS; i++) {
             const seg = new Node(`road-chunk-${i}`);
             seg.layer = Layers.Enum.DEFAULT;
             this.root.addChild(seg);
             const r = seg.addComponent(MeshRenderer);
-            r.mesh = this.voxelMeshes.roadChunk!;
+            r.mesh = blueMeshes.roadChunk;
             r.material = roadMat;
             this.roadSegs.push({ node: seg, renderer: r });
         }
@@ -1220,6 +1304,7 @@ export class CombatTrack3D {
     }
 
     private buildTunnel() {
+        const blueMeshes = this.getThemeMeshes('blue');
         const bayMat = this.texturedVertexMat('stone', this.pixelTexs.stoneDetail!, '#ffffff');
         const totalCeilLen = BAY_LEN * TUNNEL_SEGS;
         if (this.boxMesh) {
@@ -1229,8 +1314,9 @@ export class CombatTrack3D {
             ceil.setScale(5.9, 0.25, totalCeilLen);
             const cr = ceil.addComponent(MeshRenderer);
             cr.mesh = this.boxMesh;
-            cr.material = this.tiledMat('tunnel-ceil', this.pixelTexs.tunnelCeiling!, 4, 2 * TUNNEL_SEGS);
+            cr.material = this.tiledMat('tunnel-ceil-blue', this.pixelTexs.tunnelCeiling!, 4, 2 * TUNNEL_SEGS);
             this.tunnelCeil = ceil;
+            this.tunnelCeilRenderer = cr;
         }
 
         for (let i = 0; i < TUNNEL_SEGS; i++) {
@@ -1238,7 +1324,7 @@ export class CombatTrack3D {
             bay.layer = Layers.Enum.DEFAULT;
             this.root.addChild(bay);
             const renderer = bay.addComponent(MeshRenderer);
-            renderer.mesh = this.voxelMeshes.bayEven!;
+            renderer.mesh = blueMeshes.bayEven;
             renderer.material = bayMat;
             this.bays.push({ node: bay, renderer });
         }
@@ -1247,6 +1333,7 @@ export class CombatTrack3D {
     private layoutTunnel(playerY: number) {
         const origin = Math.floor(playerY / ARCH_EVERY) * ARCH_EVERY - ARCH_EVERY;
         const z0 = (origin - playerY) * ROW_Z;
+        const themeMeshes = this.getThemeMeshes(this.activeTheme);
         this.tunnelCeil?.setPosition(0, 5.28, z0 + BAY_LEN * TUNNEL_SEGS * 0.5);
         for (let i = 0; i < this.bays.length; i++) {
             const row = origin + i * ARCH_EVERY;
@@ -1257,13 +1344,14 @@ export class CombatTrack3D {
             if (!active) continue;
             bay.node.setPosition(0, 0, z);
             const even = (Math.abs(Math.round(row / ARCH_EVERY)) % 2) === 0;
-            const targetMesh = even ? this.voxelMeshes.bayEven! : this.voxelMeshes.bayOdd!;
+            const targetMesh = even ? themeMeshes.bayEven : themeMeshes.bayOdd;
             if (bay.renderer.mesh !== targetMesh) bay.renderer.mesh = targetMesh;
         }
     }
 
     private syncTunnelPropsAt(clock: number, playerY: number) {
         const origin = Math.floor(playerY / ARCH_EVERY) * ARCH_EVERY - ARCH_EVERY;
+        const vis = TUNNEL_THEME_VISUALS[this.activeTheme];
         for (let i = 0; i < this.bays.length; i++) {
             const bay = this.bays[i];
             if (!bay.node.active) continue;
@@ -1279,15 +1367,15 @@ export class CombatTrack3D {
             const showCoralSh = coralZ > -1.2 && coralZ < 36;
             const even = (Math.abs(Math.round(row / ARCH_EVERY)) % 2) === 0;
 
-            // Layered warm lantern halo + crisp core (single additive draw call)
-            this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.16, haloSize, haloSize, '#ffca6e', 0.34 * distFade);
-            this.glowBatch?.pushUpright(4.20, 2.24, z - 0.16, haloSize, haloSize, '#ffca6e', 0.34 * distFade);
+            // Layered themed lantern halo + crisp core (single additive draw call)
+            this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.16, haloSize, haloSize, vis.lanternHaloHex, 0.34 * distFade);
+            this.glowBatch?.pushUpright(4.20, 2.24, z - 0.16, haloSize, haloSize, vis.lanternHaloHex, 0.34 * distFade);
             if (z < 28) {
-                this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.18, coreSize, coreSize, '#fff7dc', 0.54 * distFade);
-                this.glowBatch?.pushUpright(4.20, 2.24, z - 0.18, coreSize, coreSize, '#fff7dc', 0.54 * distFade);
-                // Soft warm light pool projected onto platform deck below each lantern
-                this.glowBatch?.pushGround(-3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, '#ffcf7a', 0.22 * pulse * distFade);
-                this.glowBatch?.pushGround(3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, '#ffcf7a', 0.22 * pulse * distFade);
+                this.glowBatch?.pushUpright(-4.20, 2.24, z - 0.18, coreSize, coreSize, vis.lanternCoreHex, 0.54 * distFade);
+                this.glowBatch?.pushUpright(4.20, 2.24, z - 0.18, coreSize, coreSize, vis.lanternCoreHex, 0.54 * distFade);
+                // Soft themed light pool projected onto platform deck below each lantern
+                this.glowBatch?.pushGround(-3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, vis.lanternPoolHex, 0.22 * pulse * distFade);
+                this.glowBatch?.pushGround(3.84, PLATFORM_TOP_Y + 0.014, z, 2.15, 2.35, vis.lanternPoolHex, 0.22 * pulse * distFade);
             }
             if (showCoralSh) {
                 this.pushShadow(-3.82, PLATFORM_TOP_Y + 0.01, coralZ, 0.85, 0.48);
@@ -1295,22 +1383,24 @@ export class CombatTrack3D {
                 if (coralZ < 28) {
                     const coralPulse = 0.88 + Math.sin(clock * 1.9 + row * 1.1) * 0.12;
                     const cFade = coralZ > 18 ? Math.max(0.2, 1 - (coralZ - 18) / 14) : 1;
-                    const leftHex = even ? '#5aece0' : '#ff8ec0';
-                    const rightHex = even ? '#ff8ec0' : '#5aece0';
-                    this.glowBatch?.pushUpright(3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, leftHex, 0.18 * coralPulse * cFade);
-                    this.glowBatch?.pushUpright(-3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, rightHex, 0.18 * coralPulse * cFade);
+                    const leftHex = even ? vis.propEvenLeftHex : vis.propEvenRightHex;
+                    const rightHex = even ? vis.propEvenRightHex : vis.propEvenLeftHex;
+                    const glowAlpha = this.activeTheme === 'blue' ? 0.18 : 0.24;
+                    this.glowBatch?.pushUpright(3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, leftHex, glowAlpha * coralPulse * cFade);
+                    this.glowBatch?.pushUpright(-3.82, PLATFORM_TOP_Y + 0.52, coralZ - 0.08, 1.38, 1.18, rightHex, glowAlpha * coralPulse * cFade);
                 }
             }
         }
     }
 
     private syncTrackMarkers(model: ZombieGateModel) {
+        const vis = TUNNEL_THEME_VISUALS[this.activeTheme];
         const startZ = (2.2 - model.playerY) * ROW_Z;
         if (startZ > -2 && startZ < 34) {
             for (let lane = 0; lane < 3; lane++) {
                 this.placeQuad(
                     `start-mark-${lane}`, LANE_X[lane], ROAD_TOP_Y + 0.01, startZ, 1.85, 0.34,
-                    this.pixelTexs.startLine!, '#ffffff', false, '#e2b657', -90,
+                    this.pixelTexs.startLine!, '#ffffff', false, vis.startLineFallbackHex, -90,
                 );
             }
         }
@@ -1319,9 +1409,10 @@ export class CombatTrack3D {
         const finishZ = (finishRow - model.playerY) * ROW_Z;
         if (finishZ > -2 && finishZ < 40) {
             const pulse = 1 + Math.sin(model.clock * 4) * 0.04;
-            this.glowBatch?.pushUpright(0, 2.0, finishZ + 0.35, 5.8 * pulse, 4.4 * pulse, '#64f5ec', 0.55);
+            const exitMesh = this.getThemeMeshes(this.activeTheme).exitGate;
+            this.glowBatch?.pushUpright(0, 2.0, finishZ + 0.35, 5.8 * pulse, 4.4 * pulse, vis.exitPortalGlowHex, 0.55);
             this.placeVoxelMesh(
-                'exit-portal', this.voxelMeshes.exitGate!,
+                'exit-portal', exitMesh,
                 0, ROAD_TOP_Y + 0.05, finishZ,
                 1, 1, 1, 0, 0, 0,
                 '#ffffff', false,
@@ -2051,14 +2142,15 @@ export class CombatTrack3D {
     }
 
     private syncAmbientMotesAt(clock: number) {
+        const vis = TUNNEL_THEME_VISUALS[this.activeTheme];
         for (let i = 0; i < 18; i++) {
-            const phase = (clock * (0.20 + (i % 4) * 0.06) + i * 0.31) % 1;
+            const phase = (clock * (0.20 + (i % 4) * 0.06) * vis.moteSpeedMul + i * 0.31) % 1;
             const fade = Math.sin(phase * Math.PI);
             const x = Math.sin(i * 2.1 + clock * 0.45) * 3.8;
             const y = 0.55 + phase * 3.7;
             const z = 2.5 + ((i * 2.4 + (1 - phase) * 3.6) % 27);
             const s = (0.14 + (i % 3) * 0.05) * (0.75 + fade * 0.35);
-            const hex = i % 3 === 0 ? '#7aece6' : i % 3 === 1 ? '#ffe29e' : '#ffa8cc';
+            const hex = vis.moteHexes[i % 3];
             this.glowBatch?.pushUpright(x, y, z, s, s, hex, fade * 0.48);
         }
     }

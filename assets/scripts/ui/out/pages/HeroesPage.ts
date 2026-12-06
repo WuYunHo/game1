@@ -28,16 +28,10 @@ export function heroSubTabs(
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const deployed = getHeroDef(meta.selectedHero);
-    const preview = getHeroDef(previewHeroId ?? meta.selectedHero);
-    const previewLv = getHeroLevel(meta, preview.id);
-    const previewAw = getHeroAwakenLevel(meta, preview.id);
-    const lvTag = previewAw > 0 ? `觉${previewAw} LV.${previewLv}/${preview.maxLevel}` : `LV.${previewLv}/${preview.maxLevel}`;
     const subtitle = activeTab === 'roster'
-        ? (preview.id === deployed.id
-            ? `当前上阵：${deployed.name}（${lvTag}） · 点击卡牌直接查看详情与升级`
-            : `预览中：${preview.name}（${lvTag}） · 点击卡牌直接查看详情、升级与觉醒`)
-        : `当前上阵：${deployed.name} · 米饭升级天赋，满级耗VISA核心觉醒并重置等级`;
-    stationHeader(cmds, '英雄主界面', subtitle, 138, 60, safe);
+        ? `上阵：${deployed.name} · 点卡牌查看详情`
+        : `米饭升级天赋 · 满级核心觉醒`;
+    stationHeader(cmds, activeTab === 'roster' ? '英雄' : '营地天赋', subtitle, 138, 60, safe);
 
     const tabY = 198 + safe.top;
     const tabs: Array<['roster' | 'talents', string, string, OutOfMatchIconKind]> = [
@@ -97,37 +91,37 @@ export function heroRosterPage(
     const t = m.t;
 
     // Lobby-style floating corner badges in the open upper 3D showcase stage (non-clickable)
-    const badgeY = vp.y0 + 30;
-    const heroLvTag = heroAw > 0 ? `觉${heroAw} LV.${heroLv}/${previewHero.maxLevel}` : `LV.${heroLv}/${previewHero.maxLevel}`;
+    const badgeY = vp.y0 + 32;
+    const heroLvTag = heroAw > 0 ? `觉${heroAw} LV.${heroLv}` : `LV.${heroLv}/${previewHero.maxLevel}`;
     framePlaque(
         cmds,
         'hero-role-pill',
-        128,
+        134,
         badgeY,
-        184,
-        44,
+        192,
+        50,
         COLORS.readoutFill,
         heroAw > 0 ? COLORS.awakenBorder : previewHero.accent,
         heroAw > 0 ? COLORS.awakenHi : previewHero.accent,
         { alpha: 0.90, raised: false },
     );
-    shadowText(cmds, 'hero-name', 128, badgeY - 9, `${previewHero.name} · ${previewHero.codename}`, 16, COLORS.ink);
-    text(cmds, 'hero-role-txt', 128, badgeY + 12, `${previewHero.role} · ${heroLvTag}`, 13, heroAw > 0 ? COLORS.awakenBright : previewHero.accent);
+    shadowText(cmds, 'hero-name', 134, badgeY - 10, previewHero.name, 19, COLORS.ink);
+    text(cmds, 'hero-role-txt', 134, badgeY + 13, `${previewHero.role} · ${heroLvTag}`, 13, heroAw > 0 ? COLORS.awakenBright : previewHero.accent);
 
     framePlaque(
         cmds,
         'hero-active-pill',
-        592,
+        598,
         badgeY,
-        184,
-        44,
+        164,
+        50,
         isDeployed ? '#143828' : COLORS.readoutFill,
         isDeployed ? COLORS.goodBorder : COLORS.cyanBright,
         isDeployed ? COLORS.goodHi : COLORS.cyanBright,
         { alpha: 0.90, raised: false },
     );
-    shadowText(cmds, 'hero-active-txt', 592, badgeY - 9, isDeployed ? '当前上阵 ✓' : '预览查看中', 15, isDeployed ? COLORS.goodBright : COLORS.cyanBright);
-    text(cmds, 'hero-vp-hint', 592, badgeY + 12, '左右拖动 360° 预览', 12, COLORS.muted);
+    shadowText(cmds, 'hero-active-txt', 598, badgeY - 10, isDeployed ? '已上阵 ✓' : '预览中', 16, isDeployed ? COLORS.goodBright : COLORS.cyanBright);
+    text(cmds, 'hero-vp-hint', 598, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
     // Crisp stepped-pixel pedestal glow pad in 2D preview behind the centered 3D voxel model
     if (!live3d) {
@@ -145,13 +139,13 @@ export function heroRosterPage(
     }
 
     // Lower Command Deck: Concise Trait Summary + Deploy & Hero Detail Entry + Left-Aligned Hero Grid
-    // Left: Recessed Concise Trait Summary Plaque (x = 172, w = 272 -> [36, 308])
+    // Left: Recessed Concise Trait Summary Plaque (x = 168, w = 264 -> [36, 300])
     framePlaque(
         cmds,
         'hero-pass-box',
-        172,
+        168,
         m.actionY,
-        272,
+        264,
         m.actionH,
         COLORS.readoutFill,
         heroMaxed ? COLORS.awakenBorder : COLORS.gold,
@@ -161,36 +155,51 @@ export function heroRosterPage(
     shadowText(
         cmds,
         'hero-pass-title',
-        172,
-        m.actionY - Math.round(m.actionH * 0.22),
-        heroAw > 0 ? `${previewHero.name} · 觉${heroAw} LV.${heroLv}` : `${previewHero.name} · LV.${heroLv}/${previewHero.maxLevel}`,
-        15,
+        52,
+        m.actionY - Math.round(m.actionH * 0.21),
+        previewHero.passiveTitle,
+        16,
         heroMaxed ? COLORS.awakenBright : COLORS.brightGold,
+        undefined,
+        'left',
+    );
+    text(
+        cmds,
+        'hero-pass-lv',
+        284,
+        m.actionY - Math.round(m.actionH * 0.21),
+        heroLvTag,
+        13,
+        heroAw > 0 ? COLORS.awakenBright : COLORS.muted,
+        undefined,
+        'right',
     );
     text(
         cmds,
         'hero-pass-desc',
-        172,
+        52,
         m.actionY + Math.round(m.actionH * 0.22),
-        `${previewHero.passiveTitle} · ${previewHero.shortTrait}`,
-        13,
+        previewHero.shortTrait,
+        14,
         COLORS.cream,
+        undefined,
+        'left',
     );
 
-    // Middle-Right: Explicit Deploy ("上阵") Button (x = 412, w = 176 -> hit [322, 502])
+    // Middle-Right: Explicit Deploy ("上阵") Button (x = 408, w = 176)
     button(
         cmds,
         hits,
         hover,
         'deploy-hero',
-        412,
+        408,
         m.actionY,
         isDeployed ? '已上阵 ✓' : '设为上阵',
         176,
         m.actionH,
         isDeployed ? COLORS.goodFill : COLORS.ctaFill,
         isDeployed ? COLORS.goodBorder : COLORS.ctaBorder,
-        Math.round(lerp(16, 18, t)),
+        Math.round(lerp(17, 19, t)),
         {
             hi: isDeployed ? COLORS.goodHi : COLORS.ctaHi,
             lip: isDeployed ? COLORS.goodLip : COLORS.ctaLip,
@@ -200,14 +209,14 @@ export function heroRosterPage(
         },
     );
 
-    // Far-Right: Enter Hero Detail Page (Upgrade, Awaken & Detailed Stats live inside Detail Page)
+    // Far-Right: Enter Hero Detail Modal
     const canHeroUp = !heroMaxed && heroUpCost !== null && meta.rice >= heroUpCost;
     const canHeroAw = heroMaxed && heroAwCost !== null && meta.visaCores >= heroAwCost;
     const detSub = canHeroAw
-        ? '可觉醒突破 ▸'
+        ? '可觉醒 ▸'
         : canHeroUp
-            ? '可升级强化 ▸'
-            : '详情与升级 ▸';
+            ? '可升级 ▸'
+            : '详情 ▸';
     const detFill = canHeroAw ? COLORS.awakenFill : canHeroUp ? COLORS.ctaFill : COLORS.activeFill;
     const detBorder = canHeroAw ? COLORS.awakenBorder : canHeroUp ? COLORS.ctaBorder : COLORS.cyanBright;
     const detLip = canHeroAw ? COLORS.awakenLip : canHeroUp ? COLORS.ctaLip : COLORS.activeLip;
@@ -216,14 +225,14 @@ export function heroRosterPage(
         hits,
         hover,
         'open-hero-detail',
-        598,
+        596,
         m.actionY,
         '人物详情',
-        172,
+        176,
         m.actionH,
         detFill,
         detBorder,
-        Math.round(lerp(16, 18, t)),
+        Math.round(lerp(17, 19, t)),
         {
             sub: detSub,
             subColor: canHeroAw ? COLORS.awakenHi : canHeroUp ? COLORS.ctaHi : COLORS.cyanBright,
@@ -235,8 +244,8 @@ export function heroRosterPage(
         },
     );
 
-    // Left-Aligned Hero List Grid (3 columns per row: Row 0 = 0..2, Row 1 = 3..4 left-aligned!)
-    const cardW = 204;
+    // Left-Aligned Hero List Grid (3 columns × 2 rows, Left-Image / Right-Info cards)
+    const cardW = 212;
     const cardH = m.cardH;
     for (let i = 0; i < HERO_DEFS.length; i++) {
         const item = HERO_DEFS[i];
@@ -268,53 +277,60 @@ export function heroRosterPage(
             { raised: true, lip, lipHeight: 5, rivets: true, rivetColor: border },
         );
 
-        const pillH = 24;
-        const pillY = y + cardH * 0.5 - 16;
-        const bodyCenterY = Math.round((y - cardH * 0.5 + (pillY - pillH * 0.5)) * 0.5);
-        const wellS = Math.round(lerp(52, 74, t));
-        const portX = x - Math.round(lerp(58, 54, t));
-        raritySlot(cmds, `hero-cwell-${item.id}`, portX, bodyCenterY, wellS + 2, wellS + 2, previewing ? COLORS.brightGold : item.accent, COLORS.well);
+        const wellS = Math.round(lerp(56, 78, t));
+        const portX = Math.round(x - cardW * 0.5 + 14 + wellS * 0.5);
+        raritySlot(cmds, `hero-cwell-${item.id}`, portX, y, wellS + 2, wellS + 2, previewing ? COLORS.brightGold : item.accent, COLORS.well);
         cmds.push({
             id: `hero-cart-${item.id}`,
             kind: 'image',
             x: portX,
-            y: bodyCenterY,
+            y,
             w: wellS,
             h: wellS,
             asset: item.asset,
         });
 
-        const txtX = x + Math.round(lerp(32, 36, t));
-        shadowText(cmds, `hero-cname-${item.id}`, txtX, bodyCenterY - Math.round(lerp(13, 18, t)), item.name, Math.round(lerp(18, 21, t)), previewing ? COLORS.brightGold : COLORS.ink);
-        const cardRoleLabel = itemAw > 0 ? `觉${itemAw} LV.${itemLv}` : `${item.role} LV.${itemLv}`;
-        text(cmds, `hero-crole-${item.id}`, txtX, bodyCenterY + Math.round(lerp(12, 10, t)), cardRoleLabel, 13, previewing ? COLORS.ctaHi : itemAw > 0 ? COLORS.awakenBright : COLORS.muted);
-        if (cardH >= 132) {
-            text(cmds, `hero-ccode-${item.id}`, txtX, bodyCenterY + 30, item.codename, 12, COLORS.dim);
-        }
-
-        const pillFill = deployed ? '#133325' : previewing ? '#4f3912' : itemMaxed ? '#2a1b42' : COLORS.well;
-        const pillBorder = deployed ? COLORS.goodBorder : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBorder : item.accent;
-        const pillText = deployed
-            ? (itemMaxed ? '已上阵 · 可觉醒' : '已上阵 ✓')
-            : previewing
-                ? '预览中'
-                : itemMaxed
-                    ? '满级可觉醒'
-                    : item.shortTrait;
-        const pillCol = deployed ? COLORS.goodBright : previewing ? COLORS.brightGold : itemMaxed ? COLORS.awakenBright : item.accent;
-        framePlaque(
+        const txtLeft = Math.round(portX + wellS * 0.5 + 14);
+        shadowText(
             cmds,
-            `hero-cpill-${item.id}`,
-            x,
-            pillY,
-            182,
-            pillH,
-            pillFill,
-            pillBorder,
-            COLORS.ink,
-            { raised: false },
+            `hero-cname-${item.id}`,
+            txtLeft,
+            y - Math.round(cardH * 0.25),
+            item.name,
+            Math.round(lerp(18, 21, t)),
+            previewing ? COLORS.brightGold : COLORS.ink,
+            undefined,
+            'left',
         );
-        text(cmds, `hero-cstat-${item.id}`, x, pillY, pillText, 13, pillCol);
+        const cardLvLabel = itemAw > 0 ? `觉${itemAw} LV.${itemLv}` : `LV.${itemLv}`;
+        text(
+            cmds,
+            `hero-crole-${item.id}`,
+            txtLeft,
+            y + Math.round(cardH * 0.02),
+            cardLvLabel,
+            14,
+            itemAw > 0 ? COLORS.awakenBright : previewing ? COLORS.ctaHi : COLORS.muted,
+            undefined,
+            'left',
+        );
+        const tagText = deployed
+            ? '已上阵 ✓'
+            : itemMaxed
+                ? '可觉醒'
+                : item.role;
+        const tagCol = deployed ? COLORS.goodBright : itemMaxed ? COLORS.awakenBright : item.accent;
+        text(
+            cmds,
+            `hero-cstat-${item.id}`,
+            txtLeft,
+            y + Math.round(cardH * 0.27),
+            tagText,
+            13,
+            tagCol,
+            undefined,
+            'left',
+        );
 
         hits.push({
             id: `preview-hero-${item.id}`,
@@ -347,62 +363,52 @@ export function heroRosterPage(
         { raised: true, lip: testLip, lipHeight: 5, rivets: true, rivetColor: testBorder },
     );
 
-    const testPillH = 24;
-    const testPillY = testY + cardH * 0.5 - 16;
-    const testBodyY = Math.round((testY - cardH * 0.5 + (testPillY - testPillH * 0.5)) * 0.5);
-    const testWellS = Math.round(lerp(46, 62, t));
-    const testIcoX = testX - Math.round(lerp(60, 56, t));
-    raritySlot(cmds, 'hero-model-test-well', testIcoX, testBodyY, testWellS + 2, testWellS + 2, isLegacyModel ? COLORS.awakenBorder : COLORS.cyan, COLORS.well);
+    const testWellS = Math.round(lerp(52, 68, t));
+    const testIcoX = Math.round(testX - cardW * 0.5 + 14 + testWellS * 0.5);
+    raritySlot(cmds, 'hero-model-test-well', testIcoX, testY, testWellS + 2, testWellS + 2, isLegacyModel ? COLORS.awakenBorder : COLORS.cyan, COLORS.well);
     pushIcon(
         cmds,
         'hero-model-test-ico',
         'dice',
         testIcoX,
-        testBodyY,
+        testY,
         isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
         cardH >= 132 ? 2.8 : 2.3,
     );
 
-    const testTxtX = testX + Math.round(lerp(30, 34, t));
+    const testTxtLeft = Math.round(testIcoX + testWellS * 0.5 + 12);
     shadowText(
         cmds,
         'hero-model-test-title',
-        testTxtX,
-        testBodyY - Math.round(lerp(13, 17, t)),
+        testTxtLeft,
+        testY - Math.round(cardH * 0.22),
         isLegacyModel ? '切回新版' : '切回原版',
-        Math.round(lerp(18, 21, t)),
+        Math.round(lerp(18, 20, t)),
         testHot ? COLORS.brightGold : COLORS.ink,
+        undefined,
+        'left',
     );
     text(
         cmds,
         'hero-model-test-sub',
-        testTxtX,
-        testBodyY + Math.round(lerp(12, 11, t)),
-        '模型对比测试',
+        testTxtLeft,
+        testY + Math.round(cardH * 0.04),
+        '模型对比',
         13,
         isLegacyModel ? COLORS.awakenHi : COLORS.cyanBright,
-    );
-
-    framePlaque(
-        cmds,
-        'hero-model-test-pill',
-        testX,
-        testPillY,
-        182,
-        testPillH,
-        isLegacyModel ? '#2a1b42' : COLORS.well,
-        isLegacyModel ? COLORS.awakenBorder : COLORS.cyan,
-        COLORS.ink,
-        { raised: false },
+        undefined,
+        'left',
     );
     text(
         cmds,
         'hero-model-test-stat',
-        testX,
-        testPillY,
+        testTxtLeft,
+        testY + Math.round(cardH * 0.27),
         isLegacyModel ? '当前：原版模型' : '当前：新版高精',
-        13,
+        12,
         isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
+        undefined,
+        'left',
     );
     hits.push({
         id: 'toggle-hero-model',
