@@ -1,11 +1,12 @@
 import type { DrawCommand } from '../../combat/ZombieGatePresentation';
+import { getHeroSkillDefs } from '../../../core/ZombieGateConfig';
 import {
     ARMORY_DEFS, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP, HERO_LEVEL_MAX_UNITS_STEP,
-    HERO_LEVEL_RICE_PCT_STEP, WEAPON_AWAKEN_DAMAGE_STEP, WEAPON_AWAKEN_RANGE_STEP,
+    HERO_LEVEL_RICE_PCT_STEP, HERO_LEVEL_SKILL_STEP, WEAPON_AWAKEN_DAMAGE_STEP, WEAPON_AWAKEN_RANGE_STEP,
     computeMetaOverview, getArmoryDef, getHeroAwakenCost, getHeroAwakenLevel,
     getHeroDef, getHeroLevel, getHeroTotalBonuses, getHeroUpgradeCost,
     getWeaponAwakenBonuses, getWeaponAwakenCost, getWeaponAwakenLevel,
-    getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost, isWeaponUnlocked,
+    getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost, isHeroUnlocked, isWeaponUnlocked,
     type MetaSave,
 } from '../../../meta/index';
 import type { OutOfMatchHit, OutOfMatchState } from '../OutOfMatchTypes';
@@ -138,23 +139,30 @@ export function heroDetailPage(
 ) {
     const hero = getHeroDef(state.previewHeroId ?? meta.selectedHero);
     const heroIdx = Math.max(0, HERO_DEFS.findIndex(item => item.id === hero.id));
-    const isDeployed = hero.id === meta.selectedHero;
+    const unlocked = isHeroUnlocked(meta, hero.id);
+    const canUnlock = !unlocked && meta.visaCores >= hero.unlockVisa;
+    const isDeployed = unlocked && hero.id === meta.selectedHero;
     const lv = getHeroLevel(meta, hero.id);
     const aw = getHeroAwakenLevel(meta, hero.id);
-    const upCost = getHeroUpgradeCost(meta, hero.id);
-    const awCost = getHeroAwakenCost(meta, hero.id);
-    const maxed = upCost === null;
-    const canUp = !maxed && upCost !== null && meta.rice >= upCost;
-    const canAw = maxed && awCost !== null && meta.visaCores >= awCost;
+    const upCost = unlocked ? getHeroUpgradeCost(meta, hero.id) : null;
+    const awCost = unlocked ? getHeroAwakenCost(meta, hero.id) : null;
+    const maxed = unlocked && upCost === null;
+    const canUp = unlocked && !maxed && upCost !== null && meta.rice >= upCost;
+    const canAw = unlocked && maxed && awCost !== null && meta.visaCores >= awCost;
     const bonuses = getHeroTotalBonuses(meta, hero.id);
     const overview = computeMetaOverview(meta, hero.id);
+    const skillDefs = getHeroSkillDefs(hero.id);
     const live3d = state.hasLive3dBackdrop === true;
     const clock = Number.isFinite(state.clock) ? (state.clock as number) : 0;
 
     const m = detailDeckMetrics(h, safe);
     const vp = detailShowcaseViewport(h, safe);
-    const accent = aw > 0 ? COLORS.awakenBorder : hero.accent;
-    const lvTag = aw > 0 ? `觉${aw} · LV.${lv}/${hero.maxLevel}` : `LV.${lv}/${hero.maxLevel}`;
+    const accent = !unlocked ? COLORS.disabledBorder : aw > 0 ? COLORS.awakenBorder : hero.accent;
+    const lvTag = !unlocked
+        ? `${hero.unlockVisa}核心解锁`
+        : aw > 0
+            ? `觉${aw} · LV.${lv}/${hero.maxLevel}`
+            : `LV.${lv}/${hero.maxLevel}`;
 
     // 1. Large Cyberpunk Modal Shell
     const shell = pushCyberModalShell(
@@ -167,7 +175,7 @@ export function heroDetailPage(
         m.panelH,
         h,
         safe,
-        { border: accent, accent: CYBER.gold },
+        { border: unlocked ? accent : hero.accent, accent: CYBER.gold },
     );
     const cx = shell.cx;
     const innerW = m.innerW;
@@ -181,8 +189,8 @@ export function heroDetailPage(
         shell.y0,
         cx,
         hero.name,
-        `${hero.role} · ${heroIdx + 1}/${HERO_DEFS.length}`,
-        accent,
+        `${hero.role} · ${skillDefs.length}专属技能 · ${heroIdx + 1}/${HERO_DEFS.length}`,
+        hero.accent,
         'detail-prev-hero',
         'detail-next-hero',
     );
@@ -280,14 +288,24 @@ export function heroDetailPage(
         'hdet-status-txt',
         infoRight,
         idY - Math.round(idH * 0.22),
-        isDeployed ? '已上阵 ✓' : '待命中',
+        isDeployed ? '已上阵 ✓' : unlocked ? '待命中' : '未解锁',
         15,
-        isDeployed ? COLORS.goodBright : COLORS.cyanBright,
+        isDeployed ? COLORS.goodBright : unlocked ? COLORS.cyanBright : (canUnlock ? COLORS.brightGold : COLORS.badBright),
         undefined,
         'right',
     );
-    text(cmds, 'hdet-role-txt', infoLeft, idY + Math.round(idH * 0.23), hero.role, 15, hero.accent, undefined, 'left');
-    text(cmds, 'hdet-lv-pill', infoRight, idY + Math.round(idH * 0.23), lvTag, 16, aw > 0 ? COLORS.awakenBright : COLORS.brightGold, undefined, 'right');
+    text(cmds, 'hdet-role-txt', infoLeft, idY + Math.round(idH * 0.23), `${hero.role} · ${skillDefs.length}技`, 14, hero.accent, undefined, 'left');
+    text(
+        cmds,
+        'hdet-lv-pill',
+        infoRight,
+        idY + Math.round(idH * 0.23),
+        lvTag,
+        15,
+        !unlocked ? (canUnlock ? COLORS.brightGold : COLORS.muted) : aw > 0 ? COLORS.awakenBright : COLORS.brightGold,
+        undefined,
+        'right',
+    );
 
     // Progress Bar Card
     const progH = Math.round(lerp(60, 74, m.dt));
@@ -301,8 +319,8 @@ export function heroDetailPage(
         m.infoW,
         progH,
         COLORS.readoutFill,
-        maxed ? COLORS.awakenBorder : hero.accent,
-        maxed ? COLORS.awakenHi : hero.accent,
+        !unlocked ? COLORS.disabledBorder : maxed ? COLORS.awakenBorder : hero.accent,
+        !unlocked ? COLORS.disabledHi : maxed ? COLORS.awakenHi : hero.accent,
         { alpha: 0.94, raised: false },
     );
     const progTopY = progY - Math.round(progH * 0.22);
@@ -312,7 +330,7 @@ export function heroDetailPage(
         'hdet-prog-lv',
         infoLeft,
         progTopY,
-        aw > 0 ? `觉醒 ${aw} 阶` : '等级进度',
+        !unlocked ? '解锁进度' : aw > 0 ? `觉醒 ${aw} 阶` : '等级进度',
         14,
         aw > 0 ? COLORS.awakenBright : COLORS.muted,
         undefined,
@@ -323,13 +341,23 @@ export function heroDetailPage(
         'hdet-prog-state',
         infoRight,
         progTopY,
-        !maxed ? `LV.${lv}/${hero.maxLevel}` : awCost !== null ? '可觉醒' : '已满觉',
+        !unlocked ? `${Math.min(meta.visaCores, hero.unlockVisa)}/${hero.unlockVisa} 核心` : !maxed ? `LV.${lv}/${hero.maxLevel}` : awCost !== null ? '可觉醒' : '已满觉',
         14,
-        maxed ? COLORS.awakenHi : COLORS.goodBright,
+        !unlocked ? (canUnlock ? COLORS.brightGold : COLORS.muted) : maxed ? COLORS.awakenHi : COLORS.goodBright,
         undefined,
         'right',
     );
-    segmentedBar(cmds, 'hdet-prog-bar', infoCx, progBarY, m.infoW - 32, 16, lv, hero.maxLevel, maxed ? COLORS.awakenBright : hero.accent);
+    segmentedBar(
+        cmds,
+        'hdet-prog-bar',
+        infoCx,
+        progBarY,
+        m.infoW - 32,
+        16,
+        unlocked ? lv : 0,
+        hero.maxLevel,
+        maxed ? COLORS.awakenBright : hero.accent,
+    );
 
     // Concise Trait & Awakening Card
     const passTop = progTop + progH + rGap;
@@ -348,7 +376,7 @@ export function heroDetailPage(
         { alpha: 0.94, raised: false },
     );
     shadowText(cmds, 'hdet-pass-title', infoLeft, Math.round(passTop + passH * 0.20), hero.passiveTitle, 18, COLORS.brightGold, undefined, 'left');
-    text(cmds, 'hdet-pass-desc', infoLeft, Math.round(passTop + passH * 0.42), hero.shortTrait, 15, COLORS.cream, undefined, 'left');
+    text(cmds, 'hdet-pass-desc', infoLeft, Math.round(passTop + passH * 0.42), hero.shortTrait, 14, COLORS.cream, undefined, 'left');
     cmds.push({
         id: 'hdet-pass-sep',
         kind: 'rect',
@@ -377,14 +405,14 @@ export function heroDetailPage(
         infoLeft,
         Math.round(passTop + passH * 0.88),
         hero.awakenShortTrait,
-        14,
+        13,
         COLORS.awakenBright,
         undefined,
         'left',
     );
 
-    // 3. Middle Section: Roomy 2x2 Stat Breakdown
-    sectionDivider(cmds, 'hdet-stat-div', cx, m.dividerY, innerW, '核心属性', CYBER.gold, accent);
+    // 3. Middle Section: Core Stats Row + Hero-Bound Skills Row
+    sectionDivider(cmds, 'hdet-stat-div', cx, m.dividerY, innerW, `核心属性 & 专属技能 (${skillDefs.length}技)`, CYBER.gold, hero.accent);
 
     const nextDmgMul = (hero.damageMul ?? 1)
         * (1 + Math.min(hero.maxLevel - 1, lv) * HERO_LEVEL_DAMAGE_STEP)
@@ -401,15 +429,22 @@ export function heroDetailPage(
         m.statRow0Y,
         cardW,
         m.statRowH,
-        '火力倍率',
-        `×${bonuses.damageMul.toFixed(2)}`,
+        '火力 / 技能威力',
+        `×${bonuses.damageMul.toFixed(2)}  技×${bonuses.skillPowerMul.toFixed(2)}`,
         COLORS.brightGold,
         {
-            deltaText: !maxed ? `→ ×${nextDmgMul.toFixed(2)} ▲` : (awCost !== null ? '可觉醒' : '已满'),
-            deltaColor: maxed ? COLORS.awakenBright : COLORS.goodBright,
-            rightNote: `总 ×${overview.damageMul.toFixed(2)}`,
+            deltaText: !unlocked ? '解锁后强化' : !maxed ? `→ ×${nextDmgMul.toFixed(2)} ▲` : (awCost !== null ? '可觉醒' : '已满'),
+            deltaColor: !unlocked ? COLORS.muted : maxed ? COLORS.awakenBright : COLORS.goodBright,
+            rightNote: `总×${overview.damageMul.toFixed(2)}`,
         },
     );
+    const ratePct = Math.round((1 - bonuses.intervalMul) * 100);
+    const tempoParts: string[] = [];
+    if (ratePct > 0) tempoParts.push(`速+${ratePct}%`);
+    if (bonuses.fireRangeDelta > 0) tempoParts.push(`程+${bonuses.fireRangeDelta.toFixed(1)}`);
+    if (bonuses.goodGateBonus > 0) tempoParts.push(`门+${bonuses.goodGateBonus}`);
+    if (bonuses.riceBonusPct > 0) tempoParts.push(`饭+${bonuses.riceBonusPct}%`);
+    const tempoSummary = tempoParts.length > 0 ? tempoParts.join(' ') : '均衡';
     drawStatCard(
         cmds,
         'hdet-stat-squad',
@@ -417,52 +452,78 @@ export function heroDetailPage(
         m.statRow0Y,
         cardW,
         m.statRowH,
-        '小队编制',
+        '小队 / 特性',
         `开局+${bonuses.initialUnitsDelta}  上限+${bonuses.maxUnitsDelta}`,
         COLORS.cyanBright,
         {
-            deltaText: !maxed ? `上限+${HERO_LEVEL_MAX_UNITS_STEP} ▲` : (hero.awaken.maxUnits ? `觉+${hero.awaken.maxUnits}` : undefined),
+            deltaText: unlocked && !maxed ? `上限+${HERO_LEVEL_MAX_UNITS_STEP} ▲` : (hero.awaken.maxUnits ? `觉+${hero.awaken.maxUnits}` : undefined),
             deltaColor: maxed ? COLORS.awakenBright : COLORS.goodBright,
+            rightNote: tempoSummary,
         },
     );
 
-    const ratePct = Math.round((1 - bonuses.intervalMul) * 100);
-    const tempoParts: string[] = [];
-    if (ratePct > 0) tempoParts.push(`射速+${ratePct}%`);
-    if (bonuses.fireRangeDelta > 0) tempoParts.push(`射程+${bonuses.fireRangeDelta.toFixed(1)}`);
-    const tempoValue = tempoParts.length > 0 ? tempoParts.join('  ') : '标准';
-    drawStatCard(
-        cmds,
-        'hdet-stat-tempo',
-        leftColX,
-        m.statRow1Y,
-        cardW,
-        m.statRowH,
-        '射速 / 射程',
-        tempoValue,
-        hero.accent,
-        {
-            deltaText: hero.awaken.fireRange ? `觉+${hero.awaken.fireRange}格` : (hero.awaken.intervalMul ? '觉+射速' : undefined),
-            deltaColor: COLORS.awakenBright,
-            rightNote: `总程 ${overview.fireRange.toFixed(1)}`,
-        },
-    );
-    drawStatCard(
-        cmds,
-        'hdet-stat-eco',
-        rightColX,
-        m.statRow1Y,
-        cardW,
-        m.statRowH,
-        '门 / 米饭',
-        `门+${bonuses.goodGateBonus}  米饭+${bonuses.riceBonusPct}%`,
-        COLORS.goodBright,
-        {
-            deltaText: !maxed ? `米饭+${HERO_LEVEL_RICE_PCT_STEP}% ▲` : undefined,
-        },
-    );
+    // Row 1: Hero-Bound Bespoke Skill Cards (1, 2, or 3 cards evenly spanning innerW)
+    const skGap = skillDefs.length >= 3 ? 10 : 14;
+    const skCardW = Math.floor((innerW - skGap * (skillDefs.length - 1)) / Math.max(1, skillDefs.length));
+    const skStartX = cx - innerW * 0.5 + skCardW * 0.5;
+    for (let i = 0; i < skillDefs.length; i++) {
+        const sk = skillDefs[i];
+        const sx = Math.round(skStartX + i * (skCardW + skGap));
+        const sy = m.statRow1Y;
+        const padX = skillDefs.length >= 3 ? 12 : 16;
+        const skLeft = Math.round(sx - skCardW * 0.5 + padX);
+        const skRight = Math.round(sx + skCardW * 0.5 - padX);
+        const skTopY = sy - Math.round(m.statRowH * 0.22);
+        const skBotY = sy + Math.round(m.statRowH * 0.20);
+        const resTag = sk.resource === 'charge' ? `充能${sk.maxCharge}` : `CD ${sk.cooldown}s`;
+        framePlaque(
+            cmds,
+            `hdet-skill-${i}`,
+            sx,
+            sy,
+            skCardW,
+            m.statRowH,
+            COLORS.readoutFill,
+            sk.edge,
+            sk.orbHi,
+            { alpha: 0.94, raised: false },
+        );
+        shadowText(
+            cmds,
+            `hdet-skill-name-${i}`,
+            skLeft,
+            skTopY,
+            `${i + 1}.${sk.name}`,
+            skillDefs.length >= 3 ? 14 : 17,
+            sk.orbHi,
+            undefined,
+            'left',
+        );
+        text(
+            cmds,
+            `hdet-skill-res-${i}`,
+            skRight,
+            skTopY,
+            resTag,
+            skillDefs.length >= 3 ? 11 : 13,
+            sk.edge,
+            undefined,
+            'right',
+        );
+        text(
+            cmds,
+            `hdet-skill-desc-${i}`,
+            skLeft,
+            skBotY,
+            sk.shortDesc,
+            skillDefs.length >= 3 ? 12 : 14,
+            COLORS.cream,
+            undefined,
+            'left',
+        );
+    }
 
-    // 4. Concise Next-Level / Awakening Strip
+    // 4. Concise Next-Level / Unlock / Awakening Strip
     framePlaque(
         cmds,
         'hdet-next-box',
@@ -471,23 +532,59 @@ export function heroDetailPage(
         innerW,
         m.nextH,
         COLORS.readoutFill,
-        maxed ? COLORS.awakenBorder : CYBER.cyanMid,
-        maxed ? COLORS.awakenHi : CYBER.cyan,
+        !unlocked ? COLORS.brightGold : maxed ? COLORS.awakenBorder : CYBER.cyanMid,
+        !unlocked ? COLORS.ctaHi : maxed ? COLORS.awakenHi : CYBER.cyan,
         { alpha: 0.90, raised: false },
     );
-    const nextStripText = !maxed
-        ? `下一级：伤+${Math.round(HERO_LEVEL_DAMAGE_STEP * 100)}% · 上限+${HERO_LEVEL_MAX_UNITS_STEP} · 米饭+${HERO_LEVEL_RICE_PCT_STEP}%`
-        : awCost !== null
-            ? `满级觉醒：${hero.awakenShortTrait}（重置LV.1）`
-            : '已达最高觉醒阶数';
-    text(cmds, 'hdet-next-txt', cx, m.nextY, nextStripText, 15, maxed ? COLORS.awakenBright : COLORS.goodBright);
+    const nextStripText = !unlocked
+        ? `需消耗 ${hero.unlockVisa} VISA核心解锁 · 专属 ${skillDefs.length} 技能`
+        : !maxed
+            ? `下一级：伤+${Math.round(HERO_LEVEL_DAMAGE_STEP * 100)}% · 技威+${Math.round(HERO_LEVEL_SKILL_STEP * 100)}% · 上限+${HERO_LEVEL_MAX_UNITS_STEP} · 饭+${HERO_LEVEL_RICE_PCT_STEP}%`
+            : awCost !== null
+                ? `满级觉醒：${hero.awakenShortTrait}（重置LV.1）`
+                : '已达最高觉醒阶数';
+    text(
+        cmds,
+        'hdet-next-txt',
+        cx,
+        m.nextY,
+        nextStripText,
+        14,
+        !unlocked ? COLORS.brightGold : maxed ? COLORS.awakenBright : COLORS.goodBright,
+    );
 
-    // 5. Bottom Action Bar: Deploy + Upgrade / Awaken
+    // 5. Bottom Action Bar: Unlock/Deploy + Upgrade / Awaken
     const leftBtnW = 196;
     const rightBtnW = innerW - leftBtnW - 14;
     const leftBtnX = cx - innerW * 0.5 + leftBtnW * 0.5;
     const rightBtnX = cx + innerW * 0.5 - rightBtnW * 0.5;
 
+    const primaryLabel = isDeployed
+        ? '已上阵 ✓'
+        : unlocked
+            ? '设为上阵'
+            : `解锁 ${hero.unlockVisa}核心`;
+    const primaryFill = isDeployed
+        ? COLORS.goodFill
+        : unlocked
+            ? COLORS.btnFill
+            : canUnlock
+                ? COLORS.activeFill
+                : COLORS.disabledFill;
+    const primaryBorder = isDeployed
+        ? COLORS.goodBorder
+        : unlocked
+            ? COLORS.cyanBright
+            : canUnlock
+                ? COLORS.brightGold
+                : COLORS.disabledBorder;
+    const primaryLip = isDeployed
+        ? COLORS.goodLip
+        : unlocked
+            ? COLORS.btnLip
+            : canUnlock
+                ? COLORS.activeLip
+                : COLORS.disabledLip;
     button(
         cmds,
         hits,
@@ -495,17 +592,17 @@ export function heroDetailPage(
         'deploy-hero',
         leftBtnX,
         m.actionY,
-        isDeployed ? '已上阵 ✓' : '设为上阵',
+        primaryLabel,
         leftBtnW,
         m.actionH,
-        isDeployed ? COLORS.goodFill : COLORS.btnFill,
-        isDeployed ? COLORS.goodBorder : COLORS.cyanBright,
+        primaryFill,
+        primaryBorder,
         19,
         {
-            icon: isDeployed ? 'check' : 'hero',
-            iconColor: isDeployed ? COLORS.goodBright : COLORS.cyanBright,
-            hi: isDeployed ? COLORS.goodHi : COLORS.btnHi,
-            lip: isDeployed ? COLORS.goodLip : COLORS.btnLip,
+            icon: isDeployed ? 'check' : unlocked ? 'hero' : 'lock',
+            iconColor: isDeployed ? COLORS.goodBright : unlocked ? COLORS.cyanBright : COLORS.brightGold,
+            hi: isDeployed ? COLORS.goodHi : COLORS.ctaHi,
+            lip: primaryLip,
             lipHeight: 5,
             pad: 2,
             rivets: false,
@@ -529,37 +626,47 @@ export function heroDetailPage(
     }
 
     const actHitId = maxed ? 'hero-awaken' : 'hero-upgrade';
-    const actLabel = !maxed
-        ? `升级 · ${upCost} 米饭`
-        : awCost === null
-            ? '已满觉 ✓'
-            : `觉醒 · ${awCost} 核心`;
-    const actSub = !maxed
-        ? `LV.${lv} → LV.${lv + 1}`
-        : awCost === null
-            ? '最高觉醒'
-            : `觉${aw} → 觉${aw + 1}`;
-    const actFill = !maxed
-        ? (canUp ? COLORS.ctaFill : COLORS.badFill)
-        : awCost === null
-            ? COLORS.goodFill
-            : canAw
-                ? COLORS.awakenFill
-                : COLORS.badFill;
-    const actBorder = !maxed
-        ? (canUp ? COLORS.ctaBorder : COLORS.badBorder)
-        : awCost === null
-            ? COLORS.goodBorder
-            : canAw
-                ? COLORS.awakenBorder
-                : COLORS.badBorder;
-    const actLip = !maxed
-        ? (canUp ? COLORS.ctaLip : COLORS.badLip)
-        : awCost === null
-            ? COLORS.goodLip
-            : canAw
-                ? COLORS.awakenLip
-                : COLORS.badLip;
+    const actLabel = !unlocked
+        ? '未解锁'
+        : !maxed
+            ? `升级 · ${upCost} 米饭`
+            : awCost === null
+                ? '已满觉 ✓'
+                : `觉醒 · ${awCost} 核心`;
+    const actSub = !unlocked
+        ? '请先左侧解锁'
+        : !maxed
+            ? `LV.${lv} → LV.${lv + 1}`
+            : awCost === null
+                ? '最高觉醒'
+                : `觉${aw} → 觉${aw + 1}`;
+    const actFill = !unlocked
+        ? COLORS.disabledFill
+        : !maxed
+            ? (canUp ? COLORS.ctaFill : COLORS.badFill)
+            : awCost === null
+                ? COLORS.goodFill
+                : canAw
+                    ? COLORS.awakenFill
+                    : COLORS.badFill;
+    const actBorder = !unlocked
+        ? COLORS.disabledBorder
+        : !maxed
+            ? (canUp ? COLORS.ctaBorder : COLORS.badBorder)
+            : awCost === null
+                ? COLORS.goodBorder
+                : canAw
+                    ? COLORS.awakenBorder
+                    : COLORS.badBorder;
+    const actLip = !unlocked
+        ? COLORS.disabledLip
+        : !maxed
+            ? (canUp ? COLORS.ctaLip : COLORS.badLip)
+            : awCost === null
+                ? COLORS.goodLip
+                : canAw
+                    ? COLORS.awakenLip
+                    : COLORS.badLip;
 
     button(
         cmds,
@@ -575,14 +682,15 @@ export function heroDetailPage(
         actBorder,
         21,
         {
-            icon: maxed ? 'visa' : 'rice',
-            iconColor: maxed ? COLORS.awakenHi : COLORS.ctaHi,
+            icon: !unlocked ? 'lock' : maxed ? 'visa' : 'rice',
+            iconColor: !unlocked ? COLORS.dim : maxed ? COLORS.awakenHi : COLORS.ctaHi,
             sub: actSub,
-            subColor: maxed ? COLORS.awakenHi : (canUp ? COLORS.ctaHi : COLORS.badHi),
+            subColor: !unlocked ? COLORS.muted : maxed ? COLORS.awakenHi : (canUp ? COLORS.ctaHi : COLORS.badHi),
             hi: maxed && canAw ? COLORS.awakenHi : COLORS.ctaHi,
             lip: actLip,
             lipHeight: 5,
             pad: 2,
+            disabled: !unlocked,
             cmdId: `hdet-btn-${actHitId}`,
         },
     );

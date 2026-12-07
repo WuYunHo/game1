@@ -1968,38 +1968,81 @@ export class CombatTrack3D {
         const curtainTex = this.pixelTexs.gateCurtain!;
         if (model.shieldTimer > 0) {
             const pulse = 1 + Math.sin(model.clock * 10) * 0.06;
+            const shCol = model.shieldColor || '#64f5ec';
             this.placeStaticAddQuad(
                 'skill-shield-pad', px, ROAD_TOP_Y + 0.018, 0.15,
-                2.8 * pulse, 2.0 * pulse, glowTex, '#64f5ec', 1.5, -90, 180, 0,
+                2.8 * pulse, 2.0 * pulse, glowTex, shCol, 1.5, -90, 180, 0,
             );
             this.placeScrollingAddQuad(
                 'skill-shield-wall', 'skill-shield-wall', model.clock,
                 px, 0.92, 1.15,
-                2.0, 1.1, curtainTex, '#64f5ec', 1, 1.2, 0, -model.clock * 2.2,
+                2.0, 1.1, curtainTex, shCol, 1, 1.2, 0, -model.clock * 2.2,
                 1.3,
             );
         }
         if (model.focusTimer > 0 || model.feverActive) {
             const pulse = 1 + Math.sin(model.clock * 14) * 0.08;
-            const tint = model.focusTimer > 0 ? '#ffe566' : '#ff9a4d';
+            const tint = model.focusTimer > 0 ? (model.focusColor || '#ffe566') : '#ff9a4d';
             this.placeStaticAddQuad(
                 'skill-power-aura', px, ROAD_TOP_Y + 0.015, 0.15,
                 2.4 * pulse, 1.65 * pulse, glowTex, tint, 1.35, -90, 180, 0,
             );
         }
+        if (model.slowFieldTimer > 0) {
+            const pulse = 0.85 + Math.sin(model.clock * 5) * 0.15;
+            this.placeStaticAddQuad(
+                'skill-slow-floor', 0, ROAD_TOP_Y + 0.016, 12.0,
+                7.6, 26.0, glowTex, model.slowFieldColor || '#7fd8ff', 0.55 * pulse, -90, 180, 0,
+            );
+        }
+        if (model.breathTimer > 0) {
+            const pulse = 1.0 + Math.sin(model.clock * 18) * 0.14;
+            this.placeScrollingAddQuad(
+                'skill-breath-main', 'skill-breath-main', model.clock,
+                px, 0.85, 6.8,
+                2.3 * pulse, 13.0, curtainTex, '#e38cff', 1.4, 2.4, 0, -model.clock * 4.2,
+                1.6,
+            );
+            this.placeStaticAddQuad(
+                'skill-breath-floor', 0, ROAD_TOP_Y + 0.022, 6.8,
+                6.8, 13.5, glowTex, '#ff9a4d', 0.95, -90, 180, 0,
+            );
+        }
+        if (model.cleaveFxTimer > 0) {
+            const prog = Math.max(0, Math.min(1, 1 - model.cleaveFxTimer / 0.6));
+            const cz = (1.2 + prog * 9.5) * ROW_Z;
+            const cx = laneX(model.cleaveFxLane);
+            this.placeStaticAddQuad(
+                'skill-cleave-arc', cx, 0.88, cz,
+                4.8, 1.35, glowTex, '#ffd966', 2.0 * (1 - prog * 0.6), -35, 180, 0,
+            );
+        }
+        if (model.beamFxTimer > 0) {
+            const t = Math.max(0, Math.min(1, model.beamFxTimer / 1.0));
+            for (let lane = 0; lane < 3; lane++) {
+                this.placeScrollingAddQuad(
+                    `skill-beam-${lane}`, `skill-beam-${lane}`, model.clock,
+                    laneX(lane), 1.45, 11.5,
+                    1.35 * (0.65 + t * 0.5), 24.0, curtainTex, '#f5d882', 1, 2.2, 0, -model.clock * 4.5,
+                    2.1 * t,
+                );
+            }
+        }
         if (model.waveFxTimer > 0) {
-            const waveCfg = BATTLE_CONFIG.skills.wave;
-            const prog = 1 - model.waveFxTimer / waveCfg.fxDuration;
-            const waveZ = (0.4 + prog * waveCfg.range) * ROW_Z;
+            const maxDur = Math.max(0.1, model.waveFxMaxDuration || BATTLE_CONFIG.skills.wave.fxDuration);
+            const range = model.waveFxRange || BATTLE_CONFIG.skills.wave.range;
+            const col = model.waveFxColor || '#64f5ec';
+            const prog = Math.max(0, Math.min(1, 1 - model.waveFxTimer / maxDur));
+            const waveZ = (0.4 + prog * range) * ROW_Z;
             this.placeScrollingAddQuad(
                 'skill-wave-wall', 'skill-wave-wall', model.clock,
                 0, 1.15, waveZ,
-                7.2, 2.2, curtainTex, '#64f5ec', 2, 1.4, 0, -model.clock * 3.5,
+                7.2, 2.4, curtainTex, col, 2, 1.4, 0, -model.clock * 3.5,
                 2.2 * (1 - prog * 0.5),
             );
             this.placeStaticAddQuad(
                 'skill-wave-floor', 0, ROAD_TOP_Y + 0.02, waveZ,
-                7.2, 2.8, glowTex, '#64f5ec', 1.7 * (1 - prog * 0.5), -90, 180, 0,
+                7.2, 3.0, glowTex, col, 1.7 * (1 - prog * 0.5), -90, 180, 0,
             );
         }
     }

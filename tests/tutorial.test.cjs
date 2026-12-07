@@ -128,16 +128,26 @@ test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, an
     assert.equal(sawUpgradedGate, true, 'shooting tutorial -1 gate should flip it green');
     assert.equal(m.tutorialStep, 'cast_wave');
 
-    // Step 4: Wait for climax horde spotlight, auto-charged wave ultimate, then cast Wave to clear & win
+    // Step 4: Wait for climax horde spotlight, auto-charged wave ultimate (slot 0 for 1-skill fish), then cast Wave to clear & win
     for (let i = 0; i < 200 && !m.tutorialWaitingAction; i++) m.tick(0.05);
     assert.equal(m.tutorialStep, 'cast_wave');
+    assert.equal(m.skillCount, 1);
+    assert.equal(m.canUseSkillSlot(0), true, 'tutorial Step 4 should auto-charge hero ultimate');
     assert.equal(m.canUseSkill('wave'), true, 'tutorial Step 4 should auto-charge Wave ultimate');
     const cue4 = buildTutorialCombatCue(m, 'gesture');
-    assert.equal(cue4.highlightSkill, 2);
+    assert.equal(cue4.highlightSkill, 0);
 
-    assert.equal(m.triggerSkill('wave'), true);
+    assert.equal(m.triggerSkillSlot(0), true);
     assert.ok(m.kills >= 9, `wave should clear tutorial horde, kills=${m.kills}`);
     assert.equal(m.feverActive, true, 'wave wipe should trigger 8-kill Fever');
+
+    // Replaying tutorial with a 3-skill hero highlights slot 2 (its charge ultimate)
+    const mCatTut = new ZombieGateModel();
+    mCatTut.startTutorial({ skipIntro: true, runMods: { heroId: 'cat' } });
+    mCatTut.tutorialStep = 'cast_wave';
+    mCatTut.playerY = TUTORIAL_LAYOUT.step4PromptY;
+    const cueCat4 = buildTutorialCombatCue(mCatTut, 'gesture');
+    assert.equal(cueCat4.highlightSkill, 2);
 
     for (let i = 0; i < 200 && m.phase === 'playing'; i++) m.tick(0.05);
     assert.equal(m.phase, 'won');

@@ -11,6 +11,8 @@ import {
     completeMetaTutorial,
     completeMetaTutorialGuide,
     createDefaultMetaSave,
+    DEV_DEBUG_RICE_GRANT,
+    DEV_DEBUG_VISA_GRANT,
     equipMetaWeapon,
     getArmoryDef,
     getBlessingDef,
@@ -22,6 +24,7 @@ import {
     getTalentDef,
     getWeaponAwakenLevel,
     getWeaponLevel,
+    grantMetaDebugResources,
     markMetaTutorialTipSeen,
     respecMetaTalents,
     rollBlessingOffer,
@@ -33,6 +36,7 @@ import {
     spendRerollBlessing,
     toggleMetaAffix,
     unlockMetaBlessing,
+    unlockMetaHero,
     unlockMetaStage,
     unlockMetaWeapon,
     upgradeMetaHero,
@@ -179,6 +183,12 @@ export class MetaProgressService {
         return { ok: true, message: okMessage, state: this.state };
     }
 
+    unlockHero(id: HeroId): MetaServiceActionFeedback {
+        const res = unlockMetaHero(this.state, id);
+        const def = getHeroDef(id);
+        return this.commit(res, `已解锁并上阵英雄：「${def.name}」（${def.skills.length}个专属技能）`);
+    }
+
     selectHero(id: HeroId): MetaServiceActionFeedback {
         const res = selectMetaHero(this.state, id);
         const def = getHeroDef(id);
@@ -188,7 +198,7 @@ export class MetaProgressService {
     upgradeHero(id: HeroId): MetaServiceActionFeedback {
         const res = upgradeMetaHero(this.state, id);
         const def = getHeroDef(id);
-        return this.commit(res, `英雄「${def.name}」升级至 LV.${getHeroLevel(res.save, def.id)}`);
+        return this.commit(res, `英雄「${def.name}」升级至 LV.${getHeroLevel(res.save, def.id)}（技能威力+12%）`);
     }
 
     awakenHero(id: HeroId): MetaServiceActionFeedback {
@@ -328,5 +338,17 @@ export class MetaProgressService {
             this.saveToStorage();
         }
         return this.state;
+    }
+
+    grantDebugRice(amount = DEV_DEBUG_RICE_GRANT): MetaServiceActionFeedback {
+        const granted = Math.max(0, Math.floor(amount));
+        const res = grantMetaDebugResources(this.state, { rice: granted });
+        return this.commit(res, `开发者调试：已获得 ${granted} 米饭`);
+    }
+
+    grantDebugVisaCores(amount = DEV_DEBUG_VISA_GRANT): MetaServiceActionFeedback {
+        const granted = Math.max(0, Math.floor(amount));
+        const res = grantMetaDebugResources(this.state, { visaCores: granted });
+        return this.commit(res, `开发者调试：已获得 ${granted} 核心`);
     }
 }

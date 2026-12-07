@@ -1,13 +1,24 @@
 {
     "description": "项目配置文件。",
-    "miniprogramRoot": "./",
     "setting": {
         "urlCheck": true,
+        "es6": true,
         "postcss": true,
         "minified": true,
         "newFeature": false,
         "enhance": true,
-        "useIsolateContext": true
+        "useIsolateContext": true,
+        "ignoreDevUnusedFiles": false,
+        "ignoreUploadUnusedFiles": false
+    },
+    "packOptions": {
+        "ignore": [],
+        "include": [
+            {
+                "type": "folder",
+                "value": "openDataContext"
+            }
+        ]
     },
     "compileType": "game",
     "libVersion": "widelyUsed",

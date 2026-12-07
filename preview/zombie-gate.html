@@ -235,6 +235,7 @@ function playOutOfMatchFeedback(ev) {
   if (!ev) return;
   if (ev.type === 'hero-upgrade') audio.playHeroUpgrade(ev.newLevel, ev.isMax);
   else if (ev.type === 'hero-awaken') audio.playAwakenFanfare('hero', ev.awakenLevel);
+  else if (ev.type === 'hero-unlock') audio.playWeaponUnlock();
   else if (ev.type === 'weapon-upgrade') audio.playWeaponUpgrade(ev.newLevel, ev.isMax);
   else if (ev.type === 'weapon-awaken') audio.playAwakenFanfare('weapon', ev.awakenLevel);
   else if (ev.type === 'weapon-unlock') audio.playWeaponUnlock();
@@ -250,6 +251,12 @@ function handleOutOfMatchAction(id) {
     onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
     onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
     onStartTutorial: () => { startTutorialRun(); },
+    onResetAccount: () => {
+      try {
+        localStorage.removeItem(DAILY_SCORE_KEY);
+        localStorage.removeItem('deepsea_cleared_stages');
+      } catch (_) {}
+    },
     onToggleControlMode: () => {
       controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
       localStorage.setItem(CONTROL_KEY, controlMode);
@@ -354,10 +361,10 @@ function handleTap(p) {
       if (hitBox(p, leaderboardButtonHit())) { leaderboardOpen = !leaderboardOpen; return; }
     }
     if (model.phase === 'playing') {
-      const skillIds = ['focus', 'shield', 'wave'];
-      for (let i = 0; i < 3; i++) {
-        if (hitBox(p, skillButtonHit(i, PLAY_H))) {
-          model.triggerSkill(skillIds[i]);
+      const count = model.skillCount;
+      for (let i = 0; i < count; i++) {
+        if (hitBox(p, skillButtonHit(i, PLAY_H, undefined, count))) {
+          model.triggerSkillSlot(i);
           return;
         }
       }
@@ -529,7 +536,7 @@ function drawVoxelTurntableMesh(mesh, vp, yawDeg, accent, clock, isWeapon, upgra
 }
 
 function inShowcasePreviewViewport(p) {
-  if (inCombat() || leaderboardOpen || outCtrl.settingsOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) return false;
+  if (inCombat() || leaderboardOpen || outCtrl.settingsOpen || outCtrl.devDebugOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) return false;
   if (outCtrl.heroDetailOpen || outCtrl.weaponDetailOpen || outCtrl.page === 'hero-detail' || outCtrl.page === 'weapon-detail') {
     const vp = detailShowcaseViewport(PLAY_H);
     return p.x >= vp.x0 && p.x <= vp.x1 && p.y >= vp.y0 && p.y <= vp.y1;
@@ -552,8 +559,9 @@ function hitCombatChrome(p) {
   } else if (hitBox(p, leaderboardButtonHit())) {
     return true;
   }
-  for (let i = 0; i < 3; i++) {
-    if (hitBox(p, skillButtonHit(i, PLAY_H))) return true;
+  const count = model.skillCount;
+  for (let i = 0; i < count; i++) {
+    if (hitBox(p, skillButtonHit(i, PLAY_H, undefined, count))) return true;
   }
   return false;
 }
@@ -623,9 +631,9 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
   }
   if (inCombat() && !paused && !controlPopupOpen && !leaderboardOpen && model.phase === 'playing') {
-    if (e.key === '1' || e.key === 'j' || e.key === 'J') { model.triggerSkill('focus'); return; }
-    if (e.key === '2' || e.key === 'k' || e.key === 'K') { model.triggerSkill('shield'); return; }
-    if (e.key === '3' || e.key === 'l' || e.key === 'L') { model.triggerSkill('wave'); return; }
+    if (e.key === '1' || e.key === 'j' || e.key === 'J') { model.triggerSkillSlot(0); return; }
+    if (e.key === '2' || e.key === 'k' || e.key === 'K') { model.triggerSkillSlot(1); return; }
+    if (e.key === '3' || e.key === 'l' || e.key === 'L') { model.triggerSkillSlot(2); return; }
   }
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
     if (inCombat()) {
@@ -633,8 +641,9 @@ window.addEventListener('keydown', e => {
       else paused = !paused;
     } else if (leaderboardOpen) {
       leaderboardOpen = false;
-    } else if (outCtrl.settingsOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) {
+    } else if (outCtrl.settingsOpen || outCtrl.devDebugOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) {
       outCtrl.settingsOpen = false;
+      outCtrl.devDebugOpen = false;
       outCtrl.stagesOpen = false;
       outCtrl.archiveOpen = false;
       outCtrl.resetConfirmPending = false;
@@ -653,7 +662,7 @@ window.addEventListener('keydown', e => {
     leaderboardOpen = !leaderboardOpen;
     return;
   }
-  if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen && !outCtrl.settingsOpen) {
+  if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen && !outCtrl.settingsOpen && !outCtrl.devDebugOpen) {
     if (outCtrl.page === 'lobby') handleOutOfMatchAction('start-flow');
     else if (outCtrl.page === 'results') handleOutOfMatchAction('result-retry');
     return;
@@ -738,7 +747,7 @@ function frame(t) {
         dateKey: formatDailyDateKey(),
       }));
     }
-    if (!leaderboardOpen && !outCtrl.settingsOpen && !outCtrl.stagesOpen && !outCtrl.archiveOpen) {
+    if (!leaderboardOpen && !outCtrl.settingsOpen && !outCtrl.devDebugOpen && !outCtrl.stagesOpen && !outCtrl.archiveOpen) {
       const baseCmds = [];
       const overlayCmds = [];
       for (let i = 0; i < commands.length; i++) {

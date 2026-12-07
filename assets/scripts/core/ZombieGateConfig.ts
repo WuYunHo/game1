@@ -389,6 +389,274 @@ export type BattlePacingConfig = {
     introDuration: number;
 };
 
+export type HeroArchetypeId = 'fish' | 'axe' | 'dragon' | 'book' | 'cat';
+
+export type HeroSkillId =
+    | 'fish_tide'
+    | 'axe_cleave'
+    | 'axe_berserk'
+    | 'dragon_reinforce'
+    | 'dragon_breath'
+    | 'dragon_domain'
+    | 'book_rewrite'
+    | 'book_frost'
+    | 'book_beam'
+    | 'cat_prism'
+    | 'cat_phase'
+    | 'cat_nova';
+
+export type HeroSkillResource = 'cooldown' | 'charge';
+
+export type HeroSkillDef = {
+    id: HeroSkillId;
+    heroId: HeroArchetypeId;
+    name: string;
+    shortDesc: string;
+    resource: HeroSkillResource;
+    /** Base cooldown in seconds for cooldown skills (0 for charge skills). */
+    cooldown: number;
+    /** Small cooldown trim per enemy kill when on cooldown (kept tight to prevent spamming). */
+    killCooldownTrim: number;
+    /** Charge needed for ultimate skills (0 for cooldown skills). */
+    maxCharge: number;
+    /** Starting charge at match start (0 so ultimates must be earned). */
+    startCharge: number;
+    /** Active buff / channel / visual duration in seconds. */
+    duration: number;
+    orbFill: string;
+    orbDim: string;
+    orbHi: string;
+    edge: string;
+};
+
+/**
+ * Hero-bound bespoke skill catalog (12 unique mechanics across 5 heroes):
+ * - 大肥鱼 (fish): 1 skill (深海巨浪)
+ * - 金斧姬 (axe): 2 skills (裂地旋斧, 战神霸体)
+ * - 银鳞龙 (dragon): 3 skills (龙群空降, 龙息横扫, 穹顶龙威)
+ * - 小书灵 (book): 3 skills (法典改写, 寒霜秘页, 真理圣光)
+ * - 星瞳猫 (cat): 3 skills (双星超频, 星界相位, 超新星陨) — overall strongest kit
+ */
+export const HERO_SKILL_DEFS: Readonly<Record<HeroSkillId, HeroSkillDef>> = Object.freeze({
+    fish_tide: Object.freeze({
+        id: 'fish_tide',
+        heroId: 'fish',
+        name: '深海巨浪',
+        shortDesc: '清弹幕·击退全图浪涌',
+        resource: 'charge',
+        cooldown: 0,
+        killCooldownTrim: 0,
+        maxCharge: 68,
+        startCharge: 0,
+        duration: 0.9,
+        orbFill: '#1c4d5e',
+        orbDim: '#303136',
+        orbHi: '#d4fdff',
+        edge: '#5ce6f0',
+    }),
+    axe_cleave: Object.freeze({
+        id: 'axe_cleave',
+        heroId: 'axe',
+        name: '裂地旋斧',
+        shortDesc: '重斧斩击·重甲处决易伤',
+        resource: 'cooldown',
+        cooldown: 24,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 0.6,
+        orbFill: '#6b4714',
+        orbDim: '#303136',
+        orbHi: '#fff3c4',
+        edge: '#ffd966',
+    }),
+    axe_berserk: Object.freeze({
+        id: 'axe_berserk',
+        heroId: 'axe',
+        name: '战神霸体',
+        shortDesc: '无敌冲撞·撞杀回援增伤',
+        resource: 'cooldown',
+        cooldown: 28,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 3.8,
+        orbFill: '#6b2938',
+        orbDim: '#323036',
+        orbHi: '#ffc7d4',
+        edge: '#ff668c',
+    }),
+    dragon_reinforce: Object.freeze({
+        id: 'dragon_reinforce',
+        heroId: 'dragon',
+        name: '龙群空降',
+        shortDesc: '即时增援伙伴·弹丸+1',
+        resource: 'cooldown',
+        cooldown: 26,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 3.5,
+        orbFill: '#244d42',
+        orbDim: '#303136',
+        orbHi: '#c8ffeb',
+        edge: '#64e3ad',
+    }),
+    dragon_breath: Object.freeze({
+        id: 'dragon_breath',
+        heroId: 'dragon',
+        name: '龙息横扫',
+        shortDesc: '三道灼烧龙焰·融毁毒球',
+        resource: 'cooldown',
+        cooldown: 25,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 4.2,
+        orbFill: '#5c2d54',
+        orbDim: '#323036',
+        orbHi: '#ffd6f5',
+        edge: '#e38cff',
+    }),
+    dragon_domain: Object.freeze({
+        id: 'dragon_domain',
+        heroId: 'dragon',
+        name: '穹顶龙威',
+        shortDesc: '全场减速·按人数爆发',
+        resource: 'charge',
+        cooldown: 0,
+        killCooldownTrim: 0,
+        maxCharge: 78,
+        startCharge: 0,
+        duration: 5.0,
+        orbFill: '#453573',
+        orbDim: '#303136',
+        orbHi: '#e8e0ff',
+        edge: '#c8b8ff',
+    }),
+    book_rewrite: Object.freeze({
+        id: 'book_rewrite',
+        heroId: 'book',
+        name: '法典改写',
+        shortDesc: '升红门破箱·全道满伤',
+        resource: 'cooldown',
+        cooldown: 24,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 4.5,
+        orbFill: '#663c18',
+        orbDim: '#303136',
+        orbHi: '#ffe2c2',
+        edge: '#ff9a4d',
+    }),
+    book_frost: Object.freeze({
+        id: 'book_frost',
+        heroId: 'book',
+        name: '寒霜秘页',
+        shortDesc: '冻结减速·打断冲锋清弹',
+        resource: 'cooldown',
+        cooldown: 25,
+        killCooldownTrim: 0.04,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 4.8,
+        orbFill: '#1d4963',
+        orbDim: '#303136',
+        orbHi: '#d8f6ff',
+        edge: '#7fd8ff',
+    }),
+    book_beam: Object.freeze({
+        id: 'book_beam',
+        heroId: 'book',
+        name: '真理圣光',
+        shortDesc: '三道光柱裁决·连击飙升',
+        resource: 'charge',
+        cooldown: 0,
+        killCooldownTrim: 0,
+        maxCharge: 76,
+        startCharge: 0,
+        duration: 1.0,
+        orbFill: '#6e5220',
+        orbDim: '#303136',
+        orbHi: '#fff6d6',
+        edge: '#f5d882',
+    }),
+    cat_prism: Object.freeze({
+        id: 'cat_prism',
+        heroId: 'cat',
+        name: '双星超频',
+        shortDesc: '全道满伤·极速多弹轰击',
+        resource: 'cooldown',
+        cooldown: 22,
+        killCooldownTrim: 0.05,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 5.5,
+        orbFill: '#4a2b78',
+        orbDim: '#303136',
+        orbHi: '#f0dbff',
+        edge: '#c77dff',
+    }),
+    cat_phase: Object.freeze({
+        id: 'cat_phase',
+        heroId: 'cat',
+        name: '星界相位',
+        shortDesc: '无敌缓速·升门增援脉冲',
+        resource: 'cooldown',
+        cooldown: 24,
+        killCooldownTrim: 0.05,
+        maxCharge: 0,
+        startCharge: 0,
+        duration: 4.5,
+        orbFill: '#244e66',
+        orbDim: '#303136',
+        orbHi: '#d4fdff',
+        edge: '#64f5ec',
+    }),
+    cat_nova: Object.freeze({
+        id: 'cat_nova',
+        heroId: 'cat',
+        name: '超新星陨',
+        shortDesc: '两段清屏·狂热增援减CD',
+        resource: 'charge',
+        cooldown: 0,
+        killCooldownTrim: 0,
+        maxCharge: 70,
+        startCharge: 0,
+        duration: 1.1,
+        orbFill: '#6e451e',
+        orbDim: '#303136',
+        orbHi: '#fff6d6',
+        edge: '#ffe566',
+    }),
+});
+
+export const HERO_SKILL_LOADOUTS: Readonly<Record<HeroArchetypeId, readonly HeroSkillId[]>> = Object.freeze({
+    fish: Object.freeze(['fish_tide'] as const),
+    axe: Object.freeze(['axe_cleave', 'axe_berserk'] as const),
+    dragon: Object.freeze(['dragon_reinforce', 'dragon_breath', 'dragon_domain'] as const),
+    book: Object.freeze(['book_rewrite', 'book_frost', 'book_beam'] as const),
+    cat: Object.freeze(['cat_prism', 'cat_phase', 'cat_nova'] as const),
+});
+
+export function resolveHeroSkillDef(id: HeroSkillId): HeroSkillDef {
+    const def = HERO_SKILL_DEFS[id];
+    if (!def) throw new Error(`Unknown hero skill id: ${id}`);
+    return def;
+}
+
+export function getHeroSkillIds(heroId: string | undefined): readonly HeroSkillId[] {
+    if (heroId && heroId in HERO_SKILL_LOADOUTS) {
+        return HERO_SKILL_LOADOUTS[heroId as HeroArchetypeId];
+    }
+    return HERO_SKILL_LOADOUTS.fish;
+}
+
+export function getHeroSkillDefs(heroId: string | undefined): readonly HeroSkillDef[] {
+    return getHeroSkillIds(heroId).map(id => HERO_SKILL_DEFS[id]);
+}
+
 export type SkillsConfig = {
     focus: {
         id: 'focus';
@@ -601,29 +869,29 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
             id: 'focus',
             name: '集火攻击',
             hotkey: '1',
-            cooldown: 12,
+            cooldown: 24,
             duration: 5.0,
             intervalMul: 0.55,
             damageMul: 1.45,
             bonusPellets: 1,
-            killCooldownTrim: 0.25,
+            killCooldownTrim: 0.04,
         }),
         shield: Object.freeze({
             id: 'shield',
             name: '护盾冲刺',
             hotkey: '2',
-            cooldown: 13,
-            duration: 3.2,
+            cooldown: 26,
+            duration: 3.6,
             speedMul: 1.25,
-            ramDamage: 6,
-            killCooldownTrim: 0.25,
+            ramDamage: 8,
+            killCooldownTrim: 0.04,
         }),
         wave: Object.freeze({
             id: 'wave',
-            name: '水浪大招',
-            hotkey: '3',
-            maxCharge: 12,
-            startCharge: 4,
+            name: '深海巨浪',
+            hotkey: '1',
+            maxCharge: 68,
+            startCharge: 0,
             range: 16,
             damage: 14,
             crateDamage: 12,

@@ -35,6 +35,7 @@ export type TutorialResultSummary = {
 };
 
 export type UpgradeCelebrationKind =
+    | 'hero-unlock'
     | 'hero-upgrade'
     | 'hero-awaken'
     | 'weapon-upgrade'
@@ -55,6 +56,7 @@ export type UpgradeCelebrationState = {
 };
 
 export type OutOfMatchFeedbackEvent =
+    | { type: 'hero-unlock'; heroId: HeroId }
     | { type: 'hero-upgrade'; heroId: HeroId; newLevel: number; isMax: boolean }
     | { type: 'hero-awaken'; heroId: HeroId; awakenLevel: number }
     | { type: 'weapon-upgrade'; weaponId: WeaponId; newLevel: number; isMax: boolean }
@@ -95,6 +97,8 @@ export type OutOfMatchState = {
     heroModelVersion?: HeroModelVersion;
     /** Whether the floating settings modal is currently open over the active page. */
     settingsOpen?: boolean;
+    /** Whether the floating developer debug modal is currently open over the active page. */
+    devDebugOpen?: boolean;
     /** Whether the floating stages modal is currently open over the active page. */
     stagesOpen?: boolean;
     /** Whether the floating achievements/archive modal is currently open over the active page. */

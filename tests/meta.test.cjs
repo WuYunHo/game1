@@ -381,25 +381,47 @@ test('weapon awakening requires max level and VISA cores, resets level to 1, and
     assert.ok(computeMetaOverview(save).damageMul > ovAw.damageMul * 1.4);
 });
 
-test('hero leveling with rice and hero awakening with VISA cores reset level, grant signature stats, and persist', () => {
+test('hero VISA unlock progression, leveling with rice, awakening with VISA cores, and skillPowerMul scaling', () => {
     const {
-        createDefaultMetaSave, selectMetaHero, upgradeMetaHero, awakenMetaHero,
-        computeMetaOverview, buildRunConfigFromMeta, getHeroAwakenCost, getHeroDef,
-        computeNextGoalHint, sanitizeMetaSave,
+        HERO_DEFS, createDefaultMetaSave, isHeroUnlocked, unlockMetaHero, selectMetaHero,
+        upgradeMetaHero, awakenMetaHero, computeMetaOverview, buildRunConfigFromMeta,
+        getHeroAwakenCost, getHeroDef, computeNextGoalHint, sanitizeMetaSave,
     } = require('../assets/scripts/meta/index.ts');
     const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
 
+    // Default save unlocks ONLY fish; VISA unlock costs scale across tiers (0/3/6/8/12)
     let save = createDefaultMetaSave();
+    assert.deepEqual(save.unlockedHeroes, ['fish']);
+    assert.deepEqual(HERO_DEFS.map(h => [h.id, h.unlockVisa, h.skills.length]), [
+        ['fish', 0, 1],
+        ['axe', 3, 2],
+        ['dragon', 6, 3],
+        ['book', 8, 3],
+        ['cat', 12, 3],
+    ]);
+    assert.equal(isHeroUnlocked(save, 'fish'), true);
+    assert.equal(isHeroUnlocked(save, 'dragon'), false);
+    assert.equal(selectMetaHero(save, 'dragon').ok, false, 'cannot deploy locked hero');
+    assert.equal(upgradeMetaHero(save, 'dragon').ok, false, 'cannot upgrade locked hero');
+    assert.equal(awakenMetaHero(save, 'dragon').ok, false, 'cannot awaken locked hero');
+    assert.equal(unlockMetaHero(save, 'dragon').ok, false, 'cannot unlock without enough VISA cores');
+
     save.rice = 3000;
-    save.visaCores = 15;
-    save = selectMetaHero(save, 'dragon').save;
+    save.visaCores = 25;
+    const unlockDragon = unlockMetaHero(save, 'dragon');
+    assert.equal(unlockDragon.ok, true);
+    save = unlockDragon.save;
+    assert.equal(save.visaCores, 19);
+    assert.equal(isHeroUnlocked(save, 'dragon'), true);
+    assert.equal(save.selectedHero, 'dragon');
 
     const baseOv = computeMetaOverview(save);
     assert.equal(baseOv.selectedHeroLevel, 1);
     assert.equal(baseOv.selectedHeroAwaken, 0);
+    assert.equal(baseOv.selectedHeroSkillPowerMul, 1);
     assert.equal(awakenMetaHero(save, 'dragon').ok, false);
 
-    // Level dragon LV.1 -> LV.5 with rice
+    // Level dragon LV.1 -> LV.5 with rice (scales both passive stats and skillPowerMul)
     const def = getHeroDef('dragon');
     for (let i = 1; i < def.maxLevel; i++) {
         const up = upgradeMetaHero(save, 'dragon');
@@ -411,8 +433,9 @@ test('hero leveling with rice and hero awakening with VISA cores reset level, gr
     const lv5Ov = computeMetaOverview(save);
     assert.ok(lv5Ov.damageMul > baseOv.damageMul * 1.35);
     assert.equal(lv5Ov.maxUnits, baseOv.maxUnits + 8);
+    assert.ok(lv5Ov.selectedHeroSkillPowerMul >= 1.48, `expected LV.5 skillPowerMul >= 1.48, got ${lv5Ov.selectedHeroSkillPowerMul}`);
 
-    // Awaken dragon -> resets to LV.1, awaken = 1, grants +1 initialUnits, +10 maxUnits, +12% dmg
+    // Awaken dragon -> resets to LV.1, awaken = 1, grants +1 initialUnits, +10 maxUnits, +12% dmg, +22% skillPowerMul
     const cost0 = getHeroAwakenCost(save, 'dragon');
     assert.equal(cost0, 3);
     const aw = awakenMetaHero(save, 'dragon');
@@ -426,41 +449,57 @@ test('hero leveling with rice and hero awakening with VISA cores reset level, gr
     assert.equal(awOv.initialUnits, baseOv.initialUnits + 1);
     assert.equal(awOv.maxUnits, baseOv.maxUnits + 10);
     assert.ok(awOv.damageMul > baseOv.damageMul * 1.1);
+    assert.ok(awOv.selectedHeroSkillPowerMul >= 1.22, `expected awakened skillPowerMul >= 1.22, got ${awOv.selectedHeroSkillPowerMul}`);
 
     const cfg = buildRunConfigFromMeta(save, null);
+    assert.equal(cfg.heroSkills.length, 3);
+    assert.equal(cfg.heroSkillPowerMul, awOv.selectedHeroSkillPowerMul);
     const m = new ZombieGateModel();
     m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
     assert.equal(m.unitCount, awOv.initialUnits);
     assert.equal(m.maxUnits, awOv.maxUnits);
+    assert.equal(m.skillCount, 3);
+    assert.equal(m.skillPowerMul, awOv.selectedHeroSkillPowerMul);
 
-    // Goal hint points to heroes page when deployed hero is maxed & VISA is ready (and weapons/blessings/talents don't preempt)
-    const hintSave = createDefaultMetaSave();
-    hintSave.unlockedWeapons = ['bushaoxin', 'shaoxin', 'hangbao', 'hongwen', 'dajieguo'];
-    hintSave.unlockedBlessings = [
+    // Goal hint recommends unlocking affordable hero first, and hero awakening once heroes are unlocked
+    const hintUnlockSave = createDefaultMetaSave();
+    hintUnlockSave.unlockedWeapons = ['bushaoxin', 'shaoxin', 'hangbao', 'hongwen', 'dajieguo'];
+    hintUnlockSave.unlockedBlessings = [
         'extra_squad_risk', 'overclock_gun', 'heavy_caliber', 'rice_greed',
         'safe_navigator', 'visa_overdrive', 'giant_school', 'core_hunter',
     ];
-    hintSave.heroLevels.fish = 5;
-    hintSave.visaCores = 3;
-    const hint = computeNextGoalHint(hintSave);
-    assert.equal(hint.targetPage, 'heroes');
-    assert.ok(hint.text.includes('觉醒英雄'));
+    hintUnlockSave.visaCores = 3;
+    const hintUnlock = computeNextGoalHint(hintUnlockSave);
+    assert.equal(hintUnlock.targetPage, 'heroes');
+    assert.ok(hintUnlock.text.includes('金斧姬'));
 
-    // Legacy save without new fields migrates cleanly
+    const hintAwakenSave = { ...hintUnlockSave, unlockedHeroes: ['fish', 'axe', 'dragon', 'book', 'cat'] };
+    hintAwakenSave.heroLevels = { ...hintAwakenSave.heroLevels, fish: 5 };
+    const hintAwaken = computeNextGoalHint(hintAwakenSave);
+    assert.equal(hintAwaken.targetPage, 'heroes');
+    assert.ok(hintAwaken.text.includes('觉醒英雄'));
+
+    // Legacy save migration preserves unlocked default fish & any previously upgraded hero
     const migrated = sanitizeMetaSave({ rice: 80, visaCores: 4, selectedHero: 'fish' });
+    assert.deepEqual(migrated.unlockedHeroes, ['fish']);
     assert.equal(migrated.heroLevels.fish, 1);
     assert.equal(migrated.heroAwakenings.fish, 0);
     assert.equal(migrated.talentAwakenings.firepower, 0);
     assert.equal(migrated.weaponAwakenings.bushaoxin, 0);
+    const legacyUpgraded = sanitizeMetaSave({ selectedHero: 'gemini', heroLevels: { cat: 3 } });
+    assert.equal(legacyUpgraded.selectedHero, 'cat');
+    assert.equal(legacyUpgraded.unlockedHeroes.includes('cat'), true);
 
-    // MetaProgressService persists awakening state
+    // MetaProgressService persists hero unlock and awakening state
     const mem = createMemoryStorageAdapter();
     const svc = new MetaProgressService(mem);
     svc.getState().rice = 1000;
-    svc.getState().visaCores = 10;
+    svc.getState().visaCores = 15;
+    assert.equal(svc.unlockHero('axe').ok, true);
     for (let i = 1; i < 5; i++) assert.equal(svc.upgradeHero('fish').ok, true);
     assert.equal(svc.awakenHero('fish').ok, true);
     const svcReload = new MetaProgressService(mem);
+    assert.equal(svcReload.getState().unlockedHeroes.includes('axe'), true);
     assert.equal(svcReload.getState().heroAwakenings.fish, 1);
     assert.equal(svcReload.getState().heroLevels.fish, 1);
 });
@@ -468,7 +507,7 @@ test('hero leveling with rice and hero awakening with VISA cores reset level, gr
 test('Stage 1 onboarding guarantees 2 starting units and 10-HP first crate, and interval floor overflow converts to damage', () => {
     const {
         createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
-        awakenMetaTalent, selectMetaHero, unlockMetaWeapon, TALENT_DEFS,
+        awakenMetaTalent, unlockMetaHero, selectMetaHero, unlockMetaWeapon, TALENT_DEFS,
     } = require('../assets/scripts/meta/index.ts');
 
     // 1. Fresh Stage 1 run starts with >=2 units and 10-HP first crate
@@ -488,6 +527,7 @@ test('Stage 1 onboarding guarantees 2 starting units and 10-HP first crate, and 
 
     // 2. Excess intervalMul < 0.40 converts into damageMul while keeping intervalMul >= 0.40
     let fastSave = { ...fresh, rice: 50000, visaCores: 500 };
+    fastSave = unlockMetaHero(fastSave, 'cat').save;
     fastSave = selectMetaHero(fastSave, 'cat').save; // intervalMul 0.86
     fastSave = unlockMetaWeapon(fastSave, 'hongwen').save; // intervalMul 0.72
     const frDef = TALENT_DEFS.find(t => t.id === 'fire_rate');

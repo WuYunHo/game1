@@ -231,14 +231,17 @@ export function skillButtonHit(
     index: 0 | 1 | 2,
     playH = H,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+    totalSlots: 1 | 2 | 3 = 3,
 ) {
     const hw = SKILL_BAR.cardW * 0.5;
     const hh = SKILL_BAR.cardH * 0.5;
+    const clampedTotal = Math.max(1, Math.min(3, Math.round(totalSlots)));
+    const visualIndex = Math.max(0, Math.min(2, (3 - clampedTotal) + index));
     // Shift left slightly only if right safe-area inset would clip the rightmost card.
     const maxRight = W - safe.right - 12;
     const rawRightEdge = SKILL_BAR.x0 + 2 * SKILL_BAR.stepX + hw;
     const rightOverflow = Math.max(0, rawRightEdge - maxRight);
-    const cx = SKILL_BAR.x0 + index * SKILL_BAR.stepX - rightOverflow;
+    const cx = SKILL_BAR.x0 + visualIndex * SKILL_BAR.stepX - rightOverflow;
     const cy = playH - safe.bottom - SKILL_BAR.bottomInset;
     return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh, cx, cy };
 }
@@ -311,14 +314,78 @@ export function composeZombieGate(
             });
         }
 
+        if (model.slowFieldTimer > 0) {
+            const pulse = 0.08 + Math.abs(Math.sin(model.clock * 4.5)) * 0.06;
+            cmds.push({
+                id: 'slowFieldTint', kind: 'rect',
+                x: W * 0.5, y: H * 0.45, w: W * 0.94, h: H * 0.86,
+                fill: model.slowFieldColor || '#7fd8ff', alpha: pulse, radius: 0,
+            });
+        }
+
         if (model.waveFxTimer > 0) {
-            const waveCfg = BATTLE_CONFIG.skills.wave;
-            const p = 1 - model.waveFxTimer / waveCfg.fxDuration;
-            const waveY = worldToScreenY(model.playerY + p * waveCfg.range, cameraY);
+            const maxDur = Math.max(0.1, model.waveFxMaxDuration || BATTLE_CONFIG.skills.wave.fxDuration);
+            const range = model.waveFxRange || BATTLE_CONFIG.skills.wave.range;
+            const p = Math.max(0, Math.min(1, 1 - model.waveFxTimer / maxDur));
+            const waveY = worldToScreenY(model.playerY + p * range, cameraY);
             cmds.push({
                 id: 'waveSweep', kind: 'rect',
-                x: W * 0.5, y: waveY, w: W * 0.92, h: 26,
-                fill: '#64f5ec', alpha: 0.72 * (1 - p * 0.6), radius: 0,
+                x: W * 0.5, y: waveY, w: W * 0.92, h: 28,
+                fill: model.waveFxColor || '#64f5ec', alpha: 0.78 * (1 - p * 0.55), radius: 0,
+            });
+        }
+
+        if (model.cleaveFxTimer > 0) {
+            const p = Math.max(0, Math.min(1, 1 - model.cleaveFxTimer / 0.6));
+            const cy = worldToScreenY(model.playerY + 1.5 + p * 9.0, cameraY);
+            const cx = laneToX(model.cleaveFxLane);
+            cmds.push({
+                id: 'cleaveArc', kind: 'rect',
+                x: Math.max(200, Math.min(W - 200, cx)), y: cy, w: Math.round(W * 0.68), h: 26,
+                fill: '#ffd966', stroke: '#ffffff', line: 3, alpha: 0.85 * (1 - p * 0.7), radius: 0,
+            });
+        }
+
+        if (model.breathTimer > 0) {
+            const y0 = worldToScreenY(model.playerY + 0.6, cameraY);
+            const y1 = worldToScreenY(model.playerY + 13.0, cameraY);
+            const bh = Math.max(40, y0 - y1);
+            const cy = (y0 + y1) * 0.5;
+            const pulse = 0.24 + Math.abs(Math.sin(model.clock * 16)) * 0.16;
+            for (let lane = 0; lane < ZG_RULES.laneCount; lane++) {
+                const isMain = lane === model.playerCol;
+                cmds.push({
+                    id: `breathRibbon-${lane}`, kind: 'rect',
+                    x: laneToX(lane), y: cy, w: isMain ? 128 : 76, h: bh,
+                    fill: isMain ? '#e38cff' : '#ff9a4d', alpha: isMain ? pulse + 0.14 : pulse, radius: 0,
+                });
+            }
+        }
+
+        if (model.beamFxTimer > 0) {
+            const t = Math.max(0, Math.min(1, model.beamFxTimer / 1.0));
+            for (let lane = 0; lane < ZG_RULES.laneCount; lane++) {
+                const lx = laneToX(lane);
+                cmds.push({
+                    id: `truthBeamOuter-${lane}`, kind: 'rect',
+                    x: lx, y: H * 0.44, w: Math.round(86 * (0.65 + t * 0.5)), h: H * 0.88,
+                    fill: '#f5d882', alpha: t * 0.55, radius: 0,
+                });
+                cmds.push({
+                    id: `truthBeamCore-${lane}`, kind: 'rect',
+                    x: lx, y: H * 0.44, w: Math.round(28 * (0.6 + t * 0.5)), h: H * 0.88,
+                    fill: '#ffffff', alpha: t * 0.85, radius: 0,
+                });
+            }
+        }
+
+        if (model.novaFxTimer > 0) {
+            const t = Math.max(0, Math.min(1, model.novaFxTimer / 1.1));
+            const ny = worldToScreenY(model.playerY + (1 - t) * 16, cameraY);
+            cmds.push({
+                id: 'novaRing', kind: 'ellipse',
+                x: W * 0.5, y: ny, w: Math.round(W * (0.55 + (1 - t) * 0.75)), h: Math.round(160 + (1 - t) * 180),
+                fill: '#c77dff', stroke: '#ffe566', line: 5, alpha: t * 0.42,
             });
         }
 
@@ -819,10 +886,29 @@ function drawCombatScreenFx(cmds: DrawCommand[], model: ZombieGateModel) {
     const safe = getSafeAreaInsets();
     const topOff = safe.top;
 
-    // 1. Active state ambient cyber edge rails (Fever / Focus / Shield)
-    if (model.feverActive || model.focusTimer > 0 || model.shieldTimer > 0) {
+    // 1. Active state ambient cyber edge rails (Fever / Focus / Shield / Breath / SlowField / Ultimates)
+    const hasSkillEdge = model.feverActive
+        || model.focusTimer > 0
+        || model.shieldTimer > 0
+        || model.breathTimer > 0
+        || model.slowFieldTimer > 0
+        || model.beamFxTimer > 0
+        || model.novaFxTimer > 0;
+    if (hasSkillEdge) {
         const pulse = 0.14 + Math.abs(Math.sin(model.clock * 8.5)) * 0.16;
-        const edgeCol = model.feverActive ? '#ffe566' : model.focusTimer > 0 ? '#ff9a4d' : '#00f0ff';
+        const edgeCol = model.novaFxTimer > 0
+            ? '#ffe566'
+            : model.beamFxTimer > 0
+                ? '#f5d882'
+                : model.feverActive
+                    ? '#ffe566'
+                    : model.focusTimer > 0
+                        ? (model.focusColor || '#ff9a4d')
+                        : model.shieldTimer > 0
+                            ? (model.shieldColor || '#00f0ff')
+                            : model.breathTimer > 0
+                                ? '#e38cff'
+                                : (model.slowFieldColor || '#7fd8ff');
         cmds.push(
             { id: 'fever-edge-l', kind: 'rect', x: 7, y: H * 0.5, w: 14, h: H, fill: edgeCol, alpha: pulse, radius: 0 },
             { id: 'fever-edge-r', kind: 'rect', x: W - 7, y: H * 0.5, w: 14, h: H, fill: edgeCol, alpha: pulse, radius: 0 },
@@ -837,6 +923,13 @@ function drawCombatScreenFx(cmds: DrawCommand[], model: ZombieGateModel) {
                 { id: `combat-spd-r-${k}`, kind: 'line', x: W - 16 - (k % 2) * 6, y: H - sy, x2: W - 16 - (k % 2) * 6, y2: H - sy + len, stroke: edgeCol, line: 2, alpha: 0.45 },
             );
         }
+    }
+    if (model.novaFxTimer > 0.75) {
+        const flashA = Math.min(0.26, ((model.novaFxTimer - 0.75) / 0.35) * 0.26);
+        cmds.push({ id: 'nova-screen-flash', kind: 'rect', x: W * 0.5, y: H * 0.5, w: W, h: H, fill: '#ffe566', alpha: flashA, radius: 0 });
+    } else if (model.beamFxTimer > 0.7) {
+        const flashA = Math.min(0.20, ((model.beamFxTimer - 0.7) / 0.3) * 0.20);
+        cmds.push({ id: 'beam-screen-flash', kind: 'rect', x: W * 0.5, y: H * 0.5, w: W, h: H, fill: '#f5d882', alpha: flashA, radius: 0 });
     }
 
     // 2. Squad increase / decrease reactive screen-edge burst
@@ -983,10 +1076,11 @@ function drawSquad(cmds: DrawCommand[], model: ZombieGateModel, cameraY: number)
         });
     }
     if (model.shieldTimer > 0) {
+        const shCol = model.shieldColor || '#64f5ec';
         cmds.push({
             id: 'squad-shield', kind: 'ellipse',
             x, y: y + stackBottom * 0.35, w: TILE_W * 1.85, h: FISH_DRAW_PX * 1.45,
-            fill: '#64f5ec', alpha: 0.25, stroke: '#9dfffa', line: 3,
+            fill: shCol, alpha: 0.25, stroke: '#ffffff', line: 3,
         });
     }
 
@@ -1482,32 +1576,46 @@ export function combatHudFrameSignature(
 ): string {
     const railPx = Math.round(Math.min(1, model.elapsed / Math.max(1, model.duration)) * 360);
     const barW = SKILL_BAR.cardW - 24;
-    const fRatio = model.focusTimer > 0
-        ? model.focusTimer / BATTLE_CONFIG.skills.focus.duration
-        : model.focusCooldown > 0 ? 1 - model.focusCooldown / BATTLE_CONFIG.skills.focus.cooldown : 1;
-    const sRatio = model.shieldTimer > 0
-        ? model.shieldTimer / BATTLE_CONFIG.skills.shield.duration
-        : model.shieldCooldown > 0 ? 1 - model.shieldCooldown / BATTLE_CONFIG.skills.shield.cooldown : 1;
-    const wMax = Math.max(1, BATTLE_CONFIG.skills.wave.maxCharge);
-    const fState = model.focusTimer > 0 ? `a${model.focusTimer.toFixed(1)}` : model.focusCooldown > 0 ? `c${Math.ceil(model.focusCooldown)}` : 'r';
-    const sState = model.shieldTimer > 0 ? `a${model.shieldTimer.toFixed(1)}` : model.shieldCooldown > 0 ? `c${Math.ceil(model.shieldCooldown)}` : 'r';
+    const skillSigs: string[] = [];
+    for (let i = 0; i < model.heroSkills.length; i++) {
+        const def = model.heroSkills[i];
+        const st = model.skillStates[i];
+        if (!def || !st) continue;
+        if (def.resource === 'charge') {
+            const ratio = Math.min(1, st.charge / Math.max(1, st.maxCharge));
+            skillSigs.push(`${def.id}:${Math.floor(st.charge)}:${st.activeTimer > 0 ? 1 : 0}:${Math.round(ratio * barW)}`);
+        } else {
+            const ratio = st.activeTimer > 0
+                ? st.activeTimer / Math.max(0.1, st.maxActiveTimer)
+                : st.cooldown > 0 ? 1 - st.cooldown / Math.max(0.1, st.maxCooldown) : 1;
+            const stateTag = st.activeTimer > 0 ? `a${st.activeTimer.toFixed(1)}` : st.cooldown > 0 ? `c${Math.ceil(st.cooldown)}` : 'r';
+            skillSigs.push(`${def.id}:${stateTag}:${Math.round(Math.max(0, Math.min(1, ratio)) * barW)}`);
+        }
+    }
     const feverKey = model.feverActive ? `f${model.feverTimer.toFixed(1)}` : model.combo >= 3 ? `c${model.combo}` : '';
     const alert = combatAlertText(model) ?? '';
     const safe = getSafeAreaInsets();
     const sqSig = model.squadDeltaFx ? `${model.squadDeltaFx.burstId}:${Math.round(model.squadDeltaFx.timer * 15)}` : '';
     const wpSig = model.weaponFx ? `${model.weaponFx.burstId}:${Math.round(model.weaponFx.timer * 15)}` : '';
+    const fxSig = [
+        model.waveFxTimer > 0 ? 1 : 0,
+        model.cleaveFxTimer > 0 ? 1 : 0,
+        model.beamFxTimer > 0 ? 1 : 0,
+        model.novaFxTimer > 0 ? 1 : 0,
+        model.breathTimer > 0 ? 1 : 0,
+        model.slowFieldTimer > 0 ? 1 : 0,
+    ].join('');
     const tutSig = model.tutorialMode
         ? `t:${model.tutorialStep}:${model.tutorialWaitingAction ? 1 : 0}:${Math.round(model.clock * 20)}:${model.playerCol}`
         : (model.stage === 1 && model.elapsed <= 2.9 ? `o:${Math.round(model.elapsed * 10)}` : '');
     const tipSig = combatHud.microTip ? `mt:${combatHud.microTip.id}:${Math.round(combatHud.microTip.timer * 10)}` : '';
     return [
         playH, safe.top, safe.bottom, safe.left, safe.right,
+        model.heroId, model.skillCount,
         model.phase, model.stage, model.unitCount, model.weaponTier,
         model.score, model.kills, model.speedMultiplier.toFixed(1),
-        railPx, feverKey, alert, sqSig, wpSig, tutSig, tipSig,
-        fState, Math.round(Math.max(0, Math.min(1, fRatio)) * barW),
-        sState, Math.round(Math.max(0, Math.min(1, sRatio)) * barW),
-        Math.floor(model.waveCharge), model.waveFxTimer > 0 ? 1 : 0, Math.round(Math.min(1, model.waveCharge / wMax) * barW),
+        railPx, feverKey, alert, sqSig, wpSig, fxSig, tutSig, tipSig,
+        ...skillSigs,
         movePad.left ? 1 : 0, movePad.right ? 1 : 0,
         combatHud.controlMode, combatHud.paused ? 1 : 0, combatHud.controlPopupOpen ? 1 : 0,
     ].join('|');
@@ -1636,7 +1744,7 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
     pushFloatText(cmds, 'hudWeaponName', wpOrbX + 128, y - 10, `${weaponTitle} LV.${model.weaponTier + 1}`, Math.round(16 + wpPop * 3), wpActive ? '#ffe566' : '#f5f8fc');
     pushFloatText(cmds, 'hudScoreText', wpOrbX + 128, y + 13, `得分 ${model.score} · 击破 ${model.kills}`, 12, '#8fd8e6');
 
-    const waveMax = BATTLE_CONFIG.skills.wave.maxCharge;
+    const totalSlots = model.skillCount;
     const cards: Array<{
         name: string;
         hotkey: string;
@@ -1648,66 +1756,46 @@ function drawSkillBar(cmds: DrawCommand[], model: ZombieGateModel, hover: { x: n
         orbDim: string;
         orbHi: string;
         edge: string;
-    }> = [
-        {
-            name: BATTLE_CONFIG.skills.focus.name,
-            hotkey: '1',
-            ready: model.canUseSkill('focus'),
-            active: model.focusTimer > 0,
-            ratio: model.focusTimer > 0
-                ? model.focusTimer / BATTLE_CONFIG.skills.focus.duration
-                : model.focusCooldown > 0
-                    ? 1 - model.focusCooldown / BATTLE_CONFIG.skills.focus.cooldown
-                    : 1,
-            status: model.focusTimer > 0
-                ? `${model.focusTimer.toFixed(1)}s`
-                : model.focusCooldown > 0
-                    ? `${Math.ceil(model.focusCooldown)}s`
-                    : '就绪',
-            orbFill: '#344c54',
-            orbDim: '#303136',
-            orbHi: '#d4fdff',
-            edge: '#5ce6f0',
-        },
-        {
-            name: BATTLE_CONFIG.skills.shield.name,
-            hotkey: '2',
-            ready: model.canUseSkill('shield'),
-            active: model.shieldTimer > 0,
-            ratio: model.shieldTimer > 0
-                ? model.shieldTimer / BATTLE_CONFIG.skills.shield.duration
-                : model.shieldCooldown > 0
-                    ? 1 - model.shieldCooldown / BATTLE_CONFIG.skills.shield.cooldown
-                    : 1,
-            status: model.shieldTimer > 0
-                ? `${model.shieldTimer.toFixed(1)}s`
-                : model.shieldCooldown > 0
-                    ? `${Math.ceil(model.shieldCooldown)}s`
-                    : '就绪',
-            orbFill: '#6b3248',
-            orbDim: '#323036',
-            orbHi: '#ffc7da',
-            edge: '#ff668c',
-        },
-        {
-            name: BATTLE_CONFIG.skills.wave.name,
-            hotkey: '3',
-            ready: model.canUseSkill('wave'),
-            active: model.waveFxTimer > 0,
-            ratio: Math.min(1, model.waveCharge / Math.max(1, waveMax)),
-            status: model.canUseSkill('wave')
-                ? '满能'
-                : `${Math.floor(model.waveCharge)}/${waveMax}`,
-            orbFill: '#6e5220',
-            orbDim: '#303136',
-            orbHi: '#fff6d6',
-            edge: '#f5d882',
-        },
-    ];
+    }> = [];
+
+    for (let i = 0; i < model.heroSkills.length; i++) {
+        const def = model.heroSkills[i];
+        const st = model.skillStates[i];
+        if (!def || !st) continue;
+        const ready = model.canUseSkillSlot(i);
+        const active = st.activeTimer > 0;
+        const isCharge = def.resource === 'charge';
+        const ratio = isCharge
+            ? (active ? Math.min(1, st.activeTimer / Math.max(0.1, st.maxActiveTimer)) : Math.min(1, st.charge / Math.max(1, st.maxCharge)))
+            : active
+                ? st.activeTimer / Math.max(0.1, st.maxActiveTimer)
+                : st.cooldown > 0
+                    ? 1 - st.cooldown / Math.max(0.1, st.maxCooldown)
+                    : 1;
+        const status = isCharge
+            ? (active ? `${st.activeTimer.toFixed(1)}s` : ready ? '满能' : `${Math.floor(st.charge)}/${st.maxCharge}`)
+            : active
+                ? `${st.activeTimer.toFixed(1)}s`
+                : st.cooldown > 0
+                    ? `${Math.ceil(st.cooldown)}s`
+                    : '就绪';
+        cards.push({
+            name: def.name,
+            hotkey: String(i + 1),
+            ready,
+            active,
+            ratio,
+            status,
+            orbFill: def.orbFill,
+            orbDim: def.orbDim,
+            orbHi: def.orbHi,
+            edge: def.edge,
+        });
+    }
 
     for (let i = 0; i < cards.length; i++) {
         const card = cards[i];
-        const hit = skillButtonHit(i as 0 | 1 | 2, H);
+        const hit = skillButtonHit(i as 0 | 1 | 2, H, safe, totalSlots);
         const hot = !!(hover && hover.x >= hit.x0 && hover.x <= hit.x1 && hover.y >= hit.y0 && hover.y <= hit.y1);
         const lit = card.ready || card.active;
         const orbY = hit.cy - 6;

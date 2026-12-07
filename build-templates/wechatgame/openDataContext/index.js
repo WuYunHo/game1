@@ -168,9 +168,18 @@ function buildRows(state) {
   return rows;
 }
 
+function getSharedCanvas() {
+  if (typeof wx !== 'undefined' && typeof wx.getSharedCanvas === 'function') {
+    return wx.getSharedCanvas();
+  }
+  return typeof sharedCanvas !== 'undefined' ? sharedCanvas : null;
+}
+
 function renderCurrent() {
-  const canvas = sharedCanvas;
+  const canvas = getSharedCanvas();
+  if (!canvas) return;
   const ctx = canvas.getContext('2d');
+  if (!ctx) return;
   const cw = canvas.width || LOGICAL_W;
   const ch = canvas.height || LOGICAL_H;
 
@@ -343,7 +352,12 @@ function renderCurrent() {
 }
 
 wx.onMessage((message) => {
-  if (!message || message.type !== 'leaderboard') return;
+  if (!message) return;
+  if (message.type === 'engine' && message.event === 'viewport') {
+    renderCurrent();
+    return;
+  }
+  if (message.type !== 'leaderboard') return;
   const tab = message.tab === 'daily' ? 'daily' : 'stages';
   const page = Math.max(0, Math.floor(Number(message.page) || 0));
   const pageSize = Math.max(1, Math.floor(Number(message.pageSize) || 5));

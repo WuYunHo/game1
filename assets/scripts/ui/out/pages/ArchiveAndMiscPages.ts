@@ -4,6 +4,7 @@ import {
 } from '../../combat/CombatHudUi';
 import {
     ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
+    DEV_DEBUG_RICE_GRANT, DEV_DEBUG_VISA_GRANT,
     HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
     computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
@@ -770,7 +771,7 @@ export function settingsModal(
         'set-modal',
         'settings-close',
         620,
-        584,
+        604,
         h,
         safe,
         { border: CYBER.cyan, accent: CYBER.gold },
@@ -784,8 +785,8 @@ export function settingsModal(
     const valW = Math.min(184, Math.round(rowW * 0.34));
     const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
 
-    shadowText(cmds, 'set-modal-title', cx, my0 + 40, '系统设置', 28, CYBER.gold);
-    text(cmds, 'set-modal-sub', cx, my0 + 72, '调整画质、操作模式或随时重温新手教程', 14, '#9dd9e6');
+    shadowText(cmds, 'set-modal-title', cx, my0 + 36, '系统设置', 28, CYBER.gold);
+    text(cmds, 'set-modal-sub', cx, my0 + 66, '调整画质、操作模式、新手教程或开发者调试', 14, '#9dd9e6');
 
     const rows: Array<{
         id: string;
@@ -800,8 +801,8 @@ export function settingsModal(
     }> = [
         {
             id: 'setting-quality',
-            y: my0 + 142,
-            h: 78,
+            y: my0 + 134,
+            h: 76,
             title: '画质',
             sub: '像素分辨率 · 1 / 1/2 / 1/4',
             value: pixelQualityLabel(quality),
@@ -810,8 +811,8 @@ export function settingsModal(
         },
         {
             id: 'setting-0',
-            y: my0 + 232,
-            h: 78,
+            y: my0 + 222,
+            h: 76,
             title: '操作模式',
             sub: controlMode === 'gesture' ? '拖动或点击左/中/右车道换道' : '屏幕右侧按键 · 点击换道',
             value: controlModeLabel(controlMode),
@@ -820,8 +821,8 @@ export function settingsModal(
         },
         {
             id: 'setting-tutorial',
-            y: my0 + 322,
-            h: 78,
+            y: my0 + 310,
+            h: 76,
             title: '新手教程',
             sub: '25秒实操演练 · 换道/射门/大招',
             value: '重温演练',
@@ -830,14 +831,24 @@ export function settingsModal(
         },
         {
             id: 'setting-reset',
-            y: my0 + 412,
-            h: 78,
+            y: my0 + 398,
+            h: 76,
             title: '局外存档',
             sub: state.resetConfirmPending ? '再次点击确认清空全部进度！' : '清空米饭 / 核心 / 天赋进度',
             value: state.resetConfirmPending ? '确认清空' : '重置存档',
             icon: 'skull',
             iconColor: state.resetConfirmPending ? COLORS.badBright : COLORS.muted,
             warn: Boolean(state.resetConfirmPending),
+        },
+        {
+            id: 'setting-dev-debug',
+            y: my0 + 486,
+            h: 76,
+            title: '开发者调试',
+            sub: '发放测试资源 · 刷新账号直通教程',
+            value: '打开面板',
+            icon: 'debug',
+            iconColor: COLORS.awakenBright,
         },
     ];
 
@@ -872,7 +883,160 @@ export function settingsModal(
         });
     }
 
-    text(cmds, 'set-modal-hint', cx, m.y1 - 36, '点击空白遮罩或右上角 ✕ 关闭', 13, COLORS.dim);
+    text(cmds, 'set-modal-hint', cx, m.y1 - 32, '点击空白遮罩或右上角 ✕ 关闭', 13, COLORS.dim);
+}
+
+export function devDebugModal(
+    cmds: DrawCommand[],
+    hits: OutOfMatchHit[],
+    hover: { x: number; y: number } | null,
+    meta: MetaSave,
+    h: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const m = pushCyberModalShell(
+        cmds,
+        hits,
+        hover,
+        'dev-modal',
+        'dev-debug-close',
+        620,
+        564,
+        h,
+        safe,
+        { border: COLORS.awakenBorder, accent: CYBER.cyan },
+    );
+    const cx = m.cx;
+    const my0 = m.y0;
+    const rowW = m.panelW - 52;
+    const leftX = cx - rowW * 0.5;
+    const iconX = leftX + 42;
+    const textX = leftX + 78;
+    const valW = Math.min(148, Math.round(rowW * 0.27));
+    const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
+
+    shadowText(cmds, 'dev-modal-title', cx, my0 + 38, '开发者调试面板', 27, COLORS.awakenBright);
+    text(cmds, 'dev-modal-sub', cx, my0 + 68, '快捷发放测试资源，或重置账号直接体验新手教程', 14, '#9dd9e6');
+
+    // Live resource readout strip
+    const statusY = my0 + 114;
+    framePlaque(
+        cmds,
+        'dev-modal-status',
+        cx,
+        statusY,
+        rowW,
+        44,
+        COLORS.readoutFill,
+        CYBER.cyanMid,
+        CYBER.cyan,
+        { raised: false },
+    );
+    pushIcon(cmds, 'dev-modal-rice-ico', 'rice', leftX + 34, statusY, COLORS.brightGold, 2.2);
+    shadowText(cmds, 'dev-modal-rice-val', leftX + 58, statusY, `米饭：${meta.rice}`, 17, COLORS.brightGold, undefined, 'left');
+    cmds.push({ id: 'dev-modal-status-div', kind: 'rect', x: cx, y: statusY, w: 2, h: 24, fill: CYBER.steel, radius: 0 });
+    pushIcon(cmds, 'dev-modal-visa-ico', 'visa', cx + 34, statusY, COLORS.cyanBright, 2.2);
+    shadowText(cmds, 'dev-modal-visa-val', cx + 58, statusY, `核心：${meta.visaCores}`, 17, COLORS.cyanBright, undefined, 'left');
+
+    const rows: Array<{
+        id: string;
+        y: number;
+        h: number;
+        title: string;
+        sub: string;
+        value: string;
+        icon: OutOfMatchIconKind;
+        iconColor: string;
+        borderColor: string;
+        valColor: string;
+        warn?: boolean;
+    }> = [
+        {
+            id: 'dev-add-rice',
+            y: my0 + 196,
+            h: 82,
+            title: `获得 ${DEV_DEBUG_RICE_GRANT} 米饭`,
+            sub: '立即增加 99999 米饭，测试强化与升级',
+            value: `+${DEV_DEBUG_RICE_GRANT}`,
+            icon: 'rice',
+            iconColor: COLORS.brightGold,
+            borderColor: COLORS.gold,
+            valColor: COLORS.brightGold,
+        },
+        {
+            id: 'dev-add-visa',
+            y: my0 + 292,
+            h: 82,
+            title: `获得 ${DEV_DEBUG_VISA_GRANT} 核心`,
+            sub: '立即增加 99 VISA核心，测试解锁与觉醒',
+            value: `+${DEV_DEBUG_VISA_GRANT}`,
+            icon: 'visa',
+            iconColor: COLORS.cyanBright,
+            borderColor: CYBER.cyan,
+            valColor: COLORS.cyanBright,
+        },
+        {
+            id: 'dev-reset-tutorial',
+            y: my0 + 388,
+            h: 82,
+            title: '刷新账号（新手教程）',
+            sub: '清空全部账号进度，直接进入新手教程',
+            value: '立即刷新',
+            icon: 'play',
+            iconColor: COLORS.badBright,
+            borderColor: COLORS.badBorder,
+            valColor: COLORS.badBright,
+            warn: true,
+        },
+    ];
+
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const hot = isHot(hover, cx, r.y, rowW, r.h);
+        const drawY = hot ? r.y - 1 : r.y;
+        framePlaque(
+            cmds,
+            `dev-modal-row-${i}`,
+            cx,
+            drawY,
+            hot ? rowW + 4 : rowW,
+            r.h,
+            r.warn ? COLORS.badFill : hot ? COLORS.btnHover : COLORS.btnFill,
+            hot ? COLORS.brightGold : r.borderColor,
+            r.warn ? COLORS.badHi : hot ? COLORS.ctaHi : COLORS.btnHi,
+            { raised: true, lip: r.warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
+        );
+        raritySlot(cmds, `dev-modal-well-${i}`, iconX, drawY, 44, 44, r.warn ? COLORS.badBorder : r.iconColor, COLORS.well);
+        pushIcon(cmds, `dev-modal-ico-${i}`, r.icon, iconX, drawY, r.iconColor, 2.4);
+        shadowText(cmds, `dev-modal-lbl-${i}`, textX, drawY - 14, r.title, 20, COLORS.ink, undefined, 'left');
+        text(cmds, `dev-modal-sub-${i}`, textX, drawY + 16, r.sub, 13, r.warn ? COLORS.badBright : COLORS.muted, undefined, 'left');
+        raritySlot(cmds, `dev-modal-valbg-${i}`, valX, drawY, valW, 40, r.borderColor, COLORS.well);
+        text(cmds, `dev-modal-val-${i}`, valX, drawY, `${r.value} ▸`, 16, r.valColor);
+        hits.push({
+            id: r.id,
+            x0: cx - rowW * 0.5 - 2,
+            x1: cx + rowW * 0.5 + 2,
+            y0: r.y - r.h * 0.5 - 2,
+            y1: r.y + r.h * 0.5 + 2,
+        });
+    }
+
+    button(
+        cmds,
+        hits,
+        hover,
+        'dev-debug-back',
+        cx,
+        my0 + 480,
+        '返回设置',
+        228,
+        46,
+        COLORS.btnFill,
+        CYBER.cyanMid,
+        17,
+        { icon: 'gear', iconColor: COLORS.cyanBright, pad: 2, rivets: false },
+    );
+    text(cmds, 'dev-modal-hint', cx, m.y1 - 24, '点击空白遮罩或右上角 ✕ 关闭', 13, COLORS.dim);
 }
 
 export function settingsPage(
@@ -894,11 +1058,17 @@ export function settingsPage(
         { label: '新手教程（25秒演练）', value: '重温演练', hitId: 'setting-tutorial', icon: 'book' },
         { label: '键盘换道与技能', value: '←→/AD · 1/2/3', hitId: null, icon: 'map' },
         { label: '局外肉鸽存档', value: state.resetConfirmPending ? '再次点击确认清空！' : '清空米饭/核心/天赋', hitId: 'setting-reset', icon: 'skull' },
+        { label: '开发者调试（资源与教程）', value: '打开面板', hitId: 'setting-dev-debug', icon: 'debug' },
     ];
 
-    const rowH = Math.round(lerp(70, 88, t));
-    const step = Math.round(lerp(84, 108, t));
-    const row0Y = safe.top + Math.round(lerp(236, 268, t));
+    const closeY = h - safe.bottom - Math.round(lerp(160, 186, t));
+    const listTop = safe.top + Math.round(lerp(196, 212, t));
+    const listBot = closeY - 46;
+    const gap = Math.round(lerp(10, 12, t));
+    const maxRowH = Math.floor((listBot - listTop - gap * (rows.length - 1)) / rows.length);
+    const rowH = Math.min(Math.round(lerp(66, 80, t)), Math.max(52, maxRowH));
+    const step = rowH + gap;
+    const row0Y = Math.round(listTop + rowH * 0.5);
 
     for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
@@ -919,19 +1089,18 @@ export function settingsPage(
             warn ? COLORS.badHi : clickable ? COLORS.btnHi : COLORS.readoutHi,
             { raised: clickable, lip: warn ? COLORS.badLip : COLORS.btnLip, lipHeight: 5, rivets: true },
         );
-        raritySlot(cmds, `set-well-${i}`, 96, y, 46, 46, warn ? COLORS.badBorder : COLORS.arcane, COLORS.well);
-        pushIcon(cmds, `set-ico-${i}`, r.icon, 96, y, warn ? COLORS.badBright : COLORS.cyanBright, 2.5);
-        shadowText(cmds, `set-lbl-${i}`, 254, y, r.label, 20, COLORS.ink);
-        raritySlot(cmds, `set-valbg-${i}`, 544, y, 200, 42, clickable ? (warn ? COLORS.badBorder : COLORS.gold) : COLORS.readoutBorder, COLORS.well);
-        text(cmds, `set-val-${i}`, 544, y, clickable ? `${r.value} ▸` : r.value, 17, clickable ? (warn ? COLORS.badBright : COLORS.brightGold) : COLORS.muted);
+        raritySlot(cmds, `set-well-${i}`, 96, y, 44, 44, warn ? COLORS.badBorder : COLORS.arcane, COLORS.well);
+        pushIcon(cmds, `set-ico-${i}`, r.icon, 96, y, warn ? COLORS.badBright : r.hitId === 'setting-dev-debug' ? COLORS.awakenBright : COLORS.cyanBright, 2.4);
+        shadowText(cmds, `set-lbl-${i}`, 254, y, r.label, 19, COLORS.ink);
+        raritySlot(cmds, `set-valbg-${i}`, 544, y, 200, 40, clickable ? (warn ? COLORS.badBorder : COLORS.gold) : COLORS.readoutBorder, COLORS.well);
+        text(cmds, `set-val-${i}`, 544, y, clickable ? `${r.value} ▸` : r.value, 16, clickable ? (warn ? COLORS.badBright : COLORS.brightGold) : COLORS.muted);
 
         if (r.hitId) {
             hits.push({ id: r.hitId, x0: 46, x1: 674, y0: y - rowH * 0.5 - 3, y1: y + rowH * 0.5 + 3 });
         }
     }
 
-    const closeY = h - safe.bottom - Math.round(lerp(166, 190, t));
-    button(cmds, hits, hover, 'settings-close', 360, closeY, '返回大厅', 320, 66, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
+    button(cmds, hits, hover, 'settings-close', 360, closeY, '返回大厅', 320, 62, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
 }
 
 export function helpPage(
@@ -972,13 +1141,13 @@ export function helpPage(
             ['03', '集火紫色武器箱', '打爆箱子立即进化「双喷 / 强袭」，弹幕与清怪效率暴涨', 'gun1', COLORS.brightGold],
         ],
         combat: [
-            ['01', '三大主动技能', '集火(爆发) · 护盾(无伤撞小怪/挡毒球) · 水浪(满能一键清屏)', 'blessing', COLORS.cyanBright],
+            ['01', '英雄专属技能体系', '大肥鱼 1 技 · 金斧姬 2 技 · 高阶英雄 3 技，升级同步强化技能威力', 'blessing', COLORS.cyanBright],
             ['02', '镇闸巨鼠不可硬闯', '遇双减益门 + 巨鼠堵路时，算清 -N 与 ÷N 选扣人更少的门', 'skull', COLORS.badBright],
             ['03', '连杀狂热 & 精英奖赏', '4 秒内 8 连杀进入射速狂热；击破「深海鼠王」额外 +2 伙伴', 'medal', COLORS.brightGold],
         ],
         meta: [
-            ['01', '米饭永久升战力', '无论胜负均产米饭，优先在「英雄→营地天赋」升级开局人数与火力', 'rice', COLORS.brightGold],
-            ['02', 'VISA核心解锁神装', '通关/成就/失败保底 3 格均产核心，可解锁强力武器与稀有祝福', 'visa', COLORS.cyanBright],
+            ['01', '米饭永久升战力', '无论胜负均产米饭，升级营地天赋/英雄/武器并提升技能威力', 'rice', COLORS.brightGold],
+            ['02', 'VISA核心解锁英雄神装', '通关/成就/失败保底 3 格均产核心，解锁多技能英雄与强力武器', 'visa', COLORS.cyanBright],
             ['03', '满级核心觉醒突破', '天赋、武器、英雄满级后可耗核心觉醒，获得永久独立乘区加成', 'hero', COLORS.awakenBright],
         ],
     };

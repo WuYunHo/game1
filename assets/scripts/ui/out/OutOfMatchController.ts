@@ -21,6 +21,7 @@ import {
     getTalentAwakenLevel,
     getWeaponAwakenLevel,
     getWeaponLevel,
+    isHeroUnlocked,
     isWeaponUnlocked,
     shouldAutoLaunchTutorial,
     shouldGuidePostTutorialMeta,
@@ -38,6 +39,7 @@ export type OutOfMatchActionHooks = {
     onToggleLeaderboard?: () => void;
     onStartRun?: (blessingId: BlessingId | null) => void;
     onStartTutorial?: (isReplay: boolean) => void;
+    onResetAccount?: () => void;
     onToggleControlMode?: () => ControlMode;
     onCyclePixelQuality?: () => PixelQuality;
     onToggleHeroModelVersion?: () => HeroModelVersion;
@@ -60,6 +62,7 @@ export class OutOfMatchController {
     page: OutOfMatchPage = 'lobby';
     lobbyInfoOpen = false;
     settingsOpen = false;
+    devDebugOpen = false;
     stagesOpen = false;
     archiveOpen = false;
     heroDetailOpen = false;
@@ -144,7 +147,7 @@ export class OutOfMatchController {
     }
 
     isTurntablePage(): boolean {
-        if (this.settingsOpen || this.stagesOpen || this.archiveOpen) return false;
+        if (this.settingsOpen || this.devDebugOpen || this.stagesOpen || this.archiveOpen) return false;
         return this.heroDetailOpen
             || this.weaponDetailOpen
             || (this.page === 'heroes' && this.heroTab === 'roster')
@@ -208,6 +211,7 @@ export class OutOfMatchController {
             page: this.page,
             lobbyInfoOpen: this.lobbyInfoOpen,
             settingsOpen: this.settingsOpen,
+            devDebugOpen: this.devDebugOpen,
             stagesOpen: this.stagesOpen,
             archiveOpen: this.archiveOpen,
             heroDetailOpen: this.heroDetailOpen,
@@ -256,6 +260,7 @@ export class OutOfMatchController {
         this.metaGuideStep = null;
         this.lobbyInfoOpen = false;
         this.settingsOpen = false;
+        this.devDebugOpen = false;
         this.stagesOpen = false;
         this.archiveOpen = false;
         this.heroDetailOpen = false;
@@ -299,6 +304,7 @@ export class OutOfMatchController {
         this.tutorialResult = null;
         this.lobbyInfoOpen = false;
         this.settingsOpen = false;
+        this.devDebugOpen = false;
         this.stagesOpen = false;
         this.archiveOpen = false;
         this.heroDetailOpen = false;
@@ -362,6 +368,32 @@ export class OutOfMatchController {
         return { settlement, highestClearedStage: updated.highestClearedStage, isTutorial: false };
     }
 
+    private executeHeroPrimary(heroId: HeroId, hooks: OutOfMatchActionHooks) {
+        const save = this.meta.getState();
+        const wasUnlocked = isHeroUnlocked(save, heroId);
+        const res = wasUnlocked
+            ? this.meta.selectHero(heroId)
+            : this.meta.unlockHero(heroId);
+        this.showToast(res.message);
+        if (!res.ok) {
+            hooks.onFeedback?.({ type: 'error' });
+            return;
+        }
+        if (!wasUnlocked) {
+            const def = getHeroDef(heroId);
+            this.triggerUpgradeFx({
+                kind: 'hero-unlock',
+                targetId: def.id,
+                title: '✦ 英雄集结 · 新角色解锁 ✦',
+                subtitle: `${def.name} · ${def.skills.length}专属技能`,
+                statPopup: def.skillSummary,
+                accent: def.accent,
+                duration: 1.9,
+            });
+            hooks.onFeedback?.({ type: 'hero-unlock', heroId: def.id });
+        }
+    }
+
     private executeHeroUpgrade(heroId: HeroId, hooks: OutOfMatchActionHooks) {
         const beforeLv = getHeroLevel(this.meta.getState(), heroId);
         const res = this.meta.upgradeHero(heroId);
@@ -378,7 +410,7 @@ export class OutOfMatchController {
             targetId: heroId,
             title: isMax ? '★ 满级突破 · 可觉醒 ★' : '▲ LEVEL UP · 英雄升级 ▲',
             subtitle: `${def.name}  LV.${beforeLv} → LV.${newLv}`,
-            statPopup: '火力 +10% · 上限 +2 · 米饭收益 +5%',
+            statPopup: '火力 +10% · 技能威力 +12% · 上限 +2 · 米饭 +5%',
             accent: def.accent,
             isMaxLevel: isMax,
         });
@@ -495,6 +527,7 @@ export class OutOfMatchController {
 
         if (id === 'settings') {
             this.settingsOpen = !this.settingsOpen;
+            this.devDebugOpen = false;
             if (this.settingsOpen) {
                 this.stagesOpen = false;
                 this.archiveOpen = false;
@@ -505,6 +538,7 @@ export class OutOfMatchController {
             return false;
         }
         if (id === 'settings-close' || id.indexOf('settings-close-mask-') === 0) {
+            this.devDebugOpen = false;
             if (this.settingsOpen) {
                 this.settingsOpen = false;
                 this.resetConfirmPending = false;
@@ -514,10 +548,72 @@ export class OutOfMatchController {
             }
             return false;
         }
+        if (id === 'setting-dev-debug') {
+            this.devDebugOpen = true;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'dev-debug-back') {
+            this.devDebugOpen = false;
+            this.resetConfirmPending = false;
+            if (this.page !== 'settings') {
+                this.settingsOpen = true;
+            }
+            return false;
+        }
+        if (id === 'dev-debug-close' || id.indexOf('dev-debug-close-mask-') === 0) {
+            this.devDebugOpen = false;
+            this.settingsOpen = false;
+            this.resetConfirmPending = false;
+            return false;
+        }
+        if (id === 'dev-add-rice') {
+            const res = this.meta.grantDebugRice();
+            this.showToast(res.message);
+            return false;
+        }
+        if (id === 'dev-add-visa') {
+            const res = this.meta.grantDebugVisaCores();
+            this.showToast(res.message);
+            return false;
+        }
+        if (id === 'dev-reset-tutorial') {
+            this.meta.reset();
+            hooks.onResetAccount?.();
+            this.devDebugOpen = false;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
+            this.lobbyInfoOpen = false;
+            this.resetConfirmPending = false;
+            this.lastSettlement = null;
+            this.tutorialResult = null;
+            this.metaGuideStep = null;
+            this.blessingOffer = [];
+            this.activeRunContext = null;
+            this.upgradeFx = null;
+            this.page = 'lobby';
+            this.syncFromSave();
+            this.resetPreviewPose();
+            if (hooks.onStartTutorial) {
+                hooks.onStartTutorial(false);
+                return true;
+            }
+            this.showToast('账号已刷新，即将进入新手教程');
+            return false;
+        }
         if (id === 'stages') {
             this.stagesOpen = !this.stagesOpen;
             if (this.stagesOpen) {
                 this.settingsOpen = false;
+                this.devDebugOpen = false;
                 this.archiveOpen = false;
                 this.heroDetailOpen = false;
                 this.weaponDetailOpen = false;
@@ -537,6 +633,7 @@ export class OutOfMatchController {
             this.archiveOpen = !this.archiveOpen;
             if (this.archiveOpen) {
                 this.settingsOpen = false;
+                this.devDebugOpen = false;
                 this.stagesOpen = false;
                 this.heroDetailOpen = false;
                 this.weaponDetailOpen = false;
@@ -556,6 +653,7 @@ export class OutOfMatchController {
         if (id === 'tutorial-go-upgrade') {
             this.tutorialResult = null;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.heroDetailOpen = false;
@@ -583,6 +681,7 @@ export class OutOfMatchController {
         }
         if (id === 'replay-tutorial' || id === 'setting-tutorial') {
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.heroDetailOpen = false;
@@ -606,6 +705,7 @@ export class OutOfMatchController {
             }
             this.page = id;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.heroDetailOpen = false;
@@ -619,6 +719,7 @@ export class OutOfMatchController {
             }
             this.page = 'heroes';
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.heroDetailOpen = false;
@@ -631,6 +732,7 @@ export class OutOfMatchController {
             this.heroDetailOpen = true;
             this.weaponDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -643,6 +745,7 @@ export class OutOfMatchController {
             this.heroDetailOpen = true;
             this.weaponDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -662,6 +765,7 @@ export class OutOfMatchController {
             }
             this.page = 'weapons';
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.heroDetailOpen = false;
@@ -673,6 +777,7 @@ export class OutOfMatchController {
             this.weaponDetailOpen = true;
             this.heroDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -684,6 +789,7 @@ export class OutOfMatchController {
             this.weaponDetailOpen = true;
             this.heroDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -733,12 +839,13 @@ export class OutOfMatchController {
             this.heroDetailOpen = true;
             this.weaponDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
-        } else if (id === 'deploy-hero') {
-            this.showToast(this.meta.selectHero(this.previewHeroId).message);
+        } else if (id === 'deploy-hero' || id === 'unlock-hero') {
+            this.executeHeroPrimary(this.previewHeroId, hooks);
         } else if (id === 'hero-upgrade') {
             this.executeHeroUpgrade(this.previewHeroId, hooks);
         } else if (id === 'hero-awaken') {
@@ -752,7 +859,7 @@ export class OutOfMatchController {
         } else if (id.indexOf('select-hero-') === 0) {
             const heroId = id.slice('select-hero-'.length) as HeroId;
             this.previewHeroId = heroId;
-            this.showToast(this.meta.selectHero(heroId).message);
+            this.executeHeroPrimary(heroId, hooks);
         } else if (id.indexOf('preview-weapon-') === 0) {
             const clickedId = id.slice('preview-weapon-'.length) as WeaponId;
             if (this.previewWeaponId !== clickedId) {
@@ -763,6 +870,7 @@ export class OutOfMatchController {
             this.weaponDetailOpen = true;
             this.heroDetailOpen = false;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -777,6 +885,7 @@ export class OutOfMatchController {
             this.page = 'lobby';
             this.tutorialResult = null;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
@@ -874,6 +983,7 @@ export class OutOfMatchController {
             const target = computeNextGoalHint(this.meta.getState()).targetPage;
             this.upgradeFx = null;
             this.settingsOpen = false;
+            this.devDebugOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             if (target === 'talents') {
@@ -884,7 +994,9 @@ export class OutOfMatchController {
                 this.heroTab = 'roster';
                 this.heroDetailOpen = true;
                 this.weaponDetailOpen = false;
-                this.previewHeroId = this.meta.getState().selectedHero;
+                const save = this.meta.getState();
+                const unlockable = HERO_DEFS.find(h => !isHeroUnlocked(save, h.id) && save.visaCores >= h.unlockVisa);
+                this.previewHeroId = unlockable ? unlockable.id : save.selectedHero;
                 this.resetPreviewPose();
             } else if (target === 'weapons') {
                 this.page = 'weapons';

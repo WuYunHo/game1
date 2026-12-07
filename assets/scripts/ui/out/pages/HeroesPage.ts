@@ -6,7 +6,7 @@ import {
     getHeroAwakenLevel, getHeroDef, getHeroLevel, getHeroUpgradeCost,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
     getTalentAwakenCost, getTalentAwakenLevel, getTalentUpgradeCost, getWeaponLevel,
-    getWeaponLevelMuls, getWeaponUpgradeCost, isStageCleared, isStageUnlocked,
+    getWeaponLevelMuls, getWeaponUpgradeCost, isHeroUnlocked, isStageCleared, isStageUnlocked,
     isWeaponUnlocked, type HeroId, type MetaSave,
 } from '../../../meta/index';
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
@@ -77,12 +77,14 @@ export function heroRosterPage(
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const previewHero = getHeroDef(state.previewHeroId ?? meta.selectedHero);
-    const isDeployed = previewHero.id === meta.selectedHero;
+    const unlocked = isHeroUnlocked(meta, previewHero.id);
+    const canUnlock = !unlocked && meta.visaCores >= previewHero.unlockVisa;
+    const isDeployed = unlocked && previewHero.id === meta.selectedHero;
     const heroLv = getHeroLevel(meta, previewHero.id);
     const heroAw = getHeroAwakenLevel(meta, previewHero.id);
-    const heroUpCost = getHeroUpgradeCost(meta, previewHero.id);
-    const heroAwCost = getHeroAwakenCost(meta, previewHero.id);
-    const heroMaxed = heroUpCost === null;
+    const heroUpCost = unlocked ? getHeroUpgradeCost(meta, previewHero.id) : null;
+    const heroAwCost = unlocked ? getHeroAwakenCost(meta, previewHero.id) : null;
+    const heroMaxed = unlocked && heroUpCost === null;
     const live3d = state.hasLive3dBackdrop === true;
     heroSubTabs(cmds, hits, hover, meta, 'roster', previewHero.id, safe);
 
@@ -96,32 +98,56 @@ export function heroRosterPage(
     framePlaque(
         cmds,
         'hero-role-pill',
-        134,
+        142,
         badgeY,
-        192,
+        208,
         50,
         COLORS.readoutFill,
-        heroAw > 0 ? COLORS.awakenBorder : previewHero.accent,
-        heroAw > 0 ? COLORS.awakenHi : previewHero.accent,
+        !unlocked ? COLORS.disabledBorder : heroAw > 0 ? COLORS.awakenBorder : previewHero.accent,
+        !unlocked ? COLORS.disabledHi : heroAw > 0 ? COLORS.awakenHi : previewHero.accent,
         { alpha: 0.90, raised: false },
     );
-    shadowText(cmds, 'hero-name', 134, badgeY - 10, previewHero.name, 19, COLORS.ink);
-    text(cmds, 'hero-role-txt', 134, badgeY + 13, `${previewHero.role} · ${heroLvTag}`, 13, heroAw > 0 ? COLORS.awakenBright : previewHero.accent);
+    shadowText(cmds, 'hero-name', 142, badgeY - 10, previewHero.name, 19, COLORS.ink);
+    text(
+        cmds,
+        'hero-role-txt',
+        142,
+        badgeY + 13,
+        `${previewHero.role} · ${previewHero.skills.length}技 · ${unlocked ? heroLvTag : '未解锁'}`,
+        12,
+        !unlocked ? COLORS.muted : heroAw > 0 ? COLORS.awakenBright : previewHero.accent,
+    );
 
+    const activePillFill = isDeployed ? '#143828' : !unlocked && canUnlock ? '#423110' : COLORS.readoutFill;
+    const activePillBorder = isDeployed
+        ? COLORS.goodBorder
+        : !unlocked
+            ? (canUnlock ? COLORS.brightGold : COLORS.disabledBorder)
+            : COLORS.cyanBright;
+    const activePillTitle = isDeployed
+        ? '已上阵 ✓'
+        : unlocked
+            ? '已解锁'
+            : `${previewHero.unlockVisa}核心解锁`;
+    const activePillColor = isDeployed
+        ? COLORS.goodBright
+        : !unlocked
+            ? (canUnlock ? COLORS.brightGold : COLORS.badBright)
+            : COLORS.cyanBright;
     framePlaque(
         cmds,
         'hero-active-pill',
-        598,
+        594,
         badgeY,
-        164,
+        172,
         50,
-        isDeployed ? '#143828' : COLORS.readoutFill,
-        isDeployed ? COLORS.goodBorder : COLORS.cyanBright,
-        isDeployed ? COLORS.goodHi : COLORS.cyanBright,
+        activePillFill,
+        activePillBorder,
+        activePillBorder,
         { alpha: 0.90, raised: false },
     );
-    shadowText(cmds, 'hero-active-txt', 598, badgeY - 10, isDeployed ? '已上阵 ✓' : '预览中', 16, isDeployed ? COLORS.goodBright : COLORS.cyanBright);
-    text(cmds, 'hero-vp-hint', 598, badgeY + 13, '拖动旋转', 12, COLORS.muted);
+    shadowText(cmds, 'hero-active-txt', 594, badgeY - 10, activePillTitle, 15, activePillColor);
+    text(cmds, 'hero-vp-hint', 594, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
     // Crisp stepped-pixel pedestal glow pad in 2D preview behind the centered 3D voxel model
     if (!live3d) {
@@ -133,13 +159,13 @@ export function heroRosterPage(
             w: Math.round(lerp(184, 240, t)),
             h: Math.round(lerp(24, 32, t)),
             fill: previewHero.accent,
-            alpha: 0.24,
+            alpha: unlocked ? 0.24 : 0.14,
             radius: 0,
         });
     }
 
-    // Lower Command Deck: Concise Trait Summary + Deploy & Hero Detail Entry + Left-Aligned Hero Grid
-    // Left: Recessed Concise Trait Summary Plaque (x = 168, w = 264 -> [36, 300])
+    // Lower Command Deck: Concise Trait/Skill Summary + Deploy/Unlock & Hero Detail Entry + Hero Grid
+    // Left: Recessed Concise Trait & Skill Summary Plaque (x = 168, w = 264 -> [36, 300])
     framePlaque(
         cmds,
         'hero-pass-box',
@@ -148,8 +174,8 @@ export function heroRosterPage(
         264,
         m.actionH,
         COLORS.readoutFill,
-        heroMaxed ? COLORS.awakenBorder : COLORS.gold,
-        heroMaxed ? COLORS.awakenHi : COLORS.brightGold,
+        !unlocked ? COLORS.disabledBorder : heroMaxed ? COLORS.awakenBorder : COLORS.gold,
+        !unlocked ? COLORS.disabledHi : heroMaxed ? COLORS.awakenHi : COLORS.brightGold,
         { raised: false, rivets: true, rivetColor: heroMaxed ? COLORS.awakenBorder : previewHero.accent },
     );
     shadowText(
@@ -168,9 +194,9 @@ export function heroRosterPage(
         'hero-pass-lv',
         284,
         m.actionY - Math.round(m.actionH * 0.21),
-        heroLvTag,
+        unlocked ? heroLvTag : `${previewHero.skills.length}专属技`,
         13,
-        heroAw > 0 ? COLORS.awakenBright : COLORS.muted,
+        !unlocked ? previewHero.accent : heroAw > 0 ? COLORS.awakenBright : COLORS.muted,
         undefined,
         'right',
     );
@@ -179,14 +205,36 @@ export function heroRosterPage(
         'hero-pass-desc',
         52,
         m.actionY + Math.round(m.actionH * 0.22),
-        previewHero.shortTrait,
-        14,
+        previewHero.skillSummary,
+        13,
         COLORS.cream,
         undefined,
         'left',
     );
 
-    // Middle-Right: Explicit Deploy ("上阵") Button (x = 408, w = 176)
+    // Middle-Right: Explicit Deploy / Unlock Button (x = 408, w = 176)
+    const primaryLabel = isDeployed
+        ? '已上阵 ✓'
+        : unlocked
+            ? '设为上阵'
+            : `解锁 ${previewHero.unlockVisa}核心`;
+    const primaryFill = isDeployed
+        ? COLORS.goodFill
+        : unlocked
+            ? COLORS.ctaFill
+            : canUnlock
+                ? COLORS.ctaFill
+                : COLORS.disabledFill;
+    const primaryBorder = isDeployed
+        ? COLORS.goodBorder
+        : unlocked || canUnlock
+            ? COLORS.ctaBorder
+            : COLORS.disabledBorder;
+    const primaryLip = isDeployed
+        ? COLORS.goodLip
+        : unlocked || canUnlock
+            ? COLORS.ctaLip
+            : COLORS.disabledLip;
     button(
         cmds,
         hits,
@@ -194,15 +242,15 @@ export function heroRosterPage(
         'deploy-hero',
         408,
         m.actionY,
-        isDeployed ? '已上阵 ✓' : '设为上阵',
+        primaryLabel,
         176,
         m.actionH,
-        isDeployed ? COLORS.goodFill : COLORS.ctaFill,
-        isDeployed ? COLORS.goodBorder : COLORS.ctaBorder,
-        Math.round(lerp(17, 19, t)),
+        primaryFill,
+        primaryBorder,
+        Math.round(lerp(16, 18, t)),
         {
-            hi: isDeployed ? COLORS.goodHi : COLORS.ctaHi,
-            lip: isDeployed ? COLORS.goodLip : COLORS.ctaLip,
+            hi: isDeployed ? COLORS.goodHi : unlocked || canUnlock ? COLORS.ctaHi : COLORS.disabledHi,
+            lip: primaryLip,
             lipHeight: 5,
             pad: 2,
             rivets: false,
@@ -210,13 +258,15 @@ export function heroRosterPage(
     );
 
     // Far-Right: Enter Hero Detail Modal
-    const canHeroUp = !heroMaxed && heroUpCost !== null && meta.rice >= heroUpCost;
-    const canHeroAw = heroMaxed && heroAwCost !== null && meta.visaCores >= heroAwCost;
-    const detSub = canHeroAw
-        ? '可觉醒 ▸'
-        : canHeroUp
-            ? '可升级 ▸'
-            : '详情 ▸';
+    const canHeroUp = unlocked && !heroMaxed && heroUpCost !== null && meta.rice >= heroUpCost;
+    const canHeroAw = unlocked && heroMaxed && heroAwCost !== null && meta.visaCores >= heroAwCost;
+    const detSub = !unlocked
+        ? '查看技能 ▸'
+        : canHeroAw
+            ? '可觉醒 ▸'
+            : canHeroUp
+                ? '可升级 ▸'
+                : '详情 ▸';
     const detFill = canHeroAw ? COLORS.awakenFill : canHeroUp ? COLORS.ctaFill : COLORS.activeFill;
     const detBorder = canHeroAw ? COLORS.awakenBorder : canHeroUp ? COLORS.ctaBorder : COLORS.cyanBright;
     const detLip = canHeroAw ? COLORS.awakenLip : canHeroUp ? COLORS.ctaLip : COLORS.activeLip;
@@ -253,16 +303,36 @@ export function heroRosterPage(
         const row = Math.floor(i / 3);
         const x = 136 + col * 224;
         const y = row === 0 ? m.row0Y : m.row1Y;
-        const deployed = meta.selectedHero === item.id;
+        const itemUnlocked = isHeroUnlocked(meta, item.id);
+        const itemCanUnlock = !itemUnlocked && meta.visaCores >= item.unlockVisa;
+        const deployed = itemUnlocked && meta.selectedHero === item.id;
         const previewing = previewHero.id === item.id;
         const itemLv = getHeroLevel(meta, item.id);
         const itemAw = getHeroAwakenLevel(meta, item.id);
-        const itemMaxed = itemLv >= item.maxLevel;
+        const itemMaxed = itemUnlocked && itemLv >= item.maxLevel;
         const hot = isHot(hover, x, y, cardW, cardH);
 
-        const fill = previewing ? COLORS.activeFill : deployed ? '#172c26' : hot ? COLORS.btnHover : COLORS.btnFill;
-        const border = previewing ? COLORS.brightGold : deployed ? COLORS.goodBorder : hot ? COLORS.ctaHi : item.accent;
-        const lip = previewing ? COLORS.activeLip : deployed ? COLORS.goodLip : COLORS.btnLip;
+        const fill = previewing
+            ? COLORS.activeFill
+            : deployed
+                ? '#172c26'
+                : !itemUnlocked
+                    ? (hot ? COLORS.btnFill : COLORS.disabledFill)
+                    : hot
+                        ? COLORS.btnHover
+                        : COLORS.btnFill;
+        const border = previewing
+            ? COLORS.brightGold
+            : deployed
+                ? COLORS.goodBorder
+                : itemCanUnlock
+                    ? COLORS.brightGold
+                    : !itemUnlocked
+                        ? COLORS.disabledBorder
+                        : hot
+                            ? COLORS.ctaHi
+                            : item.accent;
+        const lip = previewing ? COLORS.activeLip : deployed ? COLORS.goodLip : !itemUnlocked ? COLORS.disabledLip : COLORS.btnLip;
 
         framePlaque(
             cmds,
@@ -273,13 +343,22 @@ export function heroRosterPage(
             cardH,
             fill,
             border,
-            previewing || hot ? COLORS.ctaHi : item.accent,
+            previewing || hot ? COLORS.ctaHi : itemUnlocked ? item.accent : COLORS.disabledHi,
             { raised: true, lip, lipHeight: 5, rivets: true, rivetColor: border },
         );
 
         const wellS = Math.round(lerp(56, 78, t));
         const portX = Math.round(x - cardW * 0.5 + 14 + wellS * 0.5);
-        raritySlot(cmds, `hero-cwell-${item.id}`, portX, y, wellS + 2, wellS + 2, previewing ? COLORS.brightGold : item.accent, COLORS.well);
+        raritySlot(
+            cmds,
+            `hero-cwell-${item.id}`,
+            portX,
+            y,
+            wellS + 2,
+            wellS + 2,
+            previewing ? COLORS.brightGold : itemUnlocked ? item.accent : COLORS.disabledBorder,
+            COLORS.well,
+        );
         cmds.push({
             id: `hero-cart-${item.id}`,
             kind: 'image',
@@ -288,6 +367,7 @@ export function heroRosterPage(
             w: wellS,
             h: wellS,
             asset: item.asset,
+            alpha: itemUnlocked ? 1 : 0.62,
         });
 
         const txtLeft = Math.round(portX + wellS * 0.5 + 14);
@@ -298,28 +378,45 @@ export function heroRosterPage(
             y - Math.round(cardH * 0.25),
             item.name,
             Math.round(lerp(18, 21, t)),
-            previewing ? COLORS.brightGold : COLORS.ink,
+            previewing ? COLORS.brightGold : itemUnlocked ? COLORS.ink : COLORS.muted,
             undefined,
             'left',
         );
         const cardLvLabel = itemAw > 0 ? `觉${itemAw} LV.${itemLv}` : `LV.${itemLv}`;
+        const cardSubLine = itemUnlocked
+            ? `${item.skills.length}技 · ${cardLvLabel}`
+            : `${item.skills.length}技 · ${item.unlockVisa}核心`;
         text(
             cmds,
             `hero-crole-${item.id}`,
             txtLeft,
             y + Math.round(cardH * 0.02),
-            cardLvLabel,
-            14,
-            itemAw > 0 ? COLORS.awakenBright : previewing ? COLORS.ctaHi : COLORS.muted,
+            cardSubLine,
+            13,
+            !itemUnlocked
+                ? (itemCanUnlock ? COLORS.brightGold : COLORS.dim)
+                : itemAw > 0
+                    ? COLORS.awakenBright
+                    : previewing
+                        ? COLORS.ctaHi
+                        : COLORS.muted,
             undefined,
             'left',
         );
         const tagText = deployed
             ? '已上阵 ✓'
-            : itemMaxed
-                ? '可觉醒'
-                : item.role;
-        const tagCol = deployed ? COLORS.goodBright : itemMaxed ? COLORS.awakenBright : item.accent;
+            : !itemUnlocked
+                ? (itemCanUnlock ? '可解锁 ▸' : '未解锁')
+                : itemMaxed
+                    ? '可觉醒'
+                    : item.role;
+        const tagCol = deployed
+            ? COLORS.goodBright
+            : !itemUnlocked
+                ? (itemCanUnlock ? COLORS.brightGold : COLORS.badBright)
+                : itemMaxed
+                    ? COLORS.awakenBright
+                    : item.accent;
         text(
             cmds,
             `hero-cstat-${item.id}`,

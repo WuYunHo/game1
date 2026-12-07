@@ -3,9 +3,11 @@
  * Map-fixed gates/enemies/crates; player advances on a 3-lane track.
  */
 import {
-    BATTLE_CONFIG, ENEMY_DEFS, WEAPON_CRATE_DEFAULT, WEAPON_DEFS,
-    computeCombatLength, computeFinishRow, enemyHpAt, forwardSpeedAt, resolveEnemyDef, resolveGateDef,
-    resolveWeaponCrateDef, stageHpMultiplier, type EnemyAttackMode, type EnemyKind, type GateKind, type WeaponDef,
+    BATTLE_CONFIG, ENEMY_DEFS, HERO_SKILL_DEFS, WEAPON_CRATE_DEFAULT, WEAPON_DEFS,
+    computeCombatLength, computeFinishRow, enemyHpAt, forwardSpeedAt, getHeroSkillDefs,
+    resolveEnemyDef, resolveGateDef, resolveWeaponCrateDef, stageHpMultiplier,
+    type EnemyAttackMode, type EnemyKind, type GateKind, type HeroSkillDef,
+    type HeroSkillId, type WeaponDef,
 } from './ZombieGateConfig';
 import {
     ENEMY_GEN, LEVEL_LEAD_IN, generateEnemyRows, generateGateRows, generateWeaponCrateRows,
@@ -15,10 +17,22 @@ import {
     type DeathCause, type TutorialStepId,
 } from './TutorialFlow';
 
-export type { WeaponDef, EnemyAttackMode, EnemyKind, DeathCause, TutorialStepId };
+export type { WeaponDef, EnemyAttackMode, EnemyKind, DeathCause, TutorialStepId, HeroSkillId, HeroSkillDef };
 
 export type Phase = 'ready' | 'intro' | 'playing' | 'won' | 'lost';
-export type SkillId = 'focus' | 'shield' | 'wave';
+export type LegacySkillId = 'focus' | 'shield' | 'wave';
+export type SkillId = HeroSkillId | LegacySkillId;
+
+export type HeroSkillRuntimeState = {
+    id: HeroSkillId;
+    slot: number;
+    cooldown: number;
+    maxCooldown: number;
+    charge: number;
+    maxCharge: number;
+    activeTimer: number;
+    maxActiveTimer: number;
+};
 
 /** Pixel shards from the start dialog burst (UI-space, top-left origin). */
 export type BurstPixel = {
@@ -64,6 +78,7 @@ export type RunModifiers = {
     heroId?: string;
     heroName?: string;
     heroAsset?: string;
+    skillPowerMul?: number;
     weaponId?: string;
     weaponName?: string;
     weaponAsset?: string;
@@ -144,6 +159,10 @@ export type EnemyEntity = {
     dashState?: 'none' | 'windup' | 'dashing';
     windupTimer?: number;
     spitCooldown?: number;
+    vulnTimer?: number;
+    vulnMul?: number;
+    burnTimer?: number;
+    slowTimer?: number;
 };
 
 export type FeedbackKind = 'info' | 'damage' | 'gate';
@@ -448,6 +467,38 @@ export class ZombieGateModel {
     shieldTimer = 0;
     waveCharge: number = BATTLE_CONFIG.skills.wave.startCharge;
     waveFxTimer = 0;
+    heroSkills: readonly HeroSkillDef[] = getHeroSkillDefs('fish');
+    skillStates: HeroSkillRuntimeState[] = [];
+    skillPowerMul = 1;
+    prismTimer = 0;
+    fullLaneAimTimer = 0;
+    extraRangeBuff = 0;
+    gateChargeMul = 1;
+    reinforceVolleyTimer = 0;
+    breathTimer = 0;
+    breathTickTimer = 0;
+    slowFieldTimer = 0;
+    slowFieldFactor = 1;
+    slowFieldColor = '#7fd8ff';
+    domainSpeedBuffTimer = 0;
+    berserkActive = false;
+    berserkKills = 0;
+    shieldSpeedMul: number = BATTLE_CONFIG.skills.shield.speedMul;
+    shieldRamDamage: number = BATTLE_CONFIG.skills.shield.ramDamage;
+    shieldDmgMul = 1;
+    shieldColor = '#64f5ec';
+    focusColor = '#ffe566';
+    waveFxColor = '#64f5ec';
+    waveFxRange: number = BATTLE_CONFIG.skills.wave.range;
+    waveFxMaxDuration: number = BATTLE_CONFIG.skills.wave.fxDuration;
+    cleaveFxTimer = 0;
+    cleaveFxLane = 1;
+    beamFxTimer = 0;
+    novaFxTimer = 0;
+    novaAftershockTimer = 0;
+    novaAftershockDmg = 0;
+    private bookBeamBonusScore = false;
+    private suppressUltimateChargeGain = false;
     combo = 0;
     comboTimer = 0;
     feverTimer = 0;
@@ -485,6 +536,14 @@ export class ZombieGateModel {
     private volleyHitCounts = new Map<number, number>();
     private pendingSfx: CombatSfxEvent[] = [];
 
+    constructor() {
+        this.initHeroSkills();
+    }
+
+    get skillCount(): 1 | 2 | 3 {
+        return Math.max(1, Math.min(3, this.heroSkills.length)) as 1 | 2 | 3;
+    }
+
     get maxUnits(): number {
         return Math.max(10, Math.round(this.runMods.maxUnits ?? ZG_RULES.maxUnits));
     }
@@ -503,7 +562,7 @@ export class ZombieGateModel {
     }
 
     get currentForwardSpeed(): number {
-        const mul = this.shieldTimer > 0 ? BATTLE_CONFIG.skills.shield.speedMul : 1;
+        const mul = this.shieldTimer > 0 ? this.shieldSpeedMul : 1;
         return this.baseForwardSpeed * mul;
     }
 
@@ -525,7 +584,9 @@ export class ZombieGateModel {
     }
 
     get fireRange(): number {
-        return ZG_RULES.fireRange + (this.runMods.fireRangeBonus ?? 0);
+        return ZG_RULES.fireRange
+            + (this.runMods.fireRangeBonus ?? 0)
+            + (this.fullLaneAimTimer > 0 ? this.extraRangeBuff : 0);
     }
 
     get weapon(): WeaponDef {
@@ -534,10 +595,19 @@ export class ZombieGateModel {
         let dmgMul = (this.runMods.damageMul ?? 1) * (this.runMods.weaponDamageMuls?.[tier] ?? 1);
         let intMul = (this.runMods.intervalMul ?? 1) * (this.runMods.weaponIntervalMuls?.[tier] ?? 1);
         let bonusPellets = Math.max(0, Math.round(this.runMods.weaponPelletsBonus ?? 0));
-        if (this.focusTimer > 0) {
-            dmgMul *= BATTLE_CONFIG.skills.focus.damageMul;
-            intMul *= BATTLE_CONFIG.skills.focus.intervalMul;
-            bonusPellets += BATTLE_CONFIG.skills.focus.bonusPellets;
+        if (this.prismTimer > 0) {
+            dmgMul *= 1.55 * (1 + Math.max(0, this.skillPowerMul - 1) * 0.45);
+            intMul *= 0.55;
+            bonusPellets += 2;
+        }
+        if (this.reinforceVolleyTimer > 0) {
+            bonusPellets += 1;
+        }
+        if (this.domainSpeedBuffTimer > 0) {
+            intMul *= 0.78;
+        }
+        if (this.shieldTimer > 0 && this.shieldDmgMul > 1) {
+            dmgMul *= this.shieldDmgMul;
         }
         if (this.feverTimer > 0) {
             intMul *= BATTLE_CONFIG.fever.intervalMul;
@@ -584,6 +654,7 @@ export class ZombieGateModel {
         this.heroId = this.runMods.heroId ?? 'fish';
         this.heroName = this.runMods.heroName ?? '大肥鱼';
         this.heroAsset = this.runMods.heroAsset ?? 'fish';
+        this.skillPowerMul = Math.max(0.5, Number.isFinite(this.runMods.skillPowerMul) ? (this.runMods.skillPowerMul as number) : 1);
         this.weaponId = this.runMods.weaponId ?? 'bushaoxin';
         this.weaponName = this.runMods.weaponName ?? '';
         this.weaponAsset = this.runMods.weaponAsset ?? 'weapon-bushaoxin';
@@ -612,8 +683,45 @@ export class ZombieGateModel {
         this.focusTimer = 0;
         this.shieldCooldown = 0;
         this.shieldTimer = 0;
-        this.waveCharge = isTut ? 4 : BATTLE_CONFIG.skills.wave.startCharge;
+        this.waveCharge = 0;
         this.waveFxTimer = 0;
+        this.prismTimer = 0;
+        this.fullLaneAimTimer = 0;
+        this.extraRangeBuff = 0;
+        this.gateChargeMul = 1;
+        this.reinforceVolleyTimer = 0;
+        this.breathTimer = 0;
+        this.breathTickTimer = 0;
+        this.slowFieldTimer = 0;
+        this.slowFieldFactor = 1;
+        this.slowFieldColor = '#7fd8ff';
+        this.domainSpeedBuffTimer = 0;
+        this.berserkActive = false;
+        this.berserkKills = 0;
+        this.shieldSpeedMul = BATTLE_CONFIG.skills.shield.speedMul;
+        this.shieldRamDamage = BATTLE_CONFIG.skills.shield.ramDamage;
+        this.shieldDmgMul = 1;
+        this.shieldColor = '#64f5ec';
+        this.focusColor = '#ffe566';
+        this.waveFxColor = '#64f5ec';
+        this.waveFxRange = BATTLE_CONFIG.skills.wave.range;
+        this.waveFxMaxDuration = BATTLE_CONFIG.skills.wave.fxDuration;
+        this.cleaveFxTimer = 0;
+        this.cleaveFxLane = this.playerCol;
+        this.beamFxTimer = 0;
+        this.novaFxTimer = 0;
+        this.novaAftershockTimer = 0;
+        this.novaAftershockDmg = 0;
+        this.bookBeamBonusScore = false;
+        this.suppressUltimateChargeGain = false;
+        this.initHeroSkills();
+        if (isTut) {
+            const ult = this.skillStates.find(s => s.maxCharge > 0);
+            if (ult) {
+                ult.charge = Math.min(ult.maxCharge, 18);
+                this.waveCharge = ult.charge;
+            }
+        }
         this.combo = 0;
         this.comboTimer = 0;
         this.feverTimer = 0;
@@ -950,72 +1058,606 @@ export class ZombieGateModel {
         this.pushSfx({ type: 'weapon_upgrade', tier: newTier, intensity: newTier + 1 });
     }
 
-    canUseSkill(skill: SkillId): boolean {
+    private initHeroSkills() {
+        this.heroSkills = getHeroSkillDefs(this.heroId);
+        this.skillStates = this.heroSkills.map((def, slot) => ({
+            id: def.id,
+            slot,
+            cooldown: 0,
+            maxCooldown: def.cooldown,
+            charge: def.startCharge,
+            maxCharge: def.maxCharge,
+            activeTimer: 0,
+            maxActiveTimer: def.duration,
+        }));
+        this.syncLegacySkillMirrors();
+    }
+
+    private syncLegacySkillMirrors() {
+        this.focusTimer = Math.max(
+            this.prismTimer,
+            this.fullLaneAimTimer,
+            this.reinforceVolleyTimer,
+            this.domainSpeedBuffTimer,
+        );
+        const s0 = this.skillStates[0];
+        const s0Def = this.heroSkills[0];
+        this.focusCooldown = (s0 && s0Def && s0Def.resource === 'cooldown') ? s0.cooldown : 0;
+        const shieldIdx = this.skillStates.findIndex(
+            (st, idx) => st.id === 'axe_berserk' || st.id === 'cat_phase' || (idx === 1 && this.heroSkills[idx]?.resource === 'cooldown'),
+        );
+        this.shieldCooldown = shieldIdx >= 0 ? this.skillStates[shieldIdx].cooldown : 0;
+        const chargeIdx = this.heroSkills.findIndex(d => d.resource === 'charge');
+        this.waveCharge = chargeIdx >= 0 ? (this.skillStates[chargeIdx]?.charge ?? 0) : 0;
+    }
+
+    getSkillSlot(slot: number): HeroSkillRuntimeState | null {
+        return this.skillStates[slot] ?? null;
+    }
+
+    getSkillDef(slot: number): HeroSkillDef | null {
+        return this.heroSkills[slot] ?? null;
+    }
+
+    findSkillSlot(skill: SkillId): number {
+        const direct = this.heroSkills.findIndex(d => d.id === skill);
+        if (direct >= 0) return direct;
+        if (skill === 'focus') {
+            return this.heroSkills[0]?.resource === 'cooldown' ? 0 : -1;
+        }
+        if (skill === 'shield') {
+            const shieldSkill = this.heroSkills.findIndex(d => d.id === 'axe_berserk' || d.id === 'cat_phase');
+            if (shieldSkill >= 0) return shieldSkill;
+            return this.heroSkills[1]?.resource === 'cooldown' ? 1 : -1;
+        }
+        if (skill === 'wave') {
+            return this.heroSkills.findIndex(d => d.resource === 'charge');
+        }
+        return -1;
+    }
+
+    canUseSkillSlot(slot: number): boolean {
         if (this.phase !== 'playing') return false;
-        if (skill === 'focus') return this.focusCooldown <= 0 && this.focusTimer <= 0;
-        if (skill === 'shield') return this.shieldCooldown <= 0 && this.shieldTimer <= 0;
-        return this.waveCharge >= BATTLE_CONFIG.skills.wave.maxCharge;
+        const def = this.heroSkills[slot];
+        const st = this.skillStates[slot];
+        if (!def || !st) return false;
+        if (def.resource === 'charge') {
+            return st.maxCharge > 0 && st.charge >= st.maxCharge;
+        }
+        return st.cooldown <= 0 && st.activeTimer <= 0;
+    }
+
+    canUseSkill(skill: SkillId): boolean {
+        const slot = this.findSkillSlot(skill);
+        return slot >= 0 && this.canUseSkillSlot(slot);
     }
 
     triggerSkill(skill: SkillId): boolean {
-        if (!this.canUseSkill(skill)) return false;
-        if (skill === 'focus') {
-            const cfg = BATTLE_CONFIG.skills.focus;
-            this.focusTimer = cfg.duration;
-            this.focusCooldown = cfg.cooldown;
-            this.fireCooldown = Math.min(this.fireCooldown, 0.02);
-            this.addShake(0.28);
-            this.spawnBurst(this.playerCol, this.playerY + 0.3, 14, ['#ffe566', '#ff9a4d', '#ffffff'], 2.5, 1.1, 0.5);
-            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.3, '#ffe566', 0.46, 'ring');
-            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.6, '#ff9a4d', 0.50, 'pillar');
-            this.pushSfx({ type: 'skill_focus' });
-            this.notify('集火过载！', true, this.playerCol, this.playerY + 0.5, 'gate');
-            return true;
+        const slot = this.findSkillSlot(skill);
+        return slot >= 0 && this.triggerSkillSlot(slot);
+    }
+
+    private grantSkillReinforcements(amount: number): number {
+        const before = this.unitCount;
+        this.unitCount = Math.min(this.maxUnits, this.unitCount + Math.max(0, Math.round(amount)));
+        this.peakUnits = Math.max(this.peakUnits, this.unitCount);
+        const gained = this.unitCount - before;
+        if (gained > 0) {
+            this.triggerSquadGainFx(gained, this.playerCol, this.playerY + 0.3, 'add');
         }
-        if (skill === 'shield') {
-            const cfg = BATTLE_CONFIG.skills.shield;
-            this.shieldTimer = cfg.duration;
-            this.shieldCooldown = cfg.cooldown;
-            this.addShake(0.22);
-            this.spawnBurst(this.playerCol, this.playerY + 0.3, 14, ['#64f5ec', '#9dfffa', '#ffffff'], 2.3, 1.05, 0.5);
-            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.3, '#64f5ec', 0.48, 'ring');
-            this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.5, '#9dfffa', 0.48, 'pillar');
-            this.pushSfx({ type: 'skill_shield' });
-            this.notify('护盾冲刺！', true, this.playerCol, this.playerY + 0.5, 'gate');
-            return true;
+        return gained;
+    }
+
+    private upgradeShootableGatesInRange(range: number, steps: number): number {
+        const shootCfg = BATTLE_CONFIG.gates.shootable;
+        let upgradedCount = 0;
+        for (const g of this.gates) {
+            if (g.resolved || g.shootable === false || g.kind === 'mul') continue;
+            if (g.row < this.playerY || g.row > this.playerY + range) continue;
+            let didUpgrade = false;
+            for (let s = 0; s < steps; s++) {
+                if ((g.upgrades ?? 0) >= shootCfg.maxUpgrades) break;
+                const stepHits = g.chargeStep ?? shootCfg.hitsPerStep;
+                if (this.damageGate(g, stepHits)) {
+                    didUpgrade = true;
+                } else {
+                    break;
+                }
+            }
+            if (didUpgrade) upgradedCount += 1;
         }
-        const cfg = BATTLE_CONFIG.skills.wave;
-        this.waveFxTimer = cfg.fxDuration;
-        this.impact = 0.6;
-        this.addShake(0.55);
-        this.spawnBurst(this.playerCol, this.playerY + 0.4, 20, ['#64f5ec', '#00f0ff', '#ffffff'], 3.2, 1.25, 0.6);
-        this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.2, '#00f0ff', 0.55, 'ring');
-        this.pushSfx({ type: 'skill_wave' });
+        return upgradedCount;
+    }
+
+    private pulseDragonBreath() {
+        const P = this.skillPowerMul;
+        const range = 13;
         this.enemyProjectiles = this.enemyProjectiles.filter(
-            p => p.y < this.playerY - 1 || p.y > this.playerY + cfg.range,
+            p => p.y < this.playerY - 0.5 || p.y > this.playerY + range,
         );
+        const baseDmg = Math.max(0.5, Math.round(3.5 * P * 10) / 10);
+        const laneDmg = Math.max(0.5, Math.round(7.0 * P * 10) / 10);
+        let anyDead = false;
         for (const e of this.enemies) {
             if (e.state === 'dead') continue;
-            if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + cfg.range) {
-                this.damageEnemy(e, cfg.damage);
+            if (e.y >= this.playerY - 0.3 && e.y <= this.playerY + range) {
+                const dmg = e.lane === this.playerCol ? laneDmg : baseDmg;
+                this.damageEnemy(e, dmg);
+                if (e.hp <= 0) {
+                    anyDead = true;
+                } else {
+                    e.burnTimer = Math.max(e.burnTimer ?? 0, 0.8);
+                }
             }
         }
-        for (const c of this.weaponCrates) {
-            if (c.claimed || c.hp <= 0) continue;
-            if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + cfg.range) {
-                this.damageCrate(c, cfg.crateDamage);
+        if (anyDead) {
+            this.enemies = this.enemies.filter(e => e.state !== 'dead');
+        }
+        this.spawnBurst(this.playerCol, this.playerY + 1.2, 6, ['#e38cff', '#ff9a4d', '#ffe566'], 2.1, 0.85, 0.45);
+    }
+
+    private triggerNovaAftershock() {
+        const dmg = this.novaAftershockDmg;
+        this.novaAftershockDmg = 0;
+        if (dmg <= 0) return;
+        const range = 24;
+        this.enemyProjectiles = this.enemyProjectiles.filter(
+            p => p.y < this.playerY - 1 || p.y > this.playerY + range,
+        );
+        this.addShake(0.45);
+        this.spawnBurst(this.playerCol, this.playerY + 0.5, 18, ['#c77dff', '#ffe566', '#ffffff'], 3.2, 1.2, 0.55);
+        this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.4, '#c77dff', 0.52, 'ring');
+        this.suppressUltimateChargeGain = true;
+        try {
+            for (const e of this.enemies) {
+                if (e.state === 'dead') continue;
+                if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                    this.damageEnemy(e, dmg);
+                }
+            }
+        } finally {
+            this.suppressUltimateChargeGain = false;
+        }
+        this.enemies = this.enemies.filter(e => e.state !== 'dead');
+        this.notify('星陨余震！', true, this.playerCol, this.playerY + 1.1, 'gate');
+    }
+
+    private finishBerserkBuff() {
+        if (!this.berserkActive) return;
+        this.berserkActive = false;
+        const kills = this.berserkKills;
+        this.berserkKills = 0;
+        if (kills >= 2 && this.unitCount > 0) {
+            const gained = this.grantSkillReinforcements(1);
+            if (gained > 0) {
+                this.notify('战神回援！+1伙伴', true, this.playerCol, this.playerY + 0.6, 'gate');
             }
         }
-        this.waveCharge = 0;
-        if (this.tutorialMode) {
+    }
+
+    triggerSkillSlot(slot: number): boolean {
+        if (!this.canUseSkillSlot(slot)) return false;
+        const def = this.heroSkills[slot];
+        const st = this.skillStates[slot];
+        if (!def || !st) return false;
+        const P = this.skillPowerMul;
+
+        if (def.resource === 'charge') {
+            st.charge = 0;
+            st.activeTimer = def.duration;
+            st.maxActiveTimer = def.duration;
+        } else {
+            st.activeTimer = def.duration;
+            st.maxActiveTimer = def.duration;
+            st.cooldown = def.cooldown;
+            st.maxCooldown = def.cooldown;
+        }
+
+        switch (def.id) {
+            case 'fish_tide': {
+                const range = 16;
+                this.waveFxColor = '#5ce6f0';
+                this.waveFxRange = range;
+                this.waveFxMaxDuration = def.duration;
+                this.waveFxTimer = def.duration;
+                this.impact = 0.6;
+                this.addShake(0.52);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 20, ['#5ce6f0', '#00f0ff', '#ffffff'], 3.2, 1.25, 0.6);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.2, '#5ce6f0', 0.55, 'ring');
+                this.pushSfx({ type: 'skill_wave' });
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + range,
+                );
+                const dmg = Math.max(0.5, Math.round(14 * P * 10) / 10);
+                const crateDmg = Math.max(0.5, Math.round(12 * P * 10) / 10);
+                this.suppressUltimateChargeGain = true;
+                try {
+                    for (const e of this.enemies) {
+                        if (e.state === 'dead') continue;
+                        if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                            this.damageEnemy(e, dmg);
+                            if (e.hp > 0 && e.kind !== 'guardian') {
+                                e.y += 2.5;
+                                if (e.attackMode === 'dash_charge') {
+                                    e.dashState = 'none';
+                                    e.windupTimer = 0.7;
+                                }
+                            }
+                        }
+                    }
+                    for (const c of this.weaponCrates) {
+                        if (c.claimed || c.hp <= 0) continue;
+                        if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + range) {
+                            this.damageCrate(c, crateDmg);
+                        }
+                    }
+                } finally {
+                    this.suppressUltimateChargeGain = false;
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                this.notify('深海巨浪！', true, this.playerCol, this.playerY + 1.2, 'gate');
+                break;
+            }
+            case 'axe_cleave': {
+                const range = 10.5;
+                this.cleaveFxTimer = def.duration;
+                this.cleaveFxLane = this.playerCol;
+                this.impact = 0.48;
+                this.addShake(0.42);
+                this.spawnBurst(this.playerCol, this.playerY + 0.5, 18, ['#ffd966', '#ff9a4d', '#ffffff'], 2.9, 1.15, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 2.8, '#ffd966', 0.46, 'ring');
+                this.pushSfx({ type: 'skill_focus' });
+                const baseDmg = Math.max(0.5, Math.round(18 * P * 10) / 10);
+                const crateDmg = Math.max(0.5, Math.round(18 * P * 10) / 10);
+                for (const e of this.enemies) {
+                    if (e.state === 'dead') continue;
+                    if (Math.abs(e.lane - this.playerCol) > 1) continue;
+                    if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                        const dmg = (e.kind === 'tank' || e.kind === 'elite')
+                            ? Math.round(baseDmg * 1.75 * 10) / 10
+                            : baseDmg;
+                        this.damageEnemy(e, dmg);
+                        if (e.hp > 0) {
+                            e.vulnTimer = Math.max(e.vulnTimer ?? 0, 4.0);
+                            e.vulnMul = Math.max(e.vulnMul ?? 1, 1.35);
+                        }
+                    }
+                }
+                for (const c of this.weaponCrates) {
+                    if (c.claimed || c.hp <= 0) continue;
+                    if (Math.abs(c.lane - this.playerCol) > 1) continue;
+                    if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + range) {
+                        this.damageCrate(c, crateDmg);
+                    }
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                this.notify('裂地旋斧！破甲易伤', true, this.playerCol, this.playerY + 0.8, 'gate');
+                break;
+            }
+            case 'axe_berserk': {
+                this.shieldTimer = Math.max(this.shieldTimer, def.duration);
+                this.shieldSpeedMul = 1.28;
+                this.shieldRamDamage = Math.max(1, Math.round(10 * P * 10) / 10);
+                this.shieldDmgMul = 1.30;
+                this.shieldColor = '#ffd966';
+                this.berserkActive = true;
+                this.berserkKills = 0;
+                this.addShake(0.28);
+                this.spawnBurst(this.playerCol, this.playerY + 0.3, 16, ['#ffd966', '#ff668c', '#ffffff'], 2.5, 1.1, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.4, '#ffd966', 0.48, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.6, '#ff668c', 0.48, 'pillar');
+                this.pushSfx({ type: 'skill_shield' });
+                this.notify('战神霸体！冲撞增伤', true, this.playerCol, this.playerY + 0.6, 'gate');
+                break;
+            }
+            case 'dragon_reinforce': {
+                const count = Math.max(3, Math.round(3 * P));
+                const gained = this.grantSkillReinforcements(count);
+                this.reinforceVolleyTimer = Math.max(this.reinforceVolleyTimer, def.duration);
+                this.focusColor = '#64e3ad';
+                this.fireCooldown = Math.min(this.fireCooldown, 0.02);
+                this.addShake(0.26);
+                this.spawnBurst(this.playerCol, this.playerY + 0.3, 16, ['#64e3ad', '#c8ffeb', '#ffffff'], 2.5, 1.1, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.4, '#64e3ad', 0.46, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.7, '#c8ffeb', 0.50, 'pillar');
+                this.pushSfx({ type: 'skill_focus' });
+                this.notify(
+                    gained > 0 ? `龙群空降！+${gained}伙伴` : '龙群空降！弹丸+1',
+                    true,
+                    this.playerCol,
+                    this.playerY + 0.6,
+                    'gate',
+                );
+                break;
+            }
+            case 'dragon_breath': {
+                this.breathTimer = Math.max(this.breathTimer, def.duration);
+                this.breathTickTimer = 0.35;
+                this.addShake(0.30);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 16, ['#e38cff', '#ff9a4d', '#ffffff'], 2.7, 1.1, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 2.5, '#e38cff', 0.48, 'ring');
+                this.pushSfx({ type: 'skill_focus' });
+                this.pulseDragonBreath();
+                this.notify('龙息横扫！三道龙焰', true, this.playerCol, this.playerY + 0.7, 'gate');
+                break;
+            }
+            case 'dragon_domain': {
+                const range = 18;
+                this.slowFieldTimer = Math.max(this.slowFieldTimer, def.duration);
+                this.slowFieldFactor = Math.min(this.slowFieldFactor, 0.40);
+                this.slowFieldColor = '#c8b8ff';
+                this.domainSpeedBuffTimer = Math.max(this.domainSpeedBuffTimer, def.duration);
+                this.focusColor = '#c8b8ff';
+                this.waveFxColor = '#c8b8ff';
+                this.waveFxRange = range;
+                this.waveFxMaxDuration = 1.0;
+                this.waveFxTimer = 1.0;
+                this.impact = 0.62;
+                this.addShake(0.55);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 22, ['#c8b8ff', '#e8e0ff', '#ffffff'], 3.2, 1.25, 0.6);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.3, '#c8b8ff', 0.55, 'ring');
+                this.pushSfx({ type: 'skill_wave' });
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + range,
+                );
+                const waveDmg = Math.max(1, Math.round((12 + this.unitCount * 0.7) * P * 10) / 10);
+                const crateDmg = Math.max(1, Math.round(14 * P * 10) / 10);
+                this.suppressUltimateChargeGain = true;
+                try {
+                    for (const e of this.enemies) {
+                        if (e.state === 'dead') continue;
+                        if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                            this.damageEnemy(e, waveDmg);
+                            if (e.hp > 0 && e.kind !== 'guardian') {
+                                e.slowTimer = Math.max(e.slowTimer ?? 0, def.duration);
+                            }
+                        }
+                    }
+                    for (const c of this.weaponCrates) {
+                        if (c.claimed || c.hp <= 0) continue;
+                        if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + range) {
+                            this.damageCrate(c, crateDmg);
+                        }
+                    }
+                } finally {
+                    this.suppressUltimateChargeGain = false;
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                this.notify('穹顶龙威！全图龙压', true, this.playerCol, this.playerY + 1.2, 'gate');
+                break;
+            }
+            case 'book_rewrite': {
+                const steps = P >= 1.55 ? 2 : 1;
+                const upgradedGates = this.upgradeShootableGatesInRange(20, steps);
+                const hackRatio = Math.min(0.85, 0.55 * P);
+                for (const c of this.weaponCrates) {
+                    if (c.claimed || c.hp <= 0) continue;
+                    if (c.y >= this.playerY && c.y <= this.playerY + 20) {
+                        const hackDmg = Math.max(8, Math.round(c.maxHp * hackRatio));
+                        this.damageCrate(c, hackDmg);
+                    }
+                }
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                for (const e of this.enemies) {
+                    if (e.state === 'dead' || e.lane !== this.playerCol) continue;
+                    if (e.y >= this.playerY && e.y <= this.playerY + 16) {
+                        e.vulnTimer = Math.max(e.vulnTimer ?? 0, 5.0);
+                        e.vulnMul = Math.max(e.vulnMul ?? 1, 1.40);
+                    }
+                }
+                this.fullLaneAimTimer = Math.max(this.fullLaneAimTimer, def.duration);
+                this.extraRangeBuff = Math.max(this.extraRangeBuff, 2.5);
+                this.focusColor = '#ff9a4d';
+                this.fireCooldown = Math.min(this.fireCooldown, 0.02);
+                this.addShake(0.30);
+                this.spawnBurst(this.playerCol, this.playerY + 0.3, 16, ['#ff9a4d', '#ffe2c2', '#ffffff'], 2.5, 1.1, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.5, '#ff9a4d', 0.48, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.7, '#ffe2c2', 0.50, 'pillar');
+                this.pushSfx({ type: 'skill_focus' });
+                this.notify(
+                    upgradedGates > 0 ? `法典改写！升级${upgradedGates}道门` : '法典改写！全道满伤',
+                    true,
+                    this.playerCol,
+                    this.playerY + 0.7,
+                    'gate',
+                );
+                break;
+            }
+            case 'book_frost': {
+                const range = 15;
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + 18,
+                );
+                this.slowFieldTimer = Math.max(this.slowFieldTimer, def.duration);
+                this.slowFieldFactor = Math.min(this.slowFieldFactor, 0.25);
+                this.slowFieldColor = '#7fd8ff';
+                this.waveFxColor = '#7fd8ff';
+                this.waveFxRange = range;
+                this.waveFxMaxDuration = 0.75;
+                this.waveFxTimer = 0.75;
+                this.addShake(0.30);
+                this.spawnBurst(this.playerCol, this.playerY + 0.35, 16, ['#7fd8ff', '#d8f6ff', '#ffffff'], 2.6, 1.1, 0.5);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.25, 2.7, '#7fd8ff', 0.48, 'ring');
+                this.pushSfx({ type: 'skill_shield' });
+                const dmg = Math.max(0.5, Math.round(8 * P * 10) / 10);
+                for (const e of this.enemies) {
+                    if (e.state === 'dead') continue;
+                    if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                        this.damageEnemy(e, dmg);
+                        if (e.hp > 0 && e.kind !== 'guardian') {
+                            e.slowTimer = Math.max(e.slowTimer ?? 0, def.duration);
+                            if (e.attackMode === 'dash_charge') {
+                                e.dashState = 'none';
+                                e.windupTimer = 0.9;
+                            }
+                        }
+                    }
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.notify('寒霜秘页！冰封减速', true, this.playerCol, this.playerY + 0.7, 'gate');
+                break;
+            }
+            case 'book_beam': {
+                const range = 22;
+                this.beamFxTimer = def.duration;
+                this.impact = 0.65;
+                this.addShake(0.56);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 22, ['#f5d882', '#fff6d6', '#ffffff'], 3.2, 1.25, 0.6);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.2, '#f5d882', 0.55, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 2.2, '#fff6d6', 0.58, 'pillar');
+                this.pushSfx({ type: 'skill_wave' });
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + range,
+                );
+                const baseDmg = Math.max(1, Math.round(22 * P * 10) / 10);
+                const crateDmg = Math.max(1, Math.round(18 * P * 10) / 10);
+                this.suppressUltimateChargeGain = true;
+                this.bookBeamBonusScore = true;
+                try {
+                    for (const e of this.enemies) {
+                        if (e.state === 'dead') continue;
+                        if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                            const dmg = (e.kind === 'tank' || e.kind === 'elite')
+                                ? Math.round(baseDmg * 1.35 * 10) / 10
+                                : baseDmg;
+                            this.damageEnemy(e, dmg);
+                        }
+                    }
+                    for (const c of this.weaponCrates) {
+                        if (c.claimed || c.hp <= 0) continue;
+                        if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + range) {
+                            this.damageCrate(c, crateDmg);
+                        }
+                    }
+                } finally {
+                    this.bookBeamBonusScore = false;
+                    this.suppressUltimateChargeGain = false;
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                this.notify('真理圣光！三道裁决', true, this.playerCol, this.playerY + 1.2, 'gate');
+                break;
+            }
+            case 'cat_prism': {
+                this.prismTimer = Math.max(this.prismTimer, def.duration);
+                this.fullLaneAimTimer = Math.max(this.fullLaneAimTimer, def.duration);
+                this.extraRangeBuff = Math.max(this.extraRangeBuff, 2.0);
+                this.gateChargeMul = 2.0;
+                this.focusColor = '#c77dff';
+                this.fireCooldown = Math.min(this.fireCooldown, 0.02);
+                this.addShake(0.32);
+                this.spawnBurst(this.playerCol, this.playerY + 0.3, 18, ['#c77dff', '#f0dbff', '#ffe566', '#ffffff'], 2.7, 1.15, 0.55);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.6, '#c77dff', 0.48, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.8, '#ffe566', 0.52, 'pillar');
+                this.pushSfx({ type: 'skill_focus' });
+                this.notify('双星超频！全道极速', true, this.playerCol, this.playerY + 0.7, 'gate');
+                break;
+            }
+            case 'cat_phase': {
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + 22,
+                );
+                this.shieldTimer = Math.max(this.shieldTimer, def.duration);
+                this.shieldSpeedMul = 1.25;
+                this.shieldRamDamage = Math.max(1, Math.round(14 * P * 10) / 10);
+                this.shieldDmgMul = 1.20;
+                this.shieldColor = '#64f5ec';
+                this.slowFieldTimer = Math.max(this.slowFieldTimer, def.duration);
+                this.slowFieldFactor = Math.min(this.slowFieldFactor, 0.35);
+                this.slowFieldColor = '#64f5ec';
+                for (const e of this.enemies) {
+                    if (e.state === 'dead' || e.kind === 'guardian') continue;
+                    if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + 18) {
+                        e.slowTimer = Math.max(e.slowTimer ?? 0, def.duration);
+                        if (e.attackMode === 'dash_charge') {
+                            e.dashState = 'none';
+                            e.windupTimer = 0.85;
+                        }
+                    }
+                }
+                this.upgradeShootableGatesInRange(18, 1);
+                const reinforce = Math.max(2, Math.round(2 * Math.min(1.6, P)));
+                const gained = this.grantSkillReinforcements(reinforce);
+                this.addShake(0.30);
+                this.spawnBurst(this.playerCol, this.playerY + 0.3, 18, ['#64f5ec', '#c77dff', '#ffffff'], 2.6, 1.1, 0.55);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.7, '#64f5ec', 0.48, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.2, 1.8, '#c77dff', 0.50, 'pillar');
+                this.pushSfx({ type: 'skill_shield' });
+                this.notify(
+                    gained > 0 ? `星界相位！护盾+${gained}伙伴` : '星界相位！时空护盾',
+                    true,
+                    this.playerCol,
+                    this.playerY + 0.7,
+                    'gate',
+                );
+                break;
+            }
+            case 'cat_nova': {
+                const range = 24;
+                this.novaFxTimer = def.duration;
+                this.waveFxColor = '#ffe566';
+                this.waveFxRange = range;
+                this.waveFxMaxDuration = def.duration;
+                this.waveFxTimer = def.duration;
+                this.impact = 0.78;
+                this.addShake(0.68);
+                this.spawnBurst(this.playerCol, this.playerY + 0.4, 26, ['#ffe566', '#c77dff', '#64f5ec', '#ffffff'], 3.5, 1.35, 0.65);
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 3.6, '#ffe566', 0.58, 'ring');
+                this.spawnShockwave(this.playerCol, this.playerY + 0.3, 2.5, '#c77dff', 0.60, 'pillar');
+                this.pushSfx({ type: 'skill_wave' });
+                this.enemyProjectiles = this.enemyProjectiles.filter(
+                    p => p.y < this.playerY - 1 || p.y > this.playerY + range,
+                );
+                const stage1Dmg = Math.max(1, Math.round(34 * P * 10) / 10);
+                const crateDmg = Math.max(1, Math.round(36 * P * 10) / 10);
+                this.suppressUltimateChargeGain = true;
+                try {
+                    for (const e of this.enemies) {
+                        if (e.state === 'dead') continue;
+                        if (e.y >= this.playerY - 0.5 && e.y <= this.playerY + range) {
+                            const dmg = (e.kind === 'tank' || e.kind === 'elite')
+                                ? Math.round(stage1Dmg * 1.4 * 10) / 10
+                                : stage1Dmg;
+                            this.damageEnemy(e, dmg);
+                        }
+                    }
+                    for (const c of this.weaponCrates) {
+                        if (c.claimed || c.hp <= 0) continue;
+                        if (c.y >= this.playerY - 0.5 && c.y <= this.playerY + range) {
+                            this.damageCrate(c, crateDmg);
+                        }
+                    }
+                } finally {
+                    this.suppressUltimateChargeGain = false;
+                }
+                this.novaAftershockTimer = 0.55;
+                this.novaAftershockDmg = Math.max(1, Math.round(16 * P * 10) / 10);
+                this.feverTimer = Math.max(this.feverTimer, 6.5);
+                this.comboTimer = Math.max(this.comboTimer, BATTLE_CONFIG.fever.comboWindow);
+                const novaReinforce = Math.max(3, Math.round(3 * Math.min(1.8, P)));
+                this.grantSkillReinforcements(novaReinforce);
+                for (const other of this.skillStates) {
+                    if ((other.id === 'cat_prism' || other.id === 'cat_phase') && other.cooldown > 0) {
+                        other.cooldown = Math.round(other.cooldown * 0.65 * 100) / 100;
+                    }
+                }
+                this.enemies = this.enemies.filter(e => e.state !== 'dead');
+                this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
+                this.notify('超新星陨！星辰爆发', true, this.playerCol, this.playerY + 1.2, 'gate');
+                break;
+            }
+        }
+
+        if (this.tutorialMode && def.resource === 'charge') {
             this.tutorialWaveCast = true;
             this.tutorialTimeScale = 1;
             this.tutorialWaitingAction = false;
             this.tutorialHoldFire = false;
         }
-        this.enemies = this.enemies.filter(e => e.state !== 'dead');
-        this.weaponCrates = this.weaponCrates.filter(c => !c.claimed);
-        this.notify('水浪清场！', true, this.playerCol, this.playerY + 1.2, 'gate');
+        this.syncLegacySkillMirrors();
         return true;
     }
 
@@ -1082,8 +1724,12 @@ export class ZombieGateModel {
             this.tutorialTimeScale = tut.timeScale;
             this.tutorialWaitingAction = tut.waitingAction;
             this.tutorialHoldFire = tut.holdFireForSkill;
-            if (tut.autoFillWave && this.waveCharge < BATTLE_CONFIG.skills.wave.maxCharge) {
-                this.waveCharge = BATTLE_CONFIG.skills.wave.maxCharge;
+            if (tut.autoFillWave) {
+                const ult = this.skillStates.find(s => s.maxCharge > 0);
+                if (ult && ult.charge < ult.maxCharge) {
+                    ult.charge = ult.maxCharge;
+                    this.waveCharge = ult.charge;
+                }
             }
             worldDt = dt * this.tutorialTimeScale;
         } else {
@@ -1100,17 +1746,61 @@ export class ZombieGateModel {
             this.bonusDistance += (effSpd - baseSpd) * worldDt;
         }
 
-        if (this.focusTimer > 0) this.focusTimer = Math.max(0, this.focusTimer - worldDt);
-        if (this.focusCooldown > 0) this.focusCooldown = Math.max(0, this.focusCooldown - worldDt);
-        if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - worldDt);
-        if (this.shieldCooldown > 0) this.shieldCooldown = Math.max(0, this.shieldCooldown - worldDt);
+        for (let i = 0; i < this.skillStates.length; i++) {
+            const st = this.skillStates[i];
+            if (st.activeTimer > 0) st.activeTimer = Math.max(0, st.activeTimer - worldDt);
+            if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - worldDt);
+        }
+        if (this.prismTimer > 0) {
+            this.prismTimer = Math.max(0, this.prismTimer - worldDt);
+            if (this.prismTimer === 0) this.gateChargeMul = 1;
+        }
+        if (this.fullLaneAimTimer > 0) {
+            this.fullLaneAimTimer = Math.max(0, this.fullLaneAimTimer - worldDt);
+            if (this.fullLaneAimTimer === 0) this.extraRangeBuff = 0;
+        }
+        if (this.reinforceVolleyTimer > 0) {
+            this.reinforceVolleyTimer = Math.max(0, this.reinforceVolleyTimer - worldDt);
+        }
+        if (this.domainSpeedBuffTimer > 0) {
+            this.domainSpeedBuffTimer = Math.max(0, this.domainSpeedBuffTimer - worldDt);
+        }
+        if (this.slowFieldTimer > 0) {
+            this.slowFieldTimer = Math.max(0, this.slowFieldTimer - worldDt);
+            if (this.slowFieldTimer === 0) this.slowFieldFactor = 1;
+        }
+        if (this.shieldTimer > 0) {
+            this.shieldTimer = Math.max(0, this.shieldTimer - worldDt);
+            if (this.shieldTimer === 0) {
+                this.shieldDmgMul = 1;
+                if (this.berserkActive) this.finishBerserkBuff();
+            }
+        }
+        if (this.breathTimer > 0 && worldDt > 0) {
+            this.breathTimer = Math.max(0, this.breathTimer - worldDt);
+            this.breathTickTimer -= worldDt;
+            while (this.breathTickTimer <= 0 && this.breathTimer > 0) {
+                this.breathTickTimer += 0.35;
+                this.pulseDragonBreath();
+            }
+        }
+        if (this.novaAftershockTimer > 0 && worldDt > 0) {
+            this.novaAftershockTimer = Math.max(0, this.novaAftershockTimer - worldDt);
+            if (this.novaAftershockTimer === 0) {
+                this.triggerNovaAftershock();
+            }
+        }
         if (this.hitGraceTimer > 0) this.hitGraceTimer = Math.max(0, this.hitGraceTimer - worldDt);
         if (this.waveFxTimer > 0) this.waveFxTimer = Math.max(0, this.waveFxTimer - dt);
+        if (this.cleaveFxTimer > 0) this.cleaveFxTimer = Math.max(0, this.cleaveFxTimer - dt);
+        if (this.beamFxTimer > 0) this.beamFxTimer = Math.max(0, this.beamFxTimer - dt);
+        if (this.novaFxTimer > 0) this.novaFxTimer = Math.max(0, this.novaFxTimer - dt);
         if (this.feverTimer > 0) this.feverTimer = Math.max(0, this.feverTimer - worldDt);
         if (this.comboTimer > 0) {
             this.comboTimer = Math.max(0, this.comboTimer - worldDt);
             if (this.comboTimer === 0) this.combo = 0;
         }
+        this.syncLegacySkillMirrors();
 
         if (worldDt > 0) {
             this.resolveGates();
@@ -1479,8 +2169,11 @@ export class ZombieGateModel {
     }
 
     private addWaveCharge(amount: number) {
-        const maxCharge = BATTLE_CONFIG.skills.wave.maxCharge;
-        this.waveCharge = Math.min(maxCharge, this.waveCharge + Math.max(0, amount));
+        if (this.suppressUltimateChargeGain || amount <= 0) return;
+        const ult = this.skillStates.find(s => s.maxCharge > 0);
+        if (!ult) return;
+        ult.charge = Math.min(ult.maxCharge, ult.charge + amount);
+        this.waveCharge = ult.charge;
     }
 
     private resetCombo() {
@@ -1492,16 +2185,31 @@ export class ZombieGateModel {
     private updateAggroAndChase(dt: number) {
         const playerY = this.playerY;
         const playerLane = this.playerCol;
+        const globalSlow = this.slowFieldTimer > 0 ? this.slowFieldFactor : 1;
         for (let i = 0; i < this.enemies.length; i++) {
             const e = this.enemies[i];
             if (e.state === 'dead') continue;
+            if ((e.vulnTimer ?? 0) > 0) {
+                e.vulnTimer = Math.max(0, (e.vulnTimer ?? 0) - dt);
+                if (e.vulnTimer === 0) e.vulnMul = 1;
+            }
+            if ((e.burnTimer ?? 0) > 0) {
+                e.burnTimer = Math.max(0, (e.burnTimer ?? 0) - dt);
+            }
+            if ((e.slowTimer ?? 0) > 0) {
+                e.slowTimer = Math.max(0, (e.slowTimer ?? 0) - dt);
+            }
             const ahead = e.y - playerY;
             // Skip idle animation & AI checks for enemies far beyond camera fog & aggro range
             if (e.state === 'idle' && ahead > 26) continue;
 
             const def = resolveEnemyDef(e.kind);
             const mode = e.attackMode ?? def.attackMode;
-            this.updateEnemyBob(e, dt);
+            const slowMul = e.kind === 'guardian'
+                ? 1
+                : Math.min(globalSlow, (e.slowTimer ?? 0) > 0 ? 0.40 : 1);
+            const moveDt = dt * slowMul;
+            this.updateEnemyBob(e, moveDt);
             if (e.state === 'idle') {
                 const aggroRange = def.aggroRange ?? ZG_RULES.aggroRange;
                 if (ahead > 0 && ahead <= aggroRange && Math.abs(e.lane - playerLane) <= 2) {
@@ -1523,28 +2231,28 @@ export class ZombieGateModel {
                     e.windupTimer = def.chargeWindup ?? 0.65;
                 }
                 if (e.dashState === 'windup') {
-                    e.windupTimer = Math.max(0, (e.windupTimer ?? 0) - dt);
-                    if (e.y > playerY) e.y = Math.max(playerY, e.y - 0.25 * dt);
+                    e.windupTimer = Math.max(0, (e.windupTimer ?? 0) - moveDt);
+                    if (e.y > playerY) e.y = Math.max(playerY, e.y - 0.25 * moveDt);
                     if (e.windupTimer <= 0) {
                         e.dashState = 'dashing';
                     }
                 } else {
                     const dashSpd = def.dashSpeed ?? Math.max(e.speed * 3, 5.0);
-                    e.y -= dashSpd * dt;
+                    e.y -= dashSpd * moveDt;
                 }
                 continue;
             }
 
             if (mode === 'ranged_spit') {
                 if (e.y > playerY) {
-                    e.y = Math.max(playerY, e.y - e.speed * dt);
+                    e.y = Math.max(playerY, e.y - e.speed * moveDt);
                 }
-                e.laneStepTimer -= dt;
+                e.laneStepTimer -= moveDt;
                 if (e.laneStepTimer <= 0 && e.lane !== playerLane) {
                     e.lane += Math.sign(playerLane - e.lane);
                     e.laneStepTimer = def.chaseLaneInterval ?? ZG_RULES.chaseLaneInterval;
                 }
-                e.spitCooldown = (e.spitCooldown ?? 0.55) - dt;
+                e.spitCooldown = (e.spitCooldown ?? 0.55) - moveDt;
                 if (e.spitCooldown <= 0 && e.y > playerY + 1.2) {
                     e.spitCooldown = def.fireInterval ?? 1.85;
                     e.hitFlash = 0.1;
@@ -1561,10 +2269,10 @@ export class ZombieGateModel {
             }
 
             if (e.y > playerY) {
-                e.y = Math.max(playerY, e.y - e.speed * dt);
+                e.y = Math.max(playerY, e.y - e.speed * moveDt);
             }
             if (mode === 'contact_hold') continue;
-            e.laneStepTimer -= dt;
+            e.laneStepTimer -= moveDt;
             if (e.laneStepTimer <= 0 && e.lane !== playerLane) {
                 e.lane += Math.sign(playerLane - e.lane);
                 e.laneStepTimer = def.chaseLaneInterval ?? ZG_RULES.chaseLaneInterval;
@@ -1688,12 +2396,14 @@ export class ZombieGateModel {
         if (this.tutorialMode && this.tutorialHoldFire) return [];
         const range = this.fireRange;
         const combatCfg = BATTLE_CONFIG.combat;
+        const fullLane = this.fullLaneAimTimer > 0;
+        const maxAimOffset = fullLane ? 2 : combatCfg.maxEnemyAimLaneOffset;
         const targets: FireTarget[] = [];
         for (const e of this.enemies) {
             if (e.state === 'dead') continue;
             const laneDist = Math.abs(e.lane - this.playerCol);
-            if (laneDist > combatCfg.maxEnemyAimLaneOffset) continue;
-            const effRange = laneDist === 0 ? range : range * combatCfg.offLaneRangeMul;
+            if (laneDist > maxAimOffset) continue;
+            const effRange = (laneDist === 0 || fullLane) ? range : range * combatCfg.offLaneRangeMul;
             if (e.y <= this.playerY || e.y - this.playerY > effRange) continue;
             targets.push({ kind: 'enemy', ref: e });
         }
@@ -1782,14 +2492,15 @@ export class ZombieGateModel {
                     break;
                 }
             }
-            // Pass 2: concentrate surplus squad firepower onto same-lane enemies only,
-            // so lane alignment matters and AFK middle-lane cannot snipe side-lane bosses.
+            // Pass 2: concentrate surplus squad firepower onto same-lane enemies only
+            // (or all lanes while full-lane aim skill is active).
             if (!target && squadFocusFactor > 1) {
+                const fullLaneFocus = this.fullLaneAimTimer > 0;
                 for (let i = 0; i < inRange.length; i++) {
                     const t = inRange[i];
                     if (
                         t.kind === 'enemy'
-                        && t.ref.lane === this.playerCol
+                        && (fullLaneFocus || t.ref.lane === this.playerCol)
                         && isTargetAlive(t)
                         && (hitCounts.get(t.ref.id) ?? 0) < maxEnemyHitsPerTarget
                     ) {
@@ -1819,16 +2530,22 @@ export class ZombieGateModel {
                 ? (target.ref.ox ?? 0) * 0.45 + fanOffset
                 : fanOffset;
             const toY = target.kind === 'gate' ? target.ref.row : target.ref.y;
-            // Enemies in adjacent lanes take reduced cross-lane damage; crates take squad volley; gates scale to cap.
+            // Enemies in adjacent lanes take reduced cross-lane damage unless full-lane aim is active;
+            // crates take squad volley; gates scale to cap (boosted during prism overdrive).
+            const fullLaneDmg = this.fullLaneAimTimer > 0;
+            const enemyVulnMul = target.kind === 'enemy' && (target.ref.vulnTimer ?? 0) > 0
+                ? Math.max(1, target.ref.vulnMul ?? 1.35)
+                : 1;
             const rawEnemyDmg = target.kind === 'enemy'
-                ? (target.ref.lane === this.playerCol
-                    ? weapon.damage * squadSynergyMul
-                    : Math.max(0.5, Math.round(weapon.damage * squadSynergyMul * BATTLE_CONFIG.combat.offLaneDamageMul * 10) / 10))
+                ? ((target.ref.lane === this.playerCol || fullLaneDmg)
+                    ? weapon.damage * squadSynergyMul * enemyVulnMul
+                    : Math.max(0.5, Math.round(weapon.damage * squadSynergyMul * BATTLE_CONFIG.combat.offLaneDamageMul * enemyVulnMul * 10) / 10))
                 : 0;
+            const gateBonusMul = this.prismTimer > 0 ? this.gateChargeMul : 1;
             const hitDamage = target.kind === 'crate'
                 ? Math.max(1, this.unitCount) * weapon.damage
                 : target.kind === 'gate'
-                    ? Math.max(1, Math.min(this.unitCount, shootCfg.maxSquadDamageScale)) * weapon.damage
+                    ? Math.max(1, Math.min(this.unitCount, shootCfg.maxSquadDamageScale)) * weapon.damage * gateBonusMul
                     : Math.round(rawEnemyDmg * 10) / 10;
             const travelTime = Math.round(Math.max(0.055, Math.min(0.12, Math.abs(toY - fromY) * 0.022)) * 1000) / 1000;
             const sparkTime = 0.09;
@@ -1905,7 +2622,8 @@ export class ZombieGateModel {
             const def = resolveEnemyDef(target.kind);
             this.kills += 1;
             const feverCfg = BATTLE_CONFIG.fever;
-            const scoreGain = Math.round(def.score * (this.feverTimer > 0 ? feverCfg.scoreMul : 1));
+            const scoreGain = Math.round(def.score * (this.feverTimer > 0 ? feverCfg.scoreMul : 1))
+                + (this.bookBeamBonusScore ? 15 : 0);
             this.score += scoreGain;
 
             const isBoss = target.kind === 'elite' || target.kind === 'guardian';
@@ -1931,7 +2649,7 @@ export class ZombieGateModel {
                 this.spawnShockwave(col, target.y, 1.65, '#ff9a4d', 0.38, 'ring');
             }
 
-            this.combo += 1;
+            this.combo += this.bookBeamBonusScore ? 2 : 1;
             this.comboTimer = feverCfg.comboWindow;
             this.pushSfx({
                 type: 'kill',
@@ -1950,12 +2668,17 @@ export class ZombieGateModel {
                 this.feverTimer = Math.max(this.feverTimer, feverCfg.duration * 0.65);
             }
 
-            if (this.focusCooldown > 0) {
-                this.focusCooldown = Math.max(0, this.focusCooldown - BATTLE_CONFIG.skills.focus.killCooldownTrim);
+            let trimmedCd = false;
+            for (let i = 0; i < this.skillStates.length; i++) {
+                const st = this.skillStates[i];
+                const sdef = this.heroSkills[i];
+                if (!sdef || sdef.resource !== 'cooldown' || sdef.killCooldownTrim <= 0) continue;
+                if (st.activeTimer <= 0 && st.cooldown > 0) {
+                    st.cooldown = Math.max(0, st.cooldown - sdef.killCooldownTrim);
+                    trimmedCd = true;
+                }
             }
-            if (this.shieldCooldown > 0) {
-                this.shieldCooldown = Math.max(0, this.shieldCooldown - BATTLE_CONFIG.skills.shield.killCooldownTrim);
-            }
+            if (trimmedCd) this.syncLegacySkillMirrors();
             this.addWaveCharge(def.waveChargeReward);
 
             if (def.killRewardUnits && def.killRewardUnits > 0) {
@@ -2090,7 +2813,10 @@ export class ZombieGateModel {
                 }
             }
             if (this.shieldTimer > 0) {
-                this.damageEnemy(e, BATTLE_CONFIG.skills.shield.ramDamage);
+                this.damageEnemy(e, this.shieldRamDamage);
+                if (e.hp <= 0 && this.berserkActive) {
+                    this.berserkKills += 1;
+                }
                 this.impact = Math.max(this.impact, 0.35);
                 this.addShake(0.22);
                 if (e.kind === 'guardian' && e.hp > 0) {
@@ -2098,19 +2824,25 @@ export class ZombieGateModel {
                     const guardCost = e.touchCost ?? e.attackPower ?? resolveEnemyDef(e.kind).attackPower;
                     const mitigated = Math.max(2, Math.ceil(guardCost * 0.5));
                     this.shieldTimer = 0;
+                    this.shieldDmgMul = 1;
+                    this.berserkActive = false;
+                    this.berserkKills = 0;
+                    for (const st of this.skillStates) {
+                        if (st.id === 'axe_berserk' || st.id === 'cat_phase') st.activeTimer = 0;
+                    }
                     const lost = this.applyIncomingDamage(mitigated);
                     if (this.tutorialMode && this.unitCount < 1) this.unitCount = 1;
                     if (this.unitCount <= 0) this.lastDeathCause = 'guardian';
                     this.hitGraceTimer = 0.30;
                     this.resetCombo();
-                    this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.2, '#64f5ec', 0.42, 'ring');
+                    this.spawnShockwave(this.playerCol, this.playerY + 0.2, 2.2, this.shieldColor, 0.42, 'ring');
                     this.triggerSquadLossFx(lost, this.playerCol, this.playerY, 'hurt');
                     this.pushSfx({ type: 'hurt', delta: -lost });
                     this.notify(`破盾重创 −${lost}`, false, this.playerCol, this.playerY, 'info');
                 } else if (e.hp > 0) {
                     // Shield knocks surviving normal/elite enemies behind the squad without hurting units.
-                    this.spawnBurst(this.playerCol, this.playerY + 0.25, 8, ['#64f5ec', '#ffffff'], 2.2, 0.9, 0.5);
-                    this.spawnShockwave(this.playerCol, this.playerY + 0.25, 1.5, '#64f5ec', 0.32, 'ring');
+                    this.spawnBurst(this.playerCol, this.playerY + 0.25, 8, [this.shieldColor, '#ffffff'], 2.2, 0.9, 0.5);
+                    this.spawnShockwave(this.playerCol, this.playerY + 0.25, 1.5, this.shieldColor, 0.32, 'ring');
                     this.notify('护盾撞飞！', true, this.playerCol, this.playerY, 'gate');
                 }
                 continue;

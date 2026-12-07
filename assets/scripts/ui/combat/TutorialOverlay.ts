@@ -97,7 +97,7 @@ export function drawTutorialCombatOverlay(
     playH: number,
     controlMode: ControlMode,
     hover: { x: number; y: number } | null,
-    skillHitFn: (index: 0 | 1 | 2, playH: number, safe: Readonly<SafeAreaInsets>) => {
+    skillHitFn: (index: 0 | 1 | 2, playH: number, safe: Readonly<SafeAreaInsets>, totalSlots?: 1 | 2 | 3) => {
         x0: number; x1: number; y0: number; y1: number; cx: number; cy: number;
     },
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
@@ -111,7 +111,7 @@ export function drawTutorialCombatOverlay(
 
     // 1. Skill spotlight (Step 4: Wave ultimate) — soft dim + corner reticles + dynamic downward arrow
     if (cue.highlightSkill !== null) {
-        const sk = skillHitFn(cue.highlightSkill, playH, safe);
+        const sk = skillHitFn(cue.highlightSkill, playH, safe, model.skillCount);
         const pad = 10;
         const hx0 = Math.max(0, Math.round(sk.x0 - pad));
         const hx1 = Math.min(W, Math.round(sk.x1 + pad));

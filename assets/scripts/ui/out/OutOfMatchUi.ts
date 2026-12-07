@@ -19,7 +19,7 @@ import { heroRosterPage, talentsPage } from './pages/HeroesPage';
 import { weaponsPage } from './pages/ArmoryPage';
 import { heroDetailPage, weaponDetailPage } from './pages/DetailPages';
 import { stagesModal } from './pages/StagesPage';
-import { archiveModal, helpPage, resultsPage, settingsModal, settingsPage } from './pages/ArchiveAndMiscPages';
+import { archiveModal, devDebugModal, helpPage, resultsPage, settingsModal, settingsPage } from './pages/ArchiveAndMiscPages';
 
 export { OUT_UI, detailShowcaseViewport, heroShowcaseViewport, weaponShowcaseViewport };
 export type {
@@ -55,7 +55,7 @@ export function composeOutOfMatchUi(
     const archiveOpen = Boolean(state.archiveOpen) || state.page === 'archive';
     const heroDetailOpen = Boolean(state.heroDetailOpen) || state.page === 'hero-detail';
     const weaponDetailOpen = Boolean(state.weaponDetailOpen) || state.page === 'weapon-detail';
-    const blockingModalOpen = Boolean(state.settingsOpen) || stagesOpen || archiveOpen;
+    const blockingModalOpen = Boolean(state.devDebugOpen) || Boolean(state.settingsOpen) || stagesOpen || archiveOpen;
 
     const basePage: OutOfMatchPage = state.page === 'hero-detail'
         ? 'heroes'
@@ -65,7 +65,7 @@ export function composeOutOfMatchUi(
     const baseState: OutOfMatchState = basePage === state.page ? state : { ...state, page: basePage };
 
     drawBackdrop(cmds, baseState, h, clock, safe);
-    topBar(cmds, hitTargets, hover, meta, basePage, safe, Boolean(state.settingsOpen), stagesOpen, archiveOpen);
+    topBar(cmds, hitTargets, hover, meta, basePage, safe, Boolean(state.settingsOpen || state.devDebugOpen), stagesOpen, archiveOpen);
     bottomNav(cmds, hitTargets, hover, basePage, state.heroTab, h, safe, clock, meta);
 
     const heroTab = resolveHeroTab(basePage, state.heroTab);
@@ -104,7 +104,10 @@ export function composeOutOfMatchUi(
         }
     }
 
-    if (state.settingsOpen) {
+    if (state.devDebugOpen) {
+        hitTargets.length = 0;
+        devDebugModal(cmds, hitTargets, hover, meta, h, safe);
+    } else if (state.settingsOpen) {
         hitTargets.length = 0;
         settingsModal(cmds, hitTargets, hover, state, h, safe);
     } else if (stagesOpen) {

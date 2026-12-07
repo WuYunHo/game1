@@ -9,8 +9,8 @@ import {
     getHeroDef, getHeroLevel, getHeroTotalBonuses, getHeroUpgradeCost, getMaxUnlockedStage,
     getStageDef, getTalentAwakenCost, getTalentDef, getTalentTotalBonuses, getTalentUpgradeCost,
     getWeaponAwakenBonuses, getWeaponAwakenCost, getWeaponAwakenLevel, getWeaponLevel,
-    getWeaponLevelMuls, getWeaponUpgradeCost, isStageCleared, isStageUnlocked, isWeaponUnlocked,
-    resolveWeaponDef, sanitizeMetaSave,
+    getWeaponLevelMuls, getWeaponUpgradeCost, isHeroUnlocked, isStageCleared, isStageUnlocked,
+    isWeaponUnlocked, resolveWeaponDef, sanitizeMetaSave,
 } from './MetaSave';
 import type {
     AchievementId, AffixId, BlessingDef, BlessingId, HeroId, MetaActionResult, MetaOverview,
@@ -123,9 +123,27 @@ export function awakenMetaWeapon(save: MetaSave, idOrTier: WeaponId | string | n
     return { ok: true, save: next };
 }
 
+export function unlockMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return { ok: false, reason: '未知英雄角色', save };
+    if (isHeroUnlocked(save, def.id)) return { ok: false, reason: '该英雄已解锁', save };
+    if (save.visaCores < def.unlockVisa) {
+        return { ok: false, reason: `VISA核心不足（需要 ${def.unlockVisa}）`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCores -= def.unlockVisa;
+    if (next.unlockedHeroes.indexOf(def.id) < 0) {
+        next.unlockedHeroes.push(def.id);
+    }
+    next.unlockedHeroes = HERO_DEFS.map(h => h.id).filter(hid => next.unlockedHeroes.indexOf(hid) >= 0);
+    next.selectedHero = def.id;
+    return { ok: true, save: next };
+}
+
 export function upgradeMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
     const def = HERO_DEFS.find(h => h.id === id);
     if (!def) return { ok: false, reason: '未知英雄角色', save };
+    if (!isHeroUnlocked(save, def.id)) return { ok: false, reason: '请先解锁英雄再升级', save };
     const cost = getHeroUpgradeCost(save, id);
     if (cost === null) return { ok: false, reason: '英雄已满级，可消耗 VISA核心觉醒', save };
     if (save.rice < cost) return { ok: false, reason: `米饭不足（需要 ${cost}）`, save };
@@ -138,6 +156,7 @@ export function upgradeMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
 export function awakenMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
     const def = HERO_DEFS.find(h => h.id === id);
     if (!def) return { ok: false, reason: '未知英雄角色', save };
+    if (!isHeroUnlocked(save, def.id)) return { ok: false, reason: '请先解锁英雄再觉醒', save };
     const lv = getHeroLevel(save, id);
     if (lv < def.maxLevel) {
         return { ok: false, reason: `需先将「${def.name}」升至满级（LV.${def.maxLevel}）才可觉醒`, save };
@@ -304,6 +323,7 @@ export function computeMetaOverview(
         equippedWeaponAwaken: wAw,
         selectedHeroLevel: heroBonuses.level,
         selectedHeroAwaken: heroBonuses.awaken,
+        selectedHeroSkillPowerMul: heroBonuses.skillPowerMul,
     };
 }
 
@@ -393,6 +413,8 @@ export function buildRunConfigFromMeta(
         heroId: heroDef.id,
         heroName: heroDef.name,
         heroAsset: heroDef.asset,
+        heroSkills: heroDef.skills,
+        heroSkillPowerMul: heroBonuses.skillPowerMul,
         weaponId: weaponDef.id,
         weaponName: weaponDef.name,
         weaponAsset: weaponDef.asset,
@@ -427,6 +449,7 @@ export function buildRunConfigFromMeta(
             heroId: heroDef.id,
             heroName: heroDef.name,
             heroAsset: heroDef.asset,
+            skillPowerMul: heroBonuses.skillPowerMul,
             weaponId: weaponDef.id,
             weaponName: weaponDef.name,
             weaponAsset: weaponDef.asset,
@@ -570,10 +593,15 @@ export function settleMetaRun(
 }
 
 export function computeNextGoalHint(save: MetaSave): { text: string; targetPage: 'talents' | 'weapons' | 'heroes' | 'stages' | 'archive' } {
-    // Prefer affordable weapon or rare blessing unlock with VISA cores first.
+    // Prefer affordable weapon, hero, or rare blessing unlock with VISA cores first.
     for (const w of ARMORY_DEFS) {
         if (save.unlockedWeapons.indexOf(w.id) < 0 && save.visaCores >= w.unlockVisa) {
             return { text: `可花费 ${w.unlockVisa} VISA核心解锁「${w.name}」！`, targetPage: 'weapons' };
+        }
+    }
+    for (const h of HERO_DEFS) {
+        if (!isHeroUnlocked(save, h.id) && save.visaCores >= h.unlockVisa) {
+            return { text: `可花费 ${h.unlockVisa} VISA核心解锁英雄「${h.name}」（${h.skills.length}技）！`, targetPage: 'heroes' };
         }
     }
     for (const b of BLESSING_DEFS) {
@@ -709,5 +737,26 @@ export function markMetaTutorialTipSeen(save: MetaSave, tipId: TutorialTipId): M
     const next = cloneMetaSave(save);
     next.tutorial.seenTips.push(tipId);
     return next;
+}
+
+export function grantMetaDebugResources(
+    save: MetaSave,
+    grant: { rice?: number; visaCores?: number },
+): MetaActionResult {
+    const addRice = typeof grant.rice === 'number' && Number.isFinite(grant.rice)
+        ? Math.max(0, Math.floor(grant.rice))
+        : 0;
+    const addVisa = typeof grant.visaCores === 'number' && Number.isFinite(grant.visaCores)
+        ? Math.max(0, Math.floor(grant.visaCores))
+        : 0;
+    if (addRice <= 0 && addVisa <= 0) {
+        return { ok: false, reason: '无效的资源发放数量', save };
+    }
+    const next = cloneMetaSave(save);
+    next.rice += addRice;
+    next.visaCores += addVisa;
+    next.stats.totalRiceEarned += addRice;
+    next.stats.totalVisaEarned += addVisa;
+    return { ok: true, save: next };
 }
 

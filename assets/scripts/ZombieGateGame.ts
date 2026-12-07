@@ -5,7 +5,7 @@ import {
     view, Widget,
 } from 'cc';
 import { DrawCommandRenderer } from './platform/DrawCommandRenderer';
-import { ZombieGateModel, type SkillId } from './core/ZombieGateModel';
+import { ZombieGateModel } from './core/ZombieGateModel';
 import { evaluateCombatMicroTip, type ActiveMicroTip } from './core/TutorialFlow';
 import {
     combatHudFrameSignature, composeLeaderboardOverlay, composeZombieGate, controlCloseHit,
@@ -610,6 +610,9 @@ export class ZombieGateGame extends Component {
 
     private playOutOfMatchFeedback(ev: OutOfMatchFeedbackEvent) {
         switch (ev.type) {
+            case 'hero-unlock':
+                this.audio.playWeaponUnlock();
+                break;
             case 'hero-upgrade':
                 this.audio.playHeroUpgrade(ev.newLevel, ev.isMax);
                 break;
@@ -647,6 +650,12 @@ export class ZombieGateGame extends Component {
             onToggleLeaderboard: () => { void this.toggleLeaderboard(); },
             onStartRun: (blessingId) => { this.startRogueliteRun(blessingId); },
             onStartTutorial: () => { this.startTutorialRun(); },
+            onResetAccount: () => {
+                try {
+                    sys.localStorage.removeItem(LeaderboardService.clearedKey);
+                    sys.localStorage.removeItem(LeaderboardService.dailyScoreKey);
+                } catch { /* preview */ }
+            },
             onToggleControlMode: () => {
                 const next = this.controlMode === 'buttons' ? 'gesture' : 'buttons';
                 this.setControlMode(next);
@@ -875,13 +884,17 @@ export class ZombieGateGame extends Component {
             this.bringHitFront(this.tutSkipHitNode, showTutSkip);
         }
         const canSkill = this.bootDone && this.model.phase === 'playing' && !this.leaderboardOpen && !this.isFrozen();
+        const skillCount = this.model.skillCount;
         for (let i = 0; i < 3; i++) {
             const node = this.skillHitNodes[i];
             if (!node?.isValid) continue;
-            const hit = skillButtonHit(i as 0 | 1 | 2, h);
-            this.syncHitSize(node, SKILL_BAR.cardW + 8, SKILL_BAR.cardH + 8);
-            placeUiButton(node, hit.cx, hit.cy, W, h);
-            this.bringHitFront(node, canSkill);
+            const visible = canSkill && i < skillCount;
+            if (visible) {
+                const hit = skillButtonHit(i as 0 | 1 | 2, h, undefined, skillCount);
+                this.syncHitSize(node, SKILL_BAR.cardW + 8, SKILL_BAR.cardH + 8);
+                placeUiButton(node, hit.cx, hit.cy, W, h);
+            }
+            this.bringHitFront(node, visible);
         }
     }
 
@@ -890,8 +903,7 @@ export class ZombieGateGame extends Component {
         const now = Date.now();
         if (now - this.lastSkillAt < 120) return;
         this.lastSkillAt = now;
-        const map: readonly SkillId[] = ['focus', 'shield', 'wave'];
-        if (this.model.triggerSkill(map[index])) {
+        if (this.model.triggerSkillSlot(index)) {
             this.renderDirty = true;
         }
     }
@@ -1166,6 +1178,11 @@ export class ZombieGateGame extends Component {
             && !this.model.feverActive
             && this.model.focusTimer <= 0
             && this.model.shieldTimer <= 0
+            && this.model.breathTimer <= 0
+            && this.model.slowFieldTimer <= 0
+            && this.model.cleaveFxTimer <= 0
+            && this.model.beamFxTimer <= 0
+            && this.model.novaFxTimer <= 0
             && !this.model.tutorialMode
             && !this.activeMicroTip
             && !(this.model.stage === 1 && this.model.elapsed <= 2.9)
@@ -1319,8 +1336,9 @@ export class ZombieGateGame extends Component {
                 }
             }
             if (this.model.phase === 'playing') {
-                for (let i = 0; i < 3; i++) {
-                    const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight);
+                const count = this.model.skillCount;
+                for (let i = 0; i < count; i++) {
+                    const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight, undefined, count);
                     if (x >= sk.x0 && x <= sk.x1 && y >= sk.y0 && y <= sk.y1) {
                         this.triggerSkill(i as 0 | 1 | 2);
                         return;
@@ -1440,8 +1458,9 @@ export class ZombieGateGame extends Component {
 
     private hitAnySkillBar(x: number, y: number): boolean {
         if (this.model.phase !== 'playing' || this.leaderboardOpen || this.isFrozen()) return false;
-        for (let i = 0; i < 3; i++) {
-            const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight);
+        const count = this.model.skillCount;
+        for (let i = 0; i < count; i++) {
+            const sk = skillButtonHit(i as 0 | 1 | 2, this.playHeight, undefined, count);
             if (x >= sk.x0 && x <= sk.x1 && y >= sk.y0 && y <= sk.y1) return true;
         }
         return false;
@@ -1464,7 +1483,7 @@ export class ZombieGateGame extends Component {
     }
 
     private inHeroPreviewViewport(x: number, y: number): boolean {
-        if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) return false;
+        if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen || this.outCtrl.devDebugOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) return false;
         if (this.outCtrl.heroDetailOpen || this.outCtrl.weaponDetailOpen || this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
             const vp = detailShowcaseViewport(this.playHeight);
             return x >= vp.x0 && x <= vp.x1 && y >= vp.y0 && y <= vp.y1;
@@ -1617,8 +1636,9 @@ export class ZombieGateGame extends Component {
                 this.togglePause();
                 return;
             }
-            if (this.outCtrl.settingsOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) {
+            if (this.outCtrl.settingsOpen || this.outCtrl.devDebugOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) {
                 this.outCtrl.settingsOpen = false;
+                this.outCtrl.devDebugOpen = false;
                 this.outCtrl.stagesOpen = false;
                 this.outCtrl.archiveOpen = false;
                 this.outCtrl.resetConfirmPending = false;
@@ -1659,7 +1679,7 @@ export class ZombieGateGame extends Component {
             if (e.keyCode === KeyCode.DIGIT_2 || e.keyCode === KeyCode.KEY_K) { this.triggerSkill(1); return; }
             if (e.keyCode === KeyCode.DIGIT_3 || e.keyCode === KeyCode.KEY_L) { this.triggerSkill(2); return; }
         }
-        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen && !this.outCtrl.settingsOpen) {
+        if ((e.keyCode === KeyCode.ENTER || e.keyCode === KeyCode.SPACE) && !this.inCombat() && !this.leaderboardOpen && !this.outCtrl.settingsOpen && !this.outCtrl.devDebugOpen) {
             if (this.outCtrl.page === 'lobby') this.handleOutOfMatchAction('start-flow');
             else if (this.outCtrl.page === 'results') this.handleOutOfMatchAction('result-retry');
         }

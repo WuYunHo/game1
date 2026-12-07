@@ -113,6 +113,7 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
         { page: 'lobby' },
         { page: 'lobby', lobbyInfoOpen: true },
         { page: 'lobby', settingsOpen: true },
+        { page: 'lobby', devDebugOpen: true },
         { page: 'lobby', meta: { ...meta, rice: 100 } },
         { page: 'lobby', meta: maxedMeta },
         { page: 'heroes', heroTab: 'roster' },
@@ -231,34 +232,59 @@ test('skill button hit boxes stay in bounds and never overlap move pads across h
 });
 
 
-test('mascot heroes avoid brand names, support preview vs deploy, persist, and expose 3D viewport', () => {
+test('mascot heroes avoid brand names, enforce VISA unlock progression, support preview vs deploy, persist, and expose 3D viewport', () => {
     const {
-        HERO_DEFS, createDefaultMetaSave, selectMetaHero, computeMetaOverview,
+        HERO_DEFS, createDefaultMetaSave, unlockMetaHero, selectMetaHero, computeMetaOverview,
         buildRunConfigFromMeta, settleMetaRun, sanitizeMetaSave,
     } = require('../assets/scripts/meta/index.ts');
+    const { HERO_SKILL_DEFS } = require('../assets/scripts/core/ZombieGateConfig.ts');
     const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
     const { composeOutOfMatchUi, heroShowcaseViewport, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { skillButtonHit } = require('../assets/scripts/ui/combat/ZombieGatePresentation.ts');
 
     assert.equal(HERO_DEFS.length, 5);
-    assert.deepEqual(HERO_DEFS.map(h => h.id), ['fish', 'dragon', 'book', 'cat', 'axe']);
-    // Ensure no explicit AI trademark names appear in hero display strings
+    assert.deepEqual(HERO_DEFS.map(h => h.id), ['fish', 'axe', 'dragon', 'book', 'cat']);
+    // Ensure no explicit AI trademark names appear in hero or skill display strings
     const forbidden = /deepseek|chatgpt|claude|gemini|grok/i;
     for (const h of HERO_DEFS) {
-        assert.equal(forbidden.test(`${h.name} ${h.codename} ${h.role} ${h.passiveTitle} ${h.passiveDesc} ${h.awakenShortTrait}`), false, `brand name leaked in ${h.id}`);
+        assert.equal(
+            forbidden.test(`${h.name} ${h.codename} ${h.role} ${h.passiveTitle} ${h.passiveDesc} ${h.skillSummary} ${h.awakenShortTrait}`),
+            false,
+            `brand name leaked in ${h.id}`,
+        );
     }
+    for (const sk of Object.values(HERO_SKILL_DEFS)) {
+        assert.equal(forbidden.test(`${sk.name} ${sk.shortDesc}`), false, `brand name leaked in skill ${sk.id}`);
+    }
+
+    // Skill bar right-alignment across 1 / 2 / 3 slots
+    const hit1 = skillButtonHit(0, 1280, undefined, 1);
+    const hit3Last = skillButtonHit(2, 1280, undefined, 3);
+    assert.equal(hit1.cx, hit3Last.cx, '1-skill fish orb should align cleanly to rightmost skill slot');
+    const hit2A = skillButtonHit(0, 1280, undefined, 2);
+    const hit2B = skillButtonHit(1, 1280, undefined, 2);
+    assert.equal(hit2B.cx, hit3Last.cx);
+    assert.ok(hit2A.cx < hit2B.cx);
 
     const mem = createMemoryStorageAdapter();
     const svc = new MetaProgressService(mem);
     assert.equal(svc.getState().selectedHero, 'fish');
+    assert.deepEqual(svc.getState().unlockedHeroes, ['fish']);
 
-    const pickAxe = svc.selectHero('axe');
-    assert.equal(pickAxe.ok, true);
+    // Locked hero cannot be selected until unlocked via VISA cores
+    assert.equal(svc.selectHero('axe').ok, false);
+    assert.equal(svc.unlockHero('axe').ok, false);
+    svc.getState().visaCores = 12;
+    const unlockAxe = svc.unlockHero('axe');
+    assert.equal(unlockAxe.ok, true);
     assert.equal(svc.getState().selectedHero, 'axe');
 
     // Persistence, legacy migration & invalid hero fallback
     const svcReload = new MetaProgressService(mem);
     assert.equal(svcReload.getState().selectedHero, 'axe');
-    assert.equal(sanitizeMetaSave({ selectedHero: 'gemini' }).selectedHero, 'cat');
+    assert.equal(svcReload.getState().unlockedHeroes.includes('axe'), true);
+    assert.equal(sanitizeMetaSave({ selectedHero: 'gemini', unlockedHeroes: ['fish', 'cat'] }).selectedHero, 'cat');
+    assert.equal(sanitizeMetaSave({ selectedHero: 'gemini' }).selectedHero, 'fish');
     assert.equal(sanitizeMetaSave({ selectedHero: 'unknown-bot' }).selectedHero, 'fish');
 
     // Distinct passives reflect in overview, run config, model, presentation, and settlement
@@ -268,18 +294,24 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     const axeCfg = buildRunConfigFromMeta(svc.getState(), null);
     assert.equal(axeCfg.heroId, 'axe');
     assert.equal(axeCfg.heroAsset, 'grok-axe');
+    assert.equal(axeCfg.heroSkills.length, 2);
     const m = new ZombieGateModel();
     m.start(axeCfg.stage, { skipIntro: true, runMods: axeCfg.runMods });
     assert.equal(m.heroAsset, 'grok-axe');
     assert.equal(m.unitCount, 2);
+    assert.equal(m.skillCount, 2);
     const combatCmds = composeZombieGate(m, null);
     assert.ok(combatCmds.some(c => c.id === 'unit-0' && c.asset === 'grok-axe'));
+    assert.ok(combatCmds.some(c => c.id === 'hudSkillText0' && c.text === '裂地旋斧'));
+    assert.ok(combatCmds.some(c => c.id === 'hudSkillText1' && c.text === '战神霸体'));
+    assert.equal(combatCmds.some(c => c.id === 'hudSkillText2'), false, '2-skill hero must not render a 3rd skill orb');
 
-    // Dragon adds max units; Book adds range & rice yield; Cat speeds up fire rate
-    const dragonSave = selectMetaHero(createDefaultMetaSave(), 'dragon').save;
+    // Dragon adds max units; Book adds range & rice yield; Cat speeds up fire rate (after VISA unlock)
+    const rich = { ...createDefaultMetaSave(), visaCores: 50 };
+    const dragonSave = unlockMetaHero(rich, 'dragon').save;
     assert.equal(computeMetaOverview(dragonSave).maxUnits, 52);
 
-    const bookSave = selectMetaHero(createDefaultMetaSave(), 'book').save;
+    const bookSave = unlockMetaHero(rich, 'book').save;
     assert.ok(computeMetaOverview(bookSave).fireRange > 6.3);
     const baseSettle = settleMetaRun(createDefaultMetaSave(), {
         won: true, stage: 1, score: 200, kills: 20, peakUnits: 10, elapsed: 72, affixes: [], blessingId: null,
@@ -289,10 +321,10 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
     });
     assert.ok(bookSettle.settlement.riceEarned > baseSettle.settlement.riceEarned);
 
-    const catSave = selectMetaHero(createDefaultMetaSave(), 'cat').save;
+    const catSave = unlockMetaHero(rich, 'cat').save;
     assert.ok(computeMetaOverview(catSave).intervalMul < 0.9);
 
-    // Hero Main Screen UI exposes 2 sub-tabs, 5 preview cards, deploy & detail entry button, and non-overlapping 3D viewport
+    // Hero Main Screen UI exposes 2 sub-tabs, 5 preview cards, deploy/unlock & detail entry button, and non-overlapping 3D viewport
     const hits = outOfMatchHitTargets({ page: 'heroes', heroTab: 'roster', previewHeroId: 'dragon', meta: svc.getState() }, 1280);
     const hitIds = new Set(hits.map(h => h.id));
     for (const id of ['lobby', 'heroes', 'weapons', 'hero-tab-roster', 'hero-tab-talents', 'deploy-hero', 'open-hero-detail']) {
@@ -313,13 +345,15 @@ test('mascot heroes avoid brand names, support preview vs deploy, persist, and e
         const overlapVp = h.x0 < vp.x1 && h.x1 > vp.x0 && h.y0 < vp.y1 && h.y1 > vp.y0;
         assert.equal(overlapVp, false, `hit ${h.id} should not overlap 3D drag viewport`);
     }
-    // Second row cards must be left-aligned with first row columns 0 and 1
+    // Second row cards (book, cat) must be left-aligned with first row columns 0 and 1 (fish, axe)
     const byId = new Map(hits.map(h => [h.id, h]));
-    assert.equal(byId.get('preview-hero-cat').x0, byId.get('preview-hero-fish').x0, 'row 2 col 0 should left-align with row 1 col 0');
-    assert.equal(byId.get('preview-hero-axe').x0, byId.get('preview-hero-dragon').x0, 'row 2 col 1 should left-align with row 1 col 1');
+    assert.equal(byId.get('preview-hero-book').x0, byId.get('preview-hero-fish').x0, 'row 2 col 0 should left-align with row 1 col 0');
+    assert.equal(byId.get('preview-hero-cat').x0, byId.get('preview-hero-axe').x0, 'row 2 col 1 should left-align with row 1 col 1');
     const heroCmds = composeOutOfMatchUi({ page: 'heroes', heroTab: 'roster', previewHeroId: 'dragon', meta: svc.getState() }, null, 1280);
     assert.ok(heroCmds.some(c => c.id === 'hero-name' && String(c.text).includes('银鳞龙')));
-    assert.ok(heroCmds.some(c => c.id === 'btn-deploy-hero-txt' && String(c.text).includes('设为上阵')));
+    assert.ok(heroCmds.some(c => c.id === 'btn-deploy-hero-txt' && String(c.text).includes('解锁 6核心')));
+    const unlockedHeroCmds = composeOutOfMatchUi({ page: 'heroes', heroTab: 'roster', previewHeroId: 'fish', meta: svc.getState() }, null, 1280);
+    assert.ok(unlockedHeroCmds.some(c => c.id === 'btn-deploy-hero-txt' && String(c.text).includes('设为上阵')));
 });
 
 test('dual-board leaderboard sorts descending, paginates, formats metrics, and renders self summary', () => {
@@ -739,6 +773,7 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
             { page: 'lobby' },
             { page: 'lobby', lobbyInfoOpen: true },
             { page: 'lobby', settingsOpen: true },
+            { page: 'lobby', devDebugOpen: true },
             { page: 'lobby', stagesOpen: true, stagePage: 0 },
             { page: 'lobby', archiveOpen: true, archiveTab: 'ach', archivePage: 0 },
             { page: 'lobby', archiveOpen: true, archiveTab: 'bless', archivePage: 0 },
@@ -823,7 +858,7 @@ test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gestur
     const modalState = ctrl.toViewState(model, { controlMode, pixelQuality });
     const modalHits = outOfMatchHitTargets(modalState, 1280).map(h => h.id).sort();
     assert.deepEqual(modalHits, [
-        'setting-0', 'setting-quality', 'setting-reset', 'setting-tutorial', 'settings-close',
+        'setting-0', 'setting-dev-debug', 'setting-quality', 'setting-reset', 'setting-tutorial', 'settings-close',
         'settings-close-mask-b', 'settings-close-mask-l', 'settings-close-mask-r', 'settings-close-mask-t',
     ]);
 
@@ -927,7 +962,17 @@ test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and 
     assert.equal(ctrl.previewHeroId, 'fish');
 
     ctrl.handleAction('detail-next-hero');
-    assert.equal(ctrl.previewHeroId, 'dragon');
+    assert.equal(ctrl.previewHeroId, 'axe');
+    // Locked hero detail modal shows unlock button + 2 bespoke skill cards + hero-unlock celebration VFX
+    const lockedCmds = composeOutOfMatchUi(ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE, pixelQuality: DEFAULT_PIXEL_QUALITY }), null, 1280);
+    assert.ok(lockedCmds.some(c => c.id === 'hdet-skill-name-0' && String(c.text).includes('裂地旋斧')));
+    assert.ok(lockedCmds.some(c => c.id === 'hdet-skill-name-1' && String(c.text).includes('战神霸体')));
+    assert.equal(lockedCmds.some(c => c.id === 'hdet-skill-name-2'), false);
+    const unlockEvents = [];
+    ctrl.handleAction('deploy-hero', { onFeedback: (e) => unlockEvents.push(e) });
+    assert.equal(unlockEvents.length, 1);
+    assert.equal(unlockEvents[0].type, 'hero-unlock');
+    assert.ok(ctrl.upgradeFx && ctrl.upgradeFx.kind === 'hero-unlock');
     ctrl.handleAction('detail-prev-hero');
     assert.equal(ctrl.previewHeroId, 'fish');
 
@@ -1161,6 +1206,116 @@ test('stages and achievements open as large modals with top-right close, mask-cl
     const ctrlPanel = controlPopupRect(1280);
     const ctrlClose = controlCloseHit(1280);
     assert.ok(ctrlClose.cx > ctrlPanel.cx && ctrlClose.cy < ctrlPanel.cy, 'control popup close must be in upper-right quadrant');
+});
+
+test('settings developer debug panel grants 99999 rice, 99 cores, and refreshes account straight into newbie tutorial', () => {
+    const {
+        DEV_DEBUG_RICE_GRANT, DEV_DEBUG_VISA_GRANT, TUTORIAL_REWARD_RICE, shouldAutoLaunchTutorial,
+    } = require('../assets/scripts/meta/index.ts');
+    const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
+    const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
+    const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
+    const { DEFAULT_CONTROL_MODE, DEFAULT_PIXEL_QUALITY } = require('../assets/scripts/ui/combat/CombatHudUi.ts');
+
+    const mem = createMemoryStorageAdapter();
+    const svc = new MetaProgressService(mem);
+    const ctrl = new OutOfMatchController(svc);
+    const model = new ZombieGateModel();
+
+    // 1. Open Settings -> click Developer Debug button -> opens Dev Debug panel
+    ctrl.handleAction('settings');
+    assert.equal(ctrl.settingsOpen, true);
+    assert.equal(ctrl.devDebugOpen, false);
+
+    ctrl.handleAction('setting-dev-debug');
+    assert.equal(ctrl.settingsOpen, false);
+    assert.equal(ctrl.devDebugOpen, true);
+
+    const debugState = ctrl.toViewState(model, { controlMode: DEFAULT_CONTROL_MODE, pixelQuality: DEFAULT_PIXEL_QUALITY });
+    const debugHits = outOfMatchHitTargets(debugState, 1280);
+    const debugHitIds = debugHits.map(h => h.id).sort();
+    assert.deepEqual(debugHitIds, [
+        'dev-add-rice',
+        'dev-add-visa',
+        'dev-debug-back',
+        'dev-debug-close',
+        'dev-debug-close-mask-b',
+        'dev-debug-close-mask-l',
+        'dev-debug-close-mask-r',
+        'dev-debug-close-mask-t',
+        'dev-reset-tutorial',
+    ]);
+    const debugClose = debugHits.find(h => h.id === 'dev-debug-close');
+    assert.ok(debugClose && debugClose.x0 > 550 && debugClose.y0 < 500, 'dev debug close button should be in upper-right');
+
+    const debugCmds = composeOutOfMatchUi(debugState, null, 1280);
+    assert.ok(debugCmds.some(c => c.id === 'dev-modal-title' && String(c.text).includes('开发者调试')));
+    assert.ok(debugCmds.some(c => c.id === 'dev-modal-lbl-0' && String(c.text).includes('99999')));
+    assert.ok(debugCmds.some(c => c.id === 'dev-modal-lbl-1' && String(c.text).includes('99')));
+    assert.ok(debugCmds.some(c => c.id === 'dev-modal-lbl-2' && String(c.text).includes('刷新账号')));
+
+    // 2. Grant 99999 rice & 99 cores and verify persistence
+    ctrl.handleAction('dev-add-rice');
+    assert.equal(svc.getState().rice, DEV_DEBUG_RICE_GRANT);
+    ctrl.handleAction('dev-add-visa');
+    assert.equal(svc.getState().visaCores, DEV_DEBUG_VISA_GRANT);
+
+    const reloaded = new MetaProgressService(mem);
+    assert.equal(reloaded.getState().rice, 99999);
+    assert.equal(reloaded.getState().visaCores, 99);
+
+    // Spend some resources & mark tutorial completed so account is progressed
+    svc.completeTutorial({ skipped: false, grantReward: true });
+    svc.upgradeTalent('squad_start');
+    svc.unlockWeapon('hangbao');
+    assert.equal(shouldAutoLaunchTutorial(svc.getState()), false);
+    assert.equal(svc.getState().talents.squad_start, 1);
+
+    // 3. Back to settings button returns to settings modal, and standalone settingsPage also exposes setting-dev-debug
+    ctrl.handleAction('dev-debug-back');
+    assert.equal(ctrl.devDebugOpen, false);
+    assert.equal(ctrl.settingsOpen, true);
+    const settingsPageHits = outOfMatchHitTargets({ page: 'settings', meta: svc.getState() }, 1280);
+    assert.ok(settingsPageHits.some(h => h.id === 'setting-dev-debug'));
+
+    // Re-open debug panel and click "Refresh Account (experience newbie tutorial)"
+    ctrl.handleAction('setting-dev-debug');
+    assert.equal(ctrl.devDebugOpen, true);
+
+    let resetAccountCalled = false;
+    let tutorialStartedReplay = null;
+    const handled = ctrl.handleAction('dev-reset-tutorial', {
+        onResetAccount: () => { resetAccountCalled = true; },
+        onStartTutorial: (isReplay) => {
+            tutorialStartedReplay = isReplay;
+            ctrl.startTutorialRun(model);
+        },
+    });
+    assert.equal(handled, true);
+    assert.equal(resetAccountCalled, true);
+    assert.equal(tutorialStartedReplay, false);
+    assert.equal(ctrl.devDebugOpen, false);
+    assert.equal(ctrl.settingsOpen, false);
+    assert.equal(model.tutorialMode, true);
+    assert.equal(model.stage, 0);
+
+    // Account state is completely fresh and persisted
+    const freshSave = new MetaProgressService(mem).getState();
+    assert.equal(freshSave.rice, 0);
+    assert.equal(freshSave.visaCores, 0);
+    assert.equal(freshSave.talents.squad_start, 0);
+    assert.deepEqual(freshSave.unlockedWeapons, ['bushaoxin']);
+    assert.equal(shouldAutoLaunchTutorial(freshSave), true);
+
+    // Completing the freshly launched tutorial grants first-time 60 rice reward and triggers meta guide
+    model.phase = 'won';
+    model.kills = 10;
+    model.peakUnits = 8;
+    model.elapsed = 20;
+    const tutRes = ctrl.recordRunResult(model);
+    assert.equal(tutRes.isTutorial, true);
+    assert.equal(tutRes.tutorialRewardRice, TUTORIAL_REWARD_RICE);
+    assert.equal(ctrl.tutorialResult?.isFirstCompletion, true);
 });
 
 

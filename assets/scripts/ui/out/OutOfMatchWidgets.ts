@@ -1,10 +1,10 @@
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { OUT_ICON_GRID, outOfMatchIconPixels, type OutOfMatchIconKind } from './OutOfMatchIcons';
 import {
-    ARMORY_DEFS, BLESSING_DEFS, TALENT_DEFS, computeMetaOverview, getArmoryDef,
+    ARMORY_DEFS, BLESSING_DEFS, HERO_DEFS, TALENT_DEFS, computeMetaOverview, getArmoryDef,
     getHeroAwakenCost, getHeroDef, getHeroLevel, getHeroUpgradeCost, getStageDef,
     getStageTheme, getTalentAwakenCost, getTalentUpgradeCost, getWeaponAwakenCost,
-    getWeaponLevel, getWeaponUpgradeCost, isWeaponUnlocked, type MetaSave, type TalentId,
+    getWeaponLevel, getWeaponUpgradeCost, isHeroUnlocked, isWeaponUnlocked, type MetaSave, type TalentId,
 } from '../../meta/index';
 import {
     OUT_UI, type HeroTab, type HeroViewportRect, type OutOfMatchHit,
@@ -733,6 +733,9 @@ export function lobbyDeckMetrics(
 }
 
 export function hasAffordableGoal(meta: MetaSave): boolean {
+    for (const h of HERO_DEFS) {
+        if (!isHeroUnlocked(meta, h.id) && meta.visaCores >= h.unlockVisa) return true;
+    }
     for (const w of ARMORY_DEFS) {
         if (!isWeaponUnlocked(meta, w.id) && meta.visaCores >= w.unlockVisa) return true;
     }
@@ -1683,7 +1686,31 @@ export function bottomNav(
             shadowText(cmds, `nav-${page}-txt`, x, cy + 15, label, 15, hot ? COLORS.ink : '#d4d6dc');
         }
 
-        // First-time weapon unlock visual cue when player reaches 2+ VISA cores with only starter weapon unlocked
+        // First-time hero / weapon unlock visual cue when player earns enough VISA cores
+        if (
+            page === 'heroes'
+            && !active
+            && meta
+            && meta.tutorial?.completed
+            && meta.visaCores >= 3
+            && meta.unlockedHeroes.length <= 1
+        ) {
+            const dotX = Math.round(x + navW * 0.5 - 24);
+            const dotY = Math.round(dockY - 26);
+            cmds.push({
+                id: 'nav-heroes-new-bg',
+                kind: 'rect',
+                x: dotX,
+                y: dotY,
+                w: 58,
+                h: 20,
+                fill: '#6e4910',
+                stroke: CYBER.gold,
+                line: 2,
+                radius: 0,
+            });
+            text(cmds, 'nav-heroes-new-txt', dotX, dotY, '可解锁!', 11, '#fff6d6');
+        }
         if (
             page === 'weapons'
             && !active

@@ -69,6 +69,7 @@ export type TutorialModelSnapshot = {
     playerY: number;
     weaponTier: number;
     laneShiftCount: number;
+    heroSkills?: ReadonlyArray<{ id?: string; name?: string; resource: string }>;
     gates: ReadonlyArray<{ row: number; lane: number; good: boolean; resolved: boolean; shootable?: boolean }>;
     weaponCrates: ReadonlyArray<{ lane: number; y: number; claimed: boolean }>;
     enemies: ReadonlyArray<{ kind: EnemyKind; y: number; state: string; dashState?: string }>;
@@ -237,16 +238,20 @@ export function buildTutorialCombatCue(
 
     if (step === 'cast_wave') {
         const readyPrompt = evalState.waitingAction || m.playerY >= L.step4PromptY - 1.0;
+        const ultIdx = m.heroSkills ? m.heroSkills.findIndex(s => s.resource === 'charge') : 0;
+        const ultSlot = (ultIdx >= 0 && ultIdx <= 2 ? ultIdx : 0) as 0 | 1 | 2;
+        const ultName = m.heroSkills?.[ultSlot]?.name || '深海巨浪';
+        const hotkey = String(ultSlot + 1);
         return {
             step,
             stepIndex: 4,
             totalSteps: 4,
             targetLane: -1,
-            highlightSkill: readyPrompt ? 2 : null,
+            highlightSkill: readyPrompt ? ultSlot : null,
             waitingAction: evalState.waitingAction,
-            title: readyPrompt ? '大招满能！点「水浪大招」清屏！' : '大波飞飞鼠来袭！准备放招',
+            title: readyPrompt ? `大招满能！点「${ultName}」清屏！` : '大波飞飞鼠来袭！准备放招',
             sub: readyPrompt
-                ? '点右下角金色大招（或按 3）· 左两键为集火与护盾'
+                ? `点右下角金色大招（或按 ${hotkey}）· 解锁新英雄可拥多技`
                 : '击杀怪物与过门都会为右下角大招充能',
             gestureDir: 0,
             badge: '点我清屏!',
@@ -316,7 +321,7 @@ export function evaluateCombatMicroTip(
     if (!hasSeen('spitter_proj') && m.enemyProjectiles.length > 0) {
         return {
             id: 'spitter_proj',
-            text: '躲开绿色毒球，或点「护盾冲刺」挡伤！',
+            text: '换道躲开绿色毒球，或用英雄清弹/护盾技格挡！',
             accent: '#5ce6f0',
             duration: 2.8,
         };
@@ -329,7 +334,7 @@ export function evaluateCombatMicroTip(
         if (elite) {
             return {
                 id: 'elite_king',
-                text: '精英鼠王！开「集火攻击」击破可 +2 伙伴',
+                text: '精英鼠王！对齐同车道集火，击破可 +2 伙伴',
                 accent: '#f5d882',
                 duration: 2.8,
             };
@@ -363,10 +368,10 @@ export function formatDefeatTip(cause: DeathCause): string {
         return '同道射击可把红门打成绿门！人数偏低时避开减法/除法门';
     }
     if (cause === 'projectile') {
-        return '绿色毒球可换道躲开，也可点「护盾冲刺」无伤格挡';
+        return '绿色毒球可换道躲开，也可用英雄护盾或清弹技化解';
     }
     if (cause === 'enemy') {
-        return '对齐怪物车道可打满 100% 伤害，危急时点「护盾」或「水浪」清场';
+        return '对齐怪物车道可打满 100% 伤害，危急时释放英雄技能扭转局势';
     }
     return '同道集火打满伤害、射门也能升级；用米饭点天赋后再战！';
 }

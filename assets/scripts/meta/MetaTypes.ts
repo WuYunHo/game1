@@ -1,3 +1,4 @@
+import type { HeroSkillId } from '../core/ZombieGateConfig';
 import type { RunModifiers } from '../core/ZombieGateModel';
 
 export type HeroId =
@@ -97,6 +98,7 @@ export type MetaSave = {
     visaCores: number;
     visaCharge: number;
     selectedHero: HeroId;
+    unlockedHeroes: HeroId[];
     heroLevels: Record<HeroId, number>;
     heroAwakenings: Record<HeroId, number>;
     selectedWeapon: WeaponId;
@@ -137,15 +139,20 @@ export type HeroAwakenBonusDef = {
     fireRange?: number;
     goodGateBonus?: number;
     riceBonusPct?: number;
+    skillPowerBonus?: number;
 };
 
 export type HeroDef = {
     id: HeroId;
+    tier: number;
     name: string;
     codename: string;
     role: string;
     asset: HeroAssetKey;
     accent: string;
+    unlockVisa: number;
+    skills: readonly HeroSkillId[];
+    skillSummary: string;
     passiveTitle: string;
     passiveDesc: string;
     shortTrait: string;
@@ -281,6 +288,8 @@ export type RunConfig = {
     heroId: HeroId;
     heroName: string;
     heroAsset: HeroAssetKey;
+    heroSkills: readonly HeroSkillId[];
+    heroSkillPowerMul: number;
     weaponId: WeaponId;
     weaponName: string;
     weaponAsset: WeaponAssetKey;
@@ -340,5 +349,6 @@ export type MetaOverview = {
     equippedWeaponAwaken: number;
     selectedHeroLevel: number;
     selectedHeroAwaken: number;
+    selectedHeroSkillPowerMul: number;
 };
 

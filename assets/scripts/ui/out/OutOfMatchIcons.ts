@@ -29,7 +29,8 @@ export type OutOfMatchIconKind =
     | 'dice'
     | 'book'
     | 'check'
-    | 'play';
+    | 'play'
+    | 'debug';
 
 export const OUT_ICON_GRID = 12;
 
@@ -433,6 +434,21 @@ export const OUT_MATCH_ICONS: Record<OutOfMatchIconKind, readonly string[]> = Ob
         '..###.......',
         '..##........',
         '..#.........',
+    ]),
+    /** Developer debug terminal console (`>_`). */
+    debug: Object.freeze([
+        '............',
+        '.##########.',
+        '#..........#',
+        '#.##.......#',
+        '#..##......#',
+        '#...##.....#',
+        '#..##......#',
+        '#.##..####.#',
+        '#..........#',
+        '.##########.',
+        '...######...',
+        '............',
     ]),
 });
 

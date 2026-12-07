@@ -1,7 +1,7 @@
 import {
     ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, DEFAULT_UNLOCKED_BLESSINGS, HEAT_AFFIX_DEFS,
-    HERO_AWAKEN_BASE_VISA, HERO_AWAKEN_STEP_VISA, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP,
-    HERO_LEVEL_MAX_UNITS_STEP, HERO_LEVEL_RICE_PCT_STEP, HERO_MAX_LEVEL, MAX_AWAKEN_LEVEL,
+    HERO_AWAKEN_BASE_VISA, HERO_AWAKEN_SKILL_STEP, HERO_AWAKEN_STEP_VISA, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP,
+    HERO_LEVEL_MAX_UNITS_STEP, HERO_LEVEL_RICE_PCT_STEP, HERO_LEVEL_SKILL_STEP, HERO_MAX_LEVEL, MAX_AWAKEN_LEVEL,
     STAGE_DEFS, STAGES_PER_CHAPTER, TALENT_AWAKEN_BASE_VISA, TALENT_AWAKEN_STEP_VISA,
     TALENT_DEFS, TUTORIAL_TIP_IDS, VISA_CHARGE_MAX, WEAPON_AWAKEN_BASE_VISA, WEAPON_AWAKEN_DAMAGE_STEP,
     WEAPON_AWAKEN_INTERVAL_FACTOR, WEAPON_AWAKEN_RANGE_STEP, WEAPON_AWAKEN_STEP_VISA,
@@ -20,6 +20,7 @@ export function createDefaultMetaSave(): MetaSave {
         visaCores: 0,
         visaCharge: 0,
         selectedHero: 'fish',
+        unlockedHeroes: ['fish'],
         heroLevels: {
             fish: 1,
             dragon: 1,
@@ -103,6 +104,9 @@ export function cloneMetaSave(save: MetaSave): MetaSave {
         visaCores: save.visaCores,
         visaCharge: save.visaCharge,
         selectedHero: save.selectedHero,
+        unlockedHeroes: Array.isArray(save.unlockedHeroes) && save.unlockedHeroes.length > 0
+            ? save.unlockedHeroes.slice()
+            : ['fish'],
         heroLevels: Object.assign({ fish: 1, dragon: 1, book: 1, cat: 1, axe: 1 }, save.heroLevels),
         heroAwakenings: Object.assign({ fish: 0, dragon: 0, book: 0, cat: 0, axe: 0 }, save.heroAwakenings),
         selectedWeapon,
@@ -287,12 +291,11 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         grok: 'axe',
     };
     const validHeroIds = new Set<HeroId>(HERO_DEFS.map(h => h.id));
-    const rawHero = typeof obj.selectedHero === 'string'
-        ? (legacyHeroMap[obj.selectedHero] ?? obj.selectedHero)
-        : 'fish';
-    const selectedHero: HeroId = validHeroIds.has(rawHero as HeroId)
-        ? (rawHero as HeroId)
-        : 'fish';
+    const mapHeroToken = (v: unknown): HeroId | null => {
+        if (typeof v !== 'string') return null;
+        const mapped = legacyHeroMap[v] ?? v;
+        return validHeroIds.has(mapped as HeroId) ? (mapped as HeroId) : null;
+    };
 
     const heroLevels: Record<HeroId, number> = { ...def.heroLevels };
     if (obj.heroLevels && typeof obj.heroLevels === 'object') {
@@ -309,6 +312,27 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
             heroAwakenings[h.id] = Math.min(MAX_AWAKEN_LEVEL, nonNegInt(rawHAw[h.id], 0));
         }
     }
+
+    const unlockedHeroSet = new Set<HeroId>(['fish']);
+    if (Array.isArray(obj.unlockedHeroes)) {
+        for (const item of obj.unlockedHeroes) {
+            const hid = mapHeroToken(item);
+            if (hid) unlockedHeroSet.add(hid);
+        }
+    } else {
+        // Legacy save migration: preserve any non-default hero the player already upgraded or awakened.
+        for (const h of HERO_DEFS) {
+            if (heroLevels[h.id] > 1 || heroAwakenings[h.id] > 0) {
+                unlockedHeroSet.add(h.id);
+            }
+        }
+    }
+    const unlockedHeroes: HeroId[] = HERO_DEFS
+        .map(h => h.id)
+        .filter(id => unlockedHeroSet.has(id));
+
+    const candHero = mapHeroToken(obj.selectedHero);
+    const selectedHero: HeroId = candHero && unlockedHeroSet.has(candHero) ? candHero : 'fish';
 
     const rawStats = (obj.stats && typeof obj.stats === 'object') ? obj.stats as Record<string, unknown> : {};
     const statsRuns = nonNegInt(rawStats.runs, 0);
@@ -344,6 +368,7 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         visaCores: nonNegInt(obj.visaCores, 0),
         visaCharge: Math.min(VISA_CHARGE_MAX - 1, nonNegInt(obj.visaCharge, 0)),
         selectedHero,
+        unlockedHeroes,
         heroLevels,
         heroAwakenings,
         selectedWeapon,
@@ -379,9 +404,19 @@ export function getHeroDef(id: HeroId | string | undefined): HeroDef {
     return HERO_DEFS.find(h => h.id === id) ?? HERO_DEFS[0];
 }
 
+export function isHeroUnlocked(save: MetaSave, id: HeroId | string | undefined): boolean {
+    const def = HERO_DEFS.find(h => h.id === id);
+    if (!def) return false;
+    if (def.unlockVisa <= 0) return true;
+    return Array.isArray(save.unlockedHeroes) && save.unlockedHeroes.indexOf(def.id) >= 0;
+}
+
 export function selectMetaHero(save: MetaSave, id: HeroId): MetaActionResult {
     const def = HERO_DEFS.find(h => h.id === id);
     if (!def) return { ok: false, reason: '未知英雄角色', save };
+    if (!isHeroUnlocked(save, def.id)) {
+        return { ok: false, reason: `请先消耗 ${def.unlockVisa} VISA核心解锁「${def.name}」`, save };
+    }
     if (save.selectedHero === id) return { ok: true, save };
     const next = cloneMetaSave(save);
     next.selectedHero = id;
@@ -543,12 +578,15 @@ export function getHeroTotalBonuses(save: MetaSave, id: HeroId | string | undefi
     fireRangeDelta: number;
     goodGateBonus: number;
     riceBonusPct: number;
+    skillPowerMul: number;
 } {
     const def = getHeroDef(id);
     const lv = getHeroLevel(save, def.id);
     const aw = getHeroAwakenLevel(save, def.id);
     const lvSteps = Math.max(0, lv - 1);
     const ab = def.awaken;
+    const skillAwStep = ab.skillPowerBonus ?? HERO_AWAKEN_SKILL_STEP;
+    const rawSkillPower = (1 + lvSteps * HERO_LEVEL_SKILL_STEP) * (1 + aw * skillAwStep);
     return {
         level: lv,
         awaken: aw,
@@ -559,6 +597,7 @@ export function getHeroTotalBonuses(save: MetaSave, id: HeroId | string | undefi
         fireRangeDelta: (def.fireRangeDelta ?? 0) + aw * (ab.fireRange ?? 0),
         goodGateBonus: (def.goodGateBonus ?? 0) + aw * (ab.goodGateBonus ?? 0),
         riceBonusPct: (def.riceBonusPct ?? 0) + lvSteps * HERO_LEVEL_RICE_PCT_STEP + aw * (ab.riceBonusPct ?? 0),
+        skillPowerMul: Math.round(rawSkillPower * 100) / 100,
     };
 }
 

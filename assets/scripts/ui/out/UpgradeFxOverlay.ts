@@ -24,7 +24,7 @@ export function drawUpgradeCelebrationFx(
     if (t >= 1) return;
 
     const isAwaken = fx.kind === 'hero-awaken' || fx.kind === 'weapon-awaken';
-    const isUnlock = fx.kind === 'weapon-unlock';
+    const isUnlock = fx.kind === 'weapon-unlock' || fx.kind === 'hero-unlock';
     const primary = isAwaken ? '#e0aaff' : fx.accent || CYBER.gold;
     const secondary = isAwaken ? CYBER.cyan : (isUnlock ? CYBER.gold : CYBER.cyan);
     const tertiary = isAwaken ? '#ff4da6' : CYBER.gold;

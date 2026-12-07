@@ -483,56 +483,249 @@ test('shooting same-lane gates upgrades them from penalty to growth and up to mu
     assert.equal(gMul.value, 2);
 });
 
-test('bottom three active skills work with cooldown/charge and kill-streak fever triggers', () => {
-    const { BATTLE_CONFIG } = require('../assets/scripts/core/ZombieGateConfig.ts');
-    const m = play();
-    m.gates = [];
-    m.enemies = [];
-    m.weaponCrates = [];
-    const baseInterval = m.weapon.interval;
-    const baseDmg = m.weapon.damage;
-    const basePellets = m.weapon.pellets;
+test('hero-bound active skills (1/2/3/3/3), tightened cooldowns/charges, 12 bespoke mechanics, and cat strongest overall', () => {
+    const {
+        BATTLE_CONFIG, HERO_SKILL_DEFS, HERO_SKILL_LOADOUTS, getHeroSkillDefs,
+    } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const {
+        createDefaultMetaSave, unlockMetaHero, selectMetaHero, upgradeMetaHero,
+        buildRunConfigFromMeta, upgradeMetaTalent, unlockMetaWeapon, upgradeMetaWeapon, TALENT_DEFS,
+    } = require('../assets/scripts/meta/index.ts');
 
-    assert.equal(m.triggerSkill('focus'), true);
-    assert.equal(m.triggerSkill('focus'), false); // on cooldown
-    assert.ok(m.weapon.interval < baseInterval);
-    assert.ok(m.weapon.damage > baseDmg);
-    assert.ok(m.weapon.pellets > basePellets);
-
-    // Shield blocks contact + projectile damage and rams enemies
-    assert.equal(m.triggerSkill('shield'), true);
-    const speedWithShield = m.currentForwardSpeed;
-    assert.ok(speedWithShield > m.baseForwardSpeed);
-    m.unitCount = 3;
-    m.enemies = [enemy({ id: 201, lane: m.playerCol, y: m.playerY + 0.05, hp: 3, maxHp: 3, touchCost: 2, state: 'chase' })];
-    m.enemyProjectiles = [{ id: 202, lane: m.playerCol, y: m.playerY + 0.05, speed: 3, damage: 2, color: '#8ef056' }];
-    m.tick(0.02);
-    assert.equal(m.unitCount, 3, 'shield should prevent unit loss from contact and projectiles');
-    assert.equal(m.enemies.length, 0, 'shield ram should destroy 3-hp enemy');
-
-    // Wave ultimate clears enemies, projectiles, and damages crates
-    m.waveCharge = BATTLE_CONFIG.skills.wave.maxCharge;
-    assert.equal(m.canUseSkill('wave'), true);
-    m.enemies = [enemy({ id: 203, lane: 0, y: m.playerY + 6, hp: 5, maxHp: 5 })];
-    m.enemyProjectiles = [{ id: 204, lane: 2, y: m.playerY + 4, speed: 3, damage: 1, color: '#8ef056' }];
-    m.weaponCrates = [{ id: 205, lane: 1, y: m.playerY + 5, hp: 20, maxHp: 20, tier: 1, hitFlash: 0, claimed: false }];
-    assert.equal(m.triggerSkill('wave'), true);
-    assert.equal(m.waveCharge, 0);
-    assert.equal(m.enemies.length, 0);
-    assert.equal(m.enemyProjectiles.length, 0);
-    assert.ok(m.weaponCrates[0].hp < 20);
-
-    // Kill-streak triggers Fever
-    m.focusTimer = 0;
-    m.focusCooldown = 0;
-    m.unitCount = 10;
-    m.enemies = Array.from({ length: BATTLE_CONFIG.fever.triggerCombo }, (_, idx) =>
-        enemy({ id: 300 + idx, lane: m.playerCol, y: m.playerY + 2 + idx * 0.1, hp: 1, maxHp: 1 }),
+    // 1. Skill counts strictly match: fish=1, axe=2, dragon=3, book=3, cat=3
+    assert.deepEqual(
+        ['fish', 'axe', 'dragon', 'book', 'cat'].map(id => getHeroSkillDefs(id).length),
+        [1, 2, 3, 3, 3],
     );
-    m.fireCooldown = 0;
-    m.tick(0.02);
-    assert.ok(m.combo >= BATTLE_CONFIG.fever.triggerCombo);
-    assert.equal(m.feverActive, true);
+    assert.equal(Object.keys(HERO_SKILL_DEFS).length, 12);
+    for (const def of Object.values(HERO_SKILL_DEFS)) {
+        if (def.resource === 'cooldown') {
+            assert.ok(def.cooldown >= 22, `${def.id} cooldown ${def.cooldown}s must be >= 22s`);
+            assert.ok(def.killCooldownTrim > 0 && def.killCooldownTrim <= 0.05, `${def.id} killCooldownTrim ${def.killCooldownTrim} must be tightened to <= 0.05s`);
+        } else {
+            assert.ok(def.maxCharge >= 68, `${def.id} maxCharge ${def.maxCharge} must be >= 68`);
+            assert.equal(def.startCharge, 0, `${def.id} startCharge must be 0`);
+        }
+    }
+
+    const startHero = (heroId, skillPowerMul = 1) => {
+        const m = new ZombieGateModel();
+        m.start(1, { skipIntro: true, runMods: { heroId, skillPowerMul } });
+        m.gates = [];
+        m.enemies = [];
+        m.weaponCrates = [];
+        m.fireCooldown = 99;
+        return m;
+    };
+
+    // 2. 大肥鱼 (fish): strictly 1 skill (fish_tide), cannot use slot 1/2 or legacy focus/shield
+    const mFish = startHero('fish');
+    assert.equal(mFish.skillCount, 1);
+    assert.equal(mFish.canUseSkill('focus'), false);
+    assert.equal(mFish.canUseSkill('shield'), false);
+    assert.equal(mFish.triggerSkillSlot(1), false);
+    assert.equal(mFish.triggerSkillSlot(2), false);
+    assert.equal(mFish.canUseSkillSlot(0), false, 'fish_tide starts at 0 charge');
+    mFish.skillStates[0].charge = mFish.skillStates[0].maxCharge;
+    mFish.enemies = [
+        enemy({ id: 201, kind: 'normal', lane: 0, y: mFish.playerY + 5, hp: 10, maxHp: 10 }),
+        enemy({ id: 202, kind: 'rusher', attackMode: 'dash_charge', dashState: 'dashing', lane: 1, y: mFish.playerY + 6, hp: 30, maxHp: 30 }),
+        enemy({ id: 203, kind: 'guardian', attackMode: 'contact_hold', lane: 2, y: mFish.playerY + 6, hp: 1800, maxHp: 1800 }),
+    ];
+    mFish.enemyProjectiles = [{ id: 204, lane: 2, y: mFish.playerY + 4, speed: 3, damage: 1, color: '#8ef056' }];
+    mFish.weaponCrates = [{ id: 205, lane: 1, y: mFish.playerY + 5, hp: 20, maxHp: 20, tier: 1, hitFlash: 0, claimed: false }];
+    assert.equal(mFish.triggerSkillSlot(0), true);
+    assert.equal(mFish.skillStates[0].charge, 0, 'casting fish_tide must not refill itself from its own kills');
+    assert.equal(mFish.enemyProjectiles.length, 0);
+    assert.ok(mFish.weaponCrates[0].hp < 20);
+    const fishRusher = mFish.enemies.find(e => e.id === 202);
+    assert.ok(fishRusher && fishRusher.y >= mFish.playerY + 8.4, 'fish_tide should knock back surviving non-guardians +2.5 rows');
+    assert.equal(fishRusher.dashState, 'none', 'fish_tide should interrupt rusher dash');
+    const fishGuard = mFish.enemies.find(e => e.id === 203);
+    assert.ok(fishGuard && Math.abs(fishGuard.y - (mFish.playerY + 6)) < 0.01, 'fish_tide must not knock back guardian');
+
+    // 3. 金斧姬 (axe): 2 skills (axe_cleave execute + vuln, axe_berserk shield + >=2 kill reinforce) + tightened killCooldownTrim
+    const mAxe = startHero('axe');
+    assert.equal(mAxe.skillCount, 2);
+    assert.equal(mAxe.triggerSkillSlot(2), false);
+    mAxe.playerCol = 1;
+    mAxe.enemies = [
+        enemy({ id: 211, kind: 'tank', lane: 1, y: mAxe.playerY + 4, hp: 40, maxHp: 40 }),
+        enemy({ id: 212, kind: 'normal', lane: 2, y: mAxe.playerY + 4, hp: 25, maxHp: 25 }),
+    ];
+    assert.equal(mAxe.triggerSkill('axe_cleave'), true);
+    assert.equal(mAxe.triggerSkill('axe_cleave'), false, 'axe_cleave on cooldown');
+    const tankAfterCleave = mAxe.enemies.find(e => e.id === 211);
+    const normAfterCleave = mAxe.enemies.find(e => e.id === 212);
+    assert.ok(tankAfterCleave && tankAfterCleave.hp < 10, `expected 1.75x execute on tank, hp=${tankAfterCleave?.hp}`);
+    assert.ok(normAfterCleave && normAfterCleave.vulnTimer > 3.5 && normAfterCleave.vulnMul >= 1.35);
+    // Kills while activeTimer > 0 must NOT trim CD; kills after active ends trim only 0.04s
+    const cdWhileActive = mAxe.skillStates[0].cooldown;
+    mAxe.enemies = [enemy({ id: 213, kind: 'normal', lane: 1, y: mAxe.playerY + 2, hp: 1, maxHp: 1 })];
+    mAxe.fireCooldown = 0;
+    mAxe.tick(0.02);
+    assert.ok(Math.abs(mAxe.skillStates[0].cooldown - (cdWhileActive - 0.02)) < 0.005, 'kills during activeTimer must not trim CD');
+    mAxe.skillStates[0].activeTimer = 0;
+    const cdAfterActive = mAxe.skillStates[0].cooldown;
+    mAxe.enemies = [enemy({ id: 214, kind: 'normal', lane: 1, y: mAxe.playerY + 2, hp: 1, maxHp: 1 })];
+    mAxe.fireCooldown = 0;
+    mAxe.tick(0.02);
+    assert.ok(Math.abs(mAxe.skillStates[0].cooldown - (cdAfterActive - 0.02 - 0.04)) < 0.005, 'kill after active ends should trim exact 0.04s');
+
+    // axe_berserk: shield ram kills >=2 -> +1 squad unit when buff ends
+    mAxe.unitCount = 4;
+    mAxe.fireCooldown = 99;
+    assert.equal(mAxe.triggerSkill('axe_berserk'), true);
+    assert.ok(mAxe.currentForwardSpeed > mAxe.baseForwardSpeed);
+    mAxe.enemies = [
+        enemy({ id: 215, lane: mAxe.playerCol, y: mAxe.playerY + 0.04, hp: 4, maxHp: 4, state: 'chase' }),
+        enemy({ id: 216, lane: mAxe.playerCol, y: mAxe.playerY + 0.05, hp: 4, maxHp: 4, state: 'chase' }),
+    ];
+    mAxe.enemyProjectiles = [{ id: 217, lane: mAxe.playerCol, y: mAxe.playerY + 0.05, speed: 3, damage: 2, color: '#8ef056' }];
+    mAxe.tick(0.02);
+    assert.equal(mAxe.unitCount, 4, 'berserk shield prevents contact & projectile losses');
+    assert.equal(mAxe.berserkKills, 2);
+    mAxe.shieldTimer = 0.02;
+    mAxe.tick(0.05);
+    assert.equal(mAxe.unitCount, 5, 'berserk ending with >=2 kills awards +1 squad unit');
+
+    // 4. 银鳞龙 (dragon): 3 skills (reinforce, continuous breath, squad-scaled slow domain)
+    const mDragon = startHero('dragon');
+    assert.equal(mDragon.skillCount, 3);
+    const basePellets = mDragon.weapon.pellets;
+    mDragon.unitCount = 5;
+    assert.equal(mDragon.triggerSkill('dragon_reinforce'), true);
+    assert.equal(mDragon.unitCount, 8);
+    assert.equal(mDragon.weapon.pellets, basePellets + 1);
+    mDragon.enemyProjectiles = [{ id: 221, lane: 1, y: mDragon.playerY + 4, speed: 3, damage: 1, color: '#8ef056' }];
+    mDragon.enemies = [
+        enemy({ id: 222, lane: 1, y: mDragon.playerY + 5, hp: 30, maxHp: 30 }),
+        enemy({ id: 223, lane: 0, y: mDragon.playerY + 5, hp: 30, maxHp: 30 }),
+    ];
+    assert.equal(mDragon.triggerSkill('dragon_breath'), true);
+    assert.equal(mDragon.enemyProjectiles.length, 0, 'dragon_breath melts enemy projectiles');
+    assert.ok(mDragon.enemies[0].hp < mDragon.enemies[1].hp, 'dragon_breath deals double burn on player lane');
+    const hpAfterPulse1 = mDragon.enemies[0].hp;
+    for (let i = 0; i < 10; i++) mDragon.tick(0.05); // 0.5s -> triggers 2nd pulse
+    assert.ok(mDragon.enemies[0].hp < hpAfterPulse1, 'dragon_breath pulses repeatedly over duration');
+    mDragon.skillStates[2].charge = mDragon.skillStates[2].maxCharge;
+    mDragon.unitCount = 20;
+    mDragon.enemies = [enemy({ id: 224, lane: 1, y: mDragon.playerY + 7, hp: 40, maxHp: 40 })];
+    assert.equal(mDragon.triggerSkill('dragon_domain'), true);
+    assert.ok(mDragon.enemies[0].hp <= 15, 'dragon_domain damage scales with squad unitCount');
+    assert.ok(mDragon.slowFieldTimer > 4.5 && mDragon.slowFieldFactor <= 0.41);
+
+    // 5. 小书灵 (book): 3 skills (gate rewrite respects shootable:false, frost interrupts dash, beam awards bonus score/combo)
+    const mBook = startHero('book');
+    assert.equal(mBook.skillCount, 3);
+    const shootableGate = gate({ id: 231, row: 6, lane: 0, side: 'left', defId: 'sub2', shootable: true });
+    const forcedGate = gate({ id: 232, row: 8, lane: 1, side: 'right', defId: 'sub10', shootable: false });
+    mBook.gates = [shootableGate, forcedGate];
+    mBook.weaponCrates = [{ id: 233, lane: 2, y: 7, hp: 20, maxHp: 20, tier: 1, hitFlash: 0, claimed: false }];
+    assert.equal(mBook.triggerSkill('book_rewrite'), true);
+    assert.equal(shootableGate.value, 1, 'book_rewrite upgrades shootable gate');
+    assert.equal(forcedGate.value, 10, 'book_rewrite must NEVER upgrade shootable:false forced-choice gate');
+    assert.ok(mBook.weaponCrates[0].hp <= 10, 'book_rewrite hacks crates');
+    assert.ok(mBook.fullLaneAimTimer > 4.0 && mBook.fireRange > ZG_RULES.fireRange + 2.0);
+    mBook.enemies = [enemy({ id: 234, kind: 'rusher', attackMode: 'dash_charge', dashState: 'dashing', lane: 0, y: 6, hp: 20, maxHp: 20 })];
+    assert.equal(mBook.triggerSkill('book_frost'), true);
+    assert.equal(mBook.enemies[0].dashState, 'none');
+    assert.ok(mBook.slowFieldFactor <= 0.26);
+    mBook.skillStates[2].charge = mBook.skillStates[2].maxCharge;
+    mBook.enemies = Array.from({ length: 4 }, (_, idx) =>
+        enemy({ id: 240 + idx, kind: 'normal', lane: idx % 3, y: 5 + idx, hp: 10, maxHp: 10 }),
+    );
+    assert.equal(mBook.triggerSkill('book_beam'), true);
+    assert.equal(mBook.enemies.length, 0);
+    assert.equal(mBook.combo, 8, 'book_beam awards +1 extra combo per kill (4 kills -> 8 combo -> Fever)');
+    assert.equal(mBook.feverActive, true);
+
+    // 6. 星瞳猫 (cat): 3 skills — prism full-lane overdrive + 2x gate charge, phase shield/slow/gate/reinforce, nova 2-stage + fever + reinforce + 35% CD refresh
+    const mCat = startHero('cat', 1.36);
+    assert.equal(mCat.skillCount, 3);
+    const catBaseInt = mCat.weapon.interval;
+    const catBaseDmg = mCat.weapon.damage;
+    const catBasePellets = mCat.weapon.pellets;
+    assert.equal(mCat.triggerSkill('cat_prism'), true);
+    assert.ok(mCat.weapon.interval < catBaseInt * 0.6);
+    assert.ok(mCat.weapon.damage > catBaseDmg * 1.6);
+    assert.equal(mCat.weapon.pellets, catBasePellets + 2);
+    assert.equal(mCat.gateChargeMul, 2.0);
+    assert.equal(mCat.triggerSkill('cat_phase'), true);
+    assert.ok(mCat.shieldTimer > 4.0 && mCat.slowFieldTimer > 4.0 && mCat.unitCount >= 3);
+    const prismCdBeforeNova = mCat.skillStates[0].cooldown;
+    const phaseCdBeforeNova = mCat.skillStates[1].cooldown;
+    mCat.skillStates[2].charge = mCat.skillStates[2].maxCharge;
+    mCat.fireCooldown = 99;
+    mCat.enemies = [enemy({ id: 251, kind: 'elite', lane: 1, y: 8, hp: 200, maxHp: 200 })];
+    const unitsBeforeNova = mCat.unitCount;
+    assert.equal(mCat.triggerSkill('cat_nova'), true);
+    assert.ok(mCat.unitCount > unitsBeforeNova, 'cat_nova reinforces squad');
+    assert.equal(mCat.feverActive, true, 'cat_nova triggers Fever');
+    assert.ok(mCat.skillStates[0].cooldown < prismCdBeforeNova * 0.7, 'cat_nova refreshes 35% of cat_prism CD');
+    assert.ok(mCat.skillStates[1].cooldown < phaseCdBeforeNova * 0.7, 'cat_nova refreshes 35% of cat_phase CD');
+    const hpAfterStage1 = mCat.enemies[0].hp;
+    assert.ok(hpAfterStage1 < 140, `cat_nova stage1 heavy burst expected hp<140, got ${hpAfterStage1}`);
+    for (let i = 0; i < 15; i++) mCat.tick(0.05); // 0.75s -> triggers 0.55s aftershock
+    assert.ok(mCat.enemies[0].hp < hpAfterStage1 - 15, 'cat_nova delayed aftershock deals stage-2 burst');
+
+    // 7. Quantitative benchmark: cat (星瞳猫) achieves strongest overall combat score across all 5 heroes
+    const runHeroBenchmark = (heroId) => {
+        let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: 5, highestClearedStage: 5 };
+        for (const t of TALENT_DEFS) {
+            for (let i = 0; i < Math.min(2, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
+        }
+        s = unlockMetaWeapon(s, 'hangbao').save;
+        s = upgradeMetaWeapon(s, 'hangbao').save;
+        if (heroId !== 'fish') s = unlockMetaHero(s, heroId).save;
+        s = selectMetaHero(s, heroId).save;
+        s = upgradeMetaHero(s, heroId).save;
+        const cfg = buildRunConfigFromMeta(s, null);
+        const m = new ZombieGateModel();
+        m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
+        for (let step = 0; step < 3000 && m.phase === 'playing'; step++) {
+            const pending = m.gates.filter(g => !g.resolved).sort((a, b) => a.row - b.row);
+            if (pending.length > 0) {
+                const row = pending[0].row;
+                const rowGates = pending.filter(g => Math.abs(g.row - row) < 1e-6);
+                let bestLane = 1;
+                let bestScore = -1e9;
+                for (const l of [0, 1, 2]) {
+                    const g = rowGates.find(x => x.lane === l);
+                    let sc = 0;
+                    if (g) {
+                        if (g.kind === 'add') sc = g.value + (cfg.runMods.goodGateBonus ?? 0);
+                        else if (g.kind === 'sub') sc = -Math.min(m.unitCount, g.value);
+                        else if (g.kind === 'mul') sc = m.unitCount * (g.value - 1);
+                        else sc = Math.floor(m.unitCount / Math.max(1, g.value)) - m.unitCount;
+                    } else {
+                        const b = m.enemies.find(e => e.kind === 'guardian' && e.lane === l && Math.abs(e.y - row) < 1.5);
+                        sc = b ? -(b.touchCost ?? 10) : 0;
+                    }
+                    if (sc > bestScore) { bestScore = sc; bestLane = l; }
+                }
+                m.setLane(bestLane);
+            }
+            const nearby = m.enemies.filter(e => e.y > m.playerY && e.y - m.playerY < 11).length;
+            if (nearby >= 3) {
+                for (let slot = 0; slot < m.skillCount; slot++) {
+                    if (m.canUseSkillSlot(slot)) m.triggerSkillSlot(slot);
+                }
+            }
+            m.tick(0.05);
+        }
+        return { heroId, phase: m.phase, score: m.score, kills: m.kills, endUnits: m.unitCount };
+    };
+    const results = ['fish', 'axe', 'dragon', 'book', 'cat'].map(runHeroBenchmark);
+    const catRes = results.find(r => r.heroId === 'cat');
+    assert.equal(catRes.phase, 'won', `cat must clear Stage 5 benchmark: ${JSON.stringify(catRes)}`);
+    for (const r of results) {
+        if (r.heroId === 'cat') continue;
+        assert.ok(
+            catRes.score >= r.score && catRes.endUnits >= r.endUnits,
+            `cat (${JSON.stringify(catRes)}) should be strongest overall vs ${r.heroId} (${JSON.stringify(r)})`,
+        );
+    }
 });
 
 test('rusher dash_charge, spitter ranged_spit, and elite kill reward behave properly', () => {
@@ -1176,23 +1369,27 @@ test('R1 DPS/Sim: lane-3 guardian stays lane-locked, survives pre-contact firepo
     const { enemyHpAt } = require('../assets/scripts/core/ZombieGateConfig.ts');
     const {
         createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
-        unlockMetaWeapon, upgradeMetaWeapon, upgradeMetaHero, TALENT_DEFS,
+        unlockMetaWeapon, upgradeMetaWeapon, unlockMetaHero, selectMetaHero, upgradeMetaHero, TALENT_DEFS,
     } = require('../assets/scripts/meta/index.ts');
 
-    const makeSave = (stageId, lv, weaponId = 'bushaoxin') => {
+    const makeSave = (stageId, lv, weaponId = 'bushaoxin', heroId = 'fish') => {
         let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: stageId, highestClearedStage: stageId };
+        if (heroId !== 'fish') {
+            s = unlockMetaHero(s, heroId).save;
+            s = selectMetaHero(s, heroId).save;
+        }
         if (lv > 0) {
             for (const t of TALENT_DEFS) {
                 for (let i = 0; i < Math.min(lv, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
             }
             if (weaponId !== 'bushaoxin') s = unlockMetaWeapon(s, weaponId).save;
             for (let i = 1; i < lv; i++) s = upgradeMetaWeapon(s, weaponId).save;
-            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, 'fish').save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, heroId).save;
         }
         return s;
     };
 
-    // 1. Standard/on-tier firepower (and mid-tier with focus active) cannot kill the guardian before contact at early (0.26), mid (0.50), or late (0.88)
+    // 1. Standard/on-tier firepower (and mid-tier cat with cat_prism active) cannot kill the guardian before contact at early (0.26), mid (0.50), or late (0.88)
     for (const [stageId, lv, wId, withFocus] of [
         [1, 0, 'bushaoxin', false],
         [1, 3, 'hangbao', false],
@@ -1204,7 +1401,7 @@ test('R1 DPS/Sim: lane-3 guardian stays lane-locked, survives pre-contact firepo
         [10, 3, 'hangbao', true],
         [10, 5, 'dajieguo', false],
     ]) {
-        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, wId), null);
+        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, wId, withFocus ? 'cat' : 'fish'), null);
         for (const [p, units, wTier] of [[0.26, 10, 1], [0.50, 18, 1], [0.88, 30, 2]]) {
             const m = new ZombieGateModel();
             m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
@@ -1218,7 +1415,7 @@ test('R1 DPS/Sim: lane-3 guardian stays lane-locked, survives pre-contact firepo
             m.playerCol = 1;
             m.displayCol = 1;
             m.fireCooldown = 0;
-            if (withFocus) m.triggerSkill('focus');
+            if (withFocus) assert.equal(m.triggerSkill('cat_prism'), true);
             m.enemies = [enemy({
                 id: 1301, kind: 'guardian', attackMode: 'contact_hold', lane: 1, displayLane: 1,
                 y: 12, hp: hp0, maxHp: hp0, touchCost: 10, attackPower: 10, speed: 0, state: 'idle',
@@ -1300,21 +1497,24 @@ test('R1 DPS/Sim: lane-3 guardian stays lane-locked, survives pre-contact firepo
         }
     }
 
-    // Guardian ignores hitGraceTimer and cannot be 0-cost deleted by Shield
-    const mShield = play();
-    mShield.gates = [];
-    mShield.weaponCrates = [];
-    mShield.fireCooldown = 99;
-    mShield.unitCount = 20;
-    mShield.hitGraceTimer = 0.25;
-    mShield.triggerSkill('shield');
-    mShield.enemies = [enemy({
-        id: 1404, kind: 'guardian', attackMode: 'contact_hold', lane: mShield.playerCol, displayLane: mShield.playerCol,
-        y: mShield.playerY + 0.05, hp: 500, maxHp: 500, touchCost: 14, attackPower: 14, speed: 0, state: 'chase',
-    })];
-    mShield.tick(0.02);
-    assert.ok(mShield.unitCount < 20, 'shield should mitigate but never turn guardian into a 0-cost deletion');
-    assert.equal(mShield.shieldTimer, 0, 'guardian impact should shatter active shield');
+    // Guardian ignores hitGraceTimer and cannot be 0-cost deleted by either Shield hero (axe_berserk / cat_phase)
+    for (const [heroId, skillId] of [['axe', 'axe_berserk'], ['cat', 'cat_phase']]) {
+        const mShield = new ZombieGateModel();
+        mShield.start(1, { skipIntro: true, runMods: { heroId } });
+        mShield.gates = [];
+        mShield.weaponCrates = [];
+        mShield.fireCooldown = 99;
+        mShield.unitCount = 20;
+        mShield.hitGraceTimer = 0.25;
+        assert.equal(mShield.triggerSkill(skillId), true);
+        mShield.enemies = [enemy({
+            id: 1404, kind: 'guardian', attackMode: 'contact_hold', lane: mShield.playerCol, displayLane: mShield.playerCol,
+            y: mShield.playerY + 0.05, hp: 500, maxHp: 500, touchCost: 14, attackPower: 14, speed: 0, state: 'chase',
+        })];
+        mShield.tick(0.02);
+        assert.ok(mShield.unitCount < 20, `${skillId} should mitigate but never turn guardian into a 0-cost deletion`);
+        assert.equal(mShield.shieldTimer, 0, `${skillId} guardian impact should shatter active shield`);
+    }
 });
 
 test('R2: static-only monster HP scaling grows strongly in-run and strictly across stages/chapters without reading unitCount', () => {
@@ -1362,24 +1562,28 @@ test('R2: static-only monster HP scaling grows strongly in-run and strictly acro
 test('R2 Combat Sim: optimal early gate path preserves mid/late attrition and prevents 0-damage steamrolling across stages', () => {
     const {
         createDefaultMetaSave, buildRunConfigFromMeta, upgradeMetaTalent,
-        unlockMetaWeapon, upgradeMetaWeapon, upgradeMetaHero, TALENT_DEFS,
+        unlockMetaWeapon, upgradeMetaWeapon, unlockMetaHero, selectMetaHero, upgradeMetaHero, TALENT_DEFS,
     } = require('../assets/scripts/meta/index.ts');
 
-    const makeSave = (stageId, lv, weaponId = 'bushaoxin') => {
+    const makeSave = (stageId, lv, weaponId = 'bushaoxin', heroId = 'fish') => {
         let s = { ...createDefaultMetaSave(), rice: 99999, visaCores: 999, selectedStage: stageId, highestClearedStage: stageId };
+        if (heroId !== 'fish') {
+            s = unlockMetaHero(s, heroId).save;
+            s = selectMetaHero(s, heroId).save;
+        }
         if (lv > 0) {
             for (const t of TALENT_DEFS) {
                 for (let i = 0; i < Math.min(lv, t.maxLevel); i++) s = upgradeMetaTalent(s, t.id).save;
             }
             if (weaponId !== 'bushaoxin') s = unlockMetaWeapon(s, weaponId).save;
             for (let i = 1; i < lv; i++) s = upgradeMetaWeapon(s, weaponId).save;
-            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, 'fish').save;
+            for (let i = 1; i < lv; i++) s = upgradeMetaHero(s, heroId).save;
         }
         return s;
     };
 
-    const simOptimalRun = (stageId, lv, weaponId = 'bushaoxin', useSkills = false, avoidGuardian = false) => {
-        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, weaponId), null);
+    const simOptimalRun = (stageId, lv, weaponId = 'bushaoxin', useSkills = false, avoidGuardian = false, heroId = 'fish') => {
+        const cfg = buildRunConfigFromMeta(makeSave(stageId, lv, weaponId, heroId), null);
         const m = new ZombieGateModel();
         m.start(cfg.stage, { skipIntro: true, runMods: cfg.runMods });
         const resolved = new Set();
@@ -1415,9 +1619,12 @@ test('R2 Combat Sim: optimal early gate path preserves mid/late attrition and pr
             }
             if (targetLane !== null) m.setLane(targetLane);
             if (useSkills) {
-                const threat = m.enemies.filter(e => e.y > m.playerY && e.y - m.playerY < 5 && e.lane === m.playerCol).length;
-                if (threat >= 3 && m.canUseSkill('focus')) m.triggerSkill('focus');
-                if (threat >= 5 && m.canUseSkill('wave')) m.triggerSkill('wave');
+                const threat = m.enemies.filter(e => e.y > m.playerY && e.y - m.playerY < 6 && e.lane === m.playerCol).length;
+                if (threat >= 3) {
+                    for (let slot = 0; slot < m.skillCount; slot++) {
+                        if (m.canUseSkillSlot(slot)) m.triggerSkillSlot(slot);
+                    }
+                }
             }
             const u0 = m.unitCount;
             const guardsBefore = m.enemies.filter(e => e.kind === 'guardian').map(e => ({ id: e.id, y: e.y, lane: e.lane }));
@@ -1460,23 +1667,23 @@ test('R2 Combat Sim: optimal early gate path preserves mid/late attrition and pr
 
     // Benchmark runs must all clear without killing lane-3 guardians pre-contact and suffer non-zero mid/late regular-wave attrition
     const benchmarks = [
-        ['Stage 1 fresh', 1, 0, 'bushaoxin', false, false],
-        ['Stage 1 fresh (gate-only)', 1, 0, 'bushaoxin', false, true],
-        ['Stage 1 early', 1, 1, 'bushaoxin', false, false],
-        ['Stage 1 mid', 1, 3, 'hangbao', false, false],
-        ['Stage 2 early', 2, 1, 'bushaoxin', false, false],
-        ['Stage 2 mid', 2, 3, 'hangbao', false, false],
-        ['Stage 3 mid', 3, 3, 'hangbao', false, false],
-        ['Stage 5 mid', 5, 3, 'hangbao', false, false],
-        ['Stage 5 mid (gate-only)', 5, 3, 'hangbao', false, true],
-        ['Stage 5 max', 5, 5, 'dajieguo', false, false],
-        ['Stage 10 mid (skills)', 10, 3, 'hangbao', true, false],
-        ['Stage 10 max', 10, 5, 'dajieguo', false, false],
-        ['Stage 10 max (gate-only)', 10, 5, 'dajieguo', false, true],
-        ['Stage 15 max', 15, 5, 'dajieguo', false, false],
+        ['Stage 1 fresh', 1, 0, 'bushaoxin', false, false, 'fish'],
+        ['Stage 1 fresh (gate-only)', 1, 0, 'bushaoxin', false, true, 'fish'],
+        ['Stage 1 early', 1, 1, 'bushaoxin', false, false, 'fish'],
+        ['Stage 1 mid', 1, 3, 'hangbao', false, false, 'fish'],
+        ['Stage 2 early', 2, 1, 'bushaoxin', false, false, 'fish'],
+        ['Stage 2 mid', 2, 3, 'hangbao', false, false, 'fish'],
+        ['Stage 3 mid', 3, 3, 'hangbao', false, false, 'fish'],
+        ['Stage 5 mid', 5, 3, 'hangbao', false, false, 'fish'],
+        ['Stage 5 mid (gate-only)', 5, 3, 'hangbao', false, true, 'fish'],
+        ['Stage 5 max', 5, 5, 'dajieguo', false, false, 'fish'],
+        ['Stage 10 mid (cat skills)', 10, 3, 'hangbao', true, false, 'cat'],
+        ['Stage 10 max', 10, 5, 'dajieguo', false, false, 'fish'],
+        ['Stage 10 max (gate-only)', 10, 5, 'dajieguo', false, true, 'fish'],
+        ['Stage 15 max', 15, 5, 'dajieguo', false, false, 'fish'],
     ];
-    for (const [label, st, lv, wId, useSkills, avoidGuardian] of benchmarks) {
-        const res = simOptimalRun(st, lv, wId, useSkills, avoidGuardian);
+    for (const [label, st, lv, wId, useSkills, avoidGuardian, heroId] of benchmarks) {
+        const res = simOptimalRun(st, lv, wId, useSkills, avoidGuardian, heroId);
         assert.equal(res.phase, 'won', `${label} must remain completable: ${JSON.stringify(res)}`);
         assert.equal(res.guardKilledPreContact, 0, `${label} must not kill lane-3 guardian pre-contact: ${JSON.stringify(res)}`);
         assert.ok(res.regularWaveLoss > 0, `${label} regularWaveLoss must be > 0: ${JSON.stringify(res)}`);
