@@ -271,7 +271,8 @@ export class ZombieGateGame extends Component {
         let cocosSafeRect: { x: number; y: number; width: number; height: number } | null = null;
         try {
             if (typeof sys.getSafeAreaRect === 'function') {
-                const r = sys.getSafeAreaRect();
+                // Pass symmetric=false so Cocos does not mirror the top notch/status bar onto the bottom edge in portrait mode.
+                const r = sys.getSafeAreaRect(false);
                 if (r) cocosSafeRect = { x: r.x, y: r.y, width: r.width, height: r.height };
             }
         } catch { /* preview / unsupported */ }

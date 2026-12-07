@@ -46,7 +46,7 @@ export type SafeAreaProbeInput = {
     playH: number;
     /** Cocos view.getVisibleSize() in design coordinates. */
     visibleSize?: { width: number; height: number } | null;
-    /** Cocos sys.getSafeAreaRect() in bottom-left Y-up design coordinates. */
+    /** Cocos sys.getSafeAreaRect(false) in bottom-left Y-up design coordinates. */
     cocosSafeRect?: RectLike | null;
     /** WeChat wx.getWindowInfo() / wx.getSystemInfoSync(). */
     wxWindowInfo?: WeChatWindowInfoLike | null;
@@ -145,10 +145,52 @@ export function computeMobileSafeAreaInsets(input: SafeAreaProbeInput): SafeArea
     let left = 0;
     let right = 0;
 
-    // 1. Cocos sys.getSafeAreaRect() (bottom-left Y-up in visible design space)
+    // 1. WeChat Mini Game safeArea + top-right capsule button (authoritative when present)
+    const wxInfo = input.wxWindowInfo;
+    let hasAuthoritativeWxSafeArea = false;
+    if (wxInfo) {
+        // Prefer windowWidth/windowHeight (the actual game canvas viewport, matching Cocos screenAdapter.windowSize)
+        // so Android system navigation bars (where screenHeight > windowHeight) do not create a phantom bottom inset.
+        const sw = (typeof wxInfo.windowWidth === 'number' && wxInfo.windowWidth > 0)
+            ? wxInfo.windowWidth
+            : (typeof wxInfo.screenWidth === 'number' && wxInfo.screenWidth > 0 ? wxInfo.screenWidth : 0);
+        const sh = (typeof wxInfo.windowHeight === 'number' && wxInfo.windowHeight > 0)
+            ? wxInfo.windowHeight
+            : (typeof wxInfo.screenHeight === 'number' && wxInfo.screenHeight > 0 ? wxInfo.screenHeight : 0);
+        if (sw > 0 && sh > 0) {
+            const scaleX = playW / sw;
+            const scaleY = playH / sh;
+            const sa = wxInfo.safeArea;
+            const validWxSafeArea = Boolean(
+                sa
+                && typeof sa.bottom === 'number'
+                && sa.bottom > 0
+                && (sa.width == null || sa.width > 0)
+                && (sa.height == null || sa.height > 0),
+            );
+            if (sa && validWxSafeArea) {
+                hasAuthoritativeWxSafeArea = true;
+                if (typeof sa.top === 'number') top = Math.max(top, Math.max(0, sa.top) * scaleY);
+                if (typeof sa.bottom === 'number') bottom = Math.max(bottom, Math.max(0, sh - sa.bottom) * scaleY);
+                if (typeof sa.left === 'number') left = Math.max(left, Math.max(0, sa.left) * scaleX);
+                if (typeof sa.right === 'number') right = Math.max(right, Math.max(0, sw - sa.right) * scaleX);
+            } else if (typeof wxInfo.statusBarHeight === 'number') {
+                top = Math.max(top, Math.max(0, wxInfo.statusBarHeight) * scaleY);
+            }
+            const menu = input.wxMenuButton;
+            if (menu && typeof menu.bottom === 'number' && menu.bottom > 0) {
+                // Keep top-right buttons (pause, control, leaderboard, settings) clear of the WeChat capsule.
+                top = Math.max(top, (menu.bottom + WECHAT_CAPSULE_PAD_PX) * scaleY);
+            }
+        }
+    }
+
+    // 2. Cocos sys.getSafeAreaRect(false) (bottom-left Y-up in visible design space).
+    // Skipped when WeChat already provided a valid safeArea so stale or symmetric engine-plugin rects
+    // never mirror the top notch onto the bottom edge.
     const vis = input.visibleSize;
     const rect = input.cocosSafeRect;
-    if (vis && rect && vis.width > 0 && vis.height > 0 && rect.width > 0 && rect.height > 0) {
+    if (!hasAuthoritativeWxSafeArea && vis && rect && vis.width > 0 && vis.height > 0 && rect.width > 0 && rect.height > 0) {
         const scaleX = playW / vis.width;
         const scaleY = playH / vis.height;
         const rLeft = Math.max(0, rect.x) * scaleX;
@@ -159,31 +201,6 @@ export function computeMobileSafeAreaInsets(input: SafeAreaProbeInput): SafeArea
         bottom = Math.max(bottom, rBottom);
         left = Math.max(left, rLeft);
         right = Math.max(right, rRight);
-    }
-
-    // 2. WeChat Mini Game safeArea + top-right capsule button
-    const wxInfo = input.wxWindowInfo;
-    if (wxInfo) {
-        const sw = wxInfo.screenWidth ?? wxInfo.windowWidth ?? 0;
-        const sh = wxInfo.screenHeight ?? wxInfo.windowHeight ?? 0;
-        if (sw > 0 && sh > 0) {
-            const scaleX = playW / sw;
-            const scaleY = playH / sh;
-            const sa = wxInfo.safeArea;
-            if (sa) {
-                if (typeof sa.top === 'number') top = Math.max(top, sa.top * scaleY);
-                if (typeof sa.bottom === 'number') bottom = Math.max(bottom, (sh - sa.bottom) * scaleY);
-                if (typeof sa.left === 'number') left = Math.max(left, sa.left * scaleX);
-                if (typeof sa.right === 'number') right = Math.max(right, (sw - sa.right) * scaleX);
-            } else if (typeof wxInfo.statusBarHeight === 'number') {
-                top = Math.max(top, wxInfo.statusBarHeight * scaleY);
-            }
-            const menu = input.wxMenuButton;
-            if (menu && typeof menu.bottom === 'number' && menu.bottom > 0) {
-                // Keep top-right buttons (pause, control, leaderboard, settings) clear of the WeChat capsule.
-                top = Math.max(top, (menu.bottom + WECHAT_CAPSULE_PAD_PX) * scaleY);
-            }
-        }
     }
 
     // 3. Mobile Web CSS env(safe-area-inset-*)

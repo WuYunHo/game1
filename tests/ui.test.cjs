@@ -604,7 +604,7 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
     assert.equal(wxPro.left, 0);
     assert.equal(wxPro.right, 0);
 
-    // 2. Cocos sys.getSafeAreaRect() conversion (bottom-left Y-up -> top-left Y-down)
+    // 2. Cocos sys.getSafeAreaRect(false) conversion (bottom-left Y-up -> top-left Y-down)
     const cocosInsets = computeMobileSafeAreaInsets({
         playW: 720,
         playH: 1560,
@@ -612,6 +612,59 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
         cocosSafeRect: { x: 16, y: 64, width: 688, height: 1388 },
     });
     assert.deepEqual(cocosInsets, { top: 108, bottom: 64, left: 16, right: 16 });
+
+    // 2b. Android WeChat punch-hole device: authoritative wx safeArea must not inherit symmetric bottom inset from Cocos
+    const wxAndroidSymmetricGuard = computeMobileSafeAreaInsets({
+        playW: 720,
+        playH: 1560,
+        visibleSize: { width: 720, height: 1560 },
+        cocosSafeRect: { x: 0, y: 92, width: 720, height: 1376 },
+        wxWindowInfo: {
+            screenWidth: 360,
+            screenHeight: 780,
+            windowWidth: 360,
+            windowHeight: 780,
+            statusBarHeight: 46,
+            safeArea: { top: 46, bottom: 780, left: 0, right: 360, width: 360, height: 734 },
+        },
+        wxMenuButton: { top: 50, bottom: 82, left: 266, right: 353, width: 87, height: 32 },
+    });
+    assert.equal(wxAndroidSymmetricGuard.bottom, 0, `expected Android bottom inset 0, got ${wxAndroidSymmetricGuard.bottom}`);
+    assert.ok(wxAndroidSymmetricGuard.top >= 170, `expected Android top inset to clear WeChat capsule, got ${wxAndroidSymmetricGuard.top}`);
+
+    // 2c. Android WeChat with virtual nav bar (screenHeight > windowHeight): must compute bottom relative to windowHeight
+    const wxAndroidNavBar = computeMobileSafeAreaInsets({
+        playW: 720,
+        playH: 1504,
+        wxWindowInfo: {
+            screenWidth: 360,
+            screenHeight: 800,
+            windowWidth: 360,
+            windowHeight: 752,
+            statusBarHeight: 36,
+            safeArea: { top: 36, bottom: 752, left: 0, right: 360, width: 360, height: 716 },
+        },
+        wxMenuButton: { top: 40, bottom: 72, left: 266, right: 353, width: 87, height: 32 },
+    });
+    assert.equal(wxAndroidNavBar.bottom, 0, `expected no phantom bottom inset when canvas ends at windowHeight, got ${wxAndroidNavBar.bottom}`);
+
+    // 2d. iPhone 14 Pro with symmetric Cocos rect: must keep true 34pt home-indicator bottom (~62), not mirrored 59pt top (~108)
+    const wxProSymmetricGuard = computeMobileSafeAreaInsets({
+        playW: 720,
+        playH: 1561,
+        visibleSize: { width: 720, height: 1561 },
+        cocosSafeRect: { x: 0, y: 108, width: 720, height: 1345 },
+        wxWindowInfo: {
+            screenWidth: 393,
+            screenHeight: 852,
+            windowWidth: 393,
+            windowHeight: 852,
+            statusBarHeight: 59,
+            safeArea: { top: 59, bottom: 818, left: 0, right: 393, width: 393, height: 759 },
+        },
+        wxMenuButton: { top: 54, bottom: 86, left: 299, right: 386, width: 87, height: 32 },
+    });
+    assert.equal(wxProSymmetricGuard.bottom, 62, `expected true 34pt home indicator inset (62), got ${wxProSymmetricGuard.bottom}`);
 
     // 3. In-game buttons stay strictly inside safe area and never overlap
     const profiles = [
