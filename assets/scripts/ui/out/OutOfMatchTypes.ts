@@ -1,4 +1,5 @@
 import type { BlessingDef, HeroId, MetaSave, RunSettlement, WeaponId } from '../../meta/index';
+import type { DeathCause } from '../../core/TutorialFlow';
 import type { ControlMode, PixelQuality } from '../combat/CombatHudUi';
 import type { SafeAreaInsets } from '../SafeArea';
 
@@ -20,8 +21,18 @@ export type OutOfMatchPage =
 
 export type HeroTab = 'roster' | 'talents' | 'armory';
 export type ArchiveTab = 'ach' | 'bless';
+export type HelpTab = 'basics' | 'combat' | 'meta';
+export type MetaGuideStep = 'talent-upgrade' | 'go-lobby' | 'start-stage1' | null;
 export type MatchResult = 'won' | 'lost' | null;
 export type HeroModelVersion = 'test' | 'legacy';
+
+export type TutorialResultSummary = {
+    rewardRice: number;
+    isFirstCompletion: boolean;
+    kills: number;
+    peakUnits: number;
+    elapsed: number;
+};
 
 export type UpgradeCelebrationKind =
     | 'hero-upgrade'
@@ -64,6 +75,10 @@ export type OutOfMatchState = {
     /** 0-based chapter page index inside the infinite stages browser. */
     stagePage?: number;
     archiveTab?: ArchiveTab;
+    helpTab?: HelpTab;
+    metaGuideStep?: MetaGuideStep;
+    tutorialResult?: TutorialResultSummary | null;
+    lastDeathCause?: DeathCause;
     meta?: MetaSave;
     blessingOffer?: BlessingDef[];
     lastSettlement?: RunSettlement | null;

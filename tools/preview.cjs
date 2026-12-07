@@ -71,6 +71,7 @@ const routes = {
         [
             'core/ZombieGateConfig',
             'core/ZombieGateLevel',
+            'core/TutorialFlow',
             'core/ZombieGateModel',
             'meta',
             'meta/MetaProgressService',
@@ -79,6 +80,7 @@ const routes = {
             'ui/combat/MovePadUi',
             'ui/combat/CombatHudUi',
             'ui/combat/CombatHudIcons',
+            'ui/combat/TutorialOverlay',
             'platform/AudioFeedback',
             'render3d/voxel',
             'ui/out/OutOfMatchIcons',

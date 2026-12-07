@@ -40,6 +40,8 @@ const {
   colFromX,
   hitMovePad,
   skillButtonHit,
+  tutorialSkipHit,
+  evaluateCombatMicroTip,
   AudioFeedback,
   controlIconHit,
   pauseIconHit,
@@ -123,6 +125,8 @@ let leaderboardTab = 'stages';
 let leaderboardPage = 0;
 let controlPopupOpen = false;
 let paused = false;
+let activeMicroTip = null;
+const skipTutorialParam = new URLSearchParams(window.location.search).get('skipTutorial') === '1';
 let controlMode = (() => {
   const saved = localStorage.getItem(CONTROL_KEY);
   return saved === 'buttons' || saved === 'gesture' ? saved : DEFAULT_CONTROL_MODE;
@@ -141,7 +145,12 @@ Promise.all([
   image.onerror = reject;
   const file = key === 'fish' ? 'deepseek-fish' : key === 'squirrel' ? 'faker-squirrel' : key === 'banner' ? 'loading-banner' : key;
   image.src = '/assets/resources/art/' + file + '.png';
-}))).then(() => { ready = true; }).catch(() => {
+}))).then(() => {
+  ready = true;
+  if (!skipTutorialParam && outCtrl.shouldAutoStartTutorial()) {
+    startTutorialRun();
+  }
+}).catch(() => {
   document.getElementById('status').textContent = '角色资源加载失败，请刷新';
 });
 
@@ -196,7 +205,29 @@ function startRogueliteRun(blessingId) {
   paused = false;
   controlPopupOpen = false;
   leaderboardOpen = false;
+  activeMicroTip = null;
   outCtrl.startRun(model, blessingId);
+  lastPhase = model.phase;
+}
+
+function startTutorialRun() {
+  if (!ready) return;
+  paused = false;
+  controlPopupOpen = false;
+  leaderboardOpen = false;
+  activeMicroTip = null;
+  outCtrl.startTutorialRun(model);
+  lastPhase = model.phase;
+}
+
+function skipTutorialRun() {
+  if (!ready || !model.tutorialMode) return;
+  paused = false;
+  controlPopupOpen = false;
+  leaderboardOpen = false;
+  activeMicroTip = null;
+  padPointer = false;
+  outCtrl.skipTutorialRun(model);
   lastPhase = model.phase;
 }
 
@@ -218,6 +249,7 @@ function handleOutOfMatchAction(id) {
   outCtrl.handleAction(id, {
     onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
     onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
+    onStartTutorial: () => { startTutorialRun(); },
     onToggleControlMode: () => {
       controlMode = controlMode === 'buttons' ? 'gesture' : 'buttons';
       localStorage.setItem(CONTROL_KEY, controlMode);
@@ -316,7 +348,11 @@ function handleTap(p) {
   if (inCombat()) {
     if (hitBox(p, controlIconHit())) { controlPopupOpen = !controlPopupOpen; return; }
     if (hitBox(p, pauseIconHit())) { paused = !paused; return; }
-    if (hitBox(p, leaderboardButtonHit())) { leaderboardOpen = !leaderboardOpen; return; }
+    if (model.tutorialMode && model.phase === 'playing') {
+      if (hitBox(p, tutorialSkipHit())) { skipTutorialRun(); return; }
+    } else if (!model.tutorialMode) {
+      if (hitBox(p, leaderboardButtonHit())) { leaderboardOpen = !leaderboardOpen; return; }
+    }
     if (model.phase === 'playing') {
       const skillIds = ['focus', 'shield', 'wave'];
       for (let i = 0; i < 3; i++) {
@@ -509,6 +545,19 @@ function inShowcasePreviewViewport(p) {
   return false;
 }
 
+function hitCombatChrome(p) {
+  if (hitBox(p, controlIconHit()) || hitBox(p, pauseIconHit())) return true;
+  if (model.tutorialMode) {
+    if (hitBox(p, tutorialSkipHit())) return true;
+  } else if (hitBox(p, leaderboardButtonHit())) {
+    return true;
+  }
+  for (let i = 0; i < 3; i++) {
+    if (hitBox(p, skillButtonHit(i, PLAY_H))) return true;
+  }
+  return false;
+}
+
 canvas.addEventListener('pointerdown', e => {
   audio.unlock();
   down = true; canvas.setPointerCapture(e.pointerId); canvas.focus();
@@ -529,7 +578,7 @@ canvas.addEventListener('pointerdown', e => {
         laneCool = 0.18;
         return;
       }
-    } else {
+    } else if (!hitCombatChrome(p)) {
       model.setLane(colFromX(p.x));
     }
   }
@@ -546,7 +595,7 @@ canvas.addEventListener('pointermove', e => {
     return;
   }
   canvas.style.cursor = inShowcasePreviewViewport(p) ? 'grab' : 'default';
-  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen && controlMode === 'gesture' && (e.pointerType === 'mouse' || down)) {
+  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen && controlMode === 'gesture' && down && !hitCombatChrome(p)) {
     model.setLane(colFromX(p.x));
   }
 });
@@ -630,12 +679,24 @@ function frame(t) {
   if (!frozen) {
     model.tick(dt);
     audio.consume(model.drainSfxEvents());
+    if (activeMicroTip) {
+      activeMicroTip.timer = Math.max(0, activeMicroTip.timer - dt);
+      if (activeMicroTip.timer <= 0) activeMicroTip = null;
+    }
+    if (!activeMicroTip && !model.tutorialMode && model.phase === 'playing') {
+      const cand = evaluateCombatMicroTip(model, meta.getState().tutorial.seenTips, controlMode);
+      if (cand) {
+        activeMicroTip = { id: cand.id, text: cand.text, accent: cand.accent, timer: cand.duration, maxTimer: cand.duration };
+        meta.markTutorialTipSeen(cand.id);
+      }
+    }
   }
 
   if (model.phase !== lastPhase) {
     if (model.phase === 'won' || model.phase === 'lost') {
-      outCtrl.recordRunResult(model);
-      saveDailyBestScore(model.score);
+      activeMicroTip = null;
+      const res = outCtrl.recordRunResult(model);
+      if (!res.isTutorial) saveDailyBestScore(model.score);
       paused = false;
       controlPopupOpen = false;
       padPointer = false;
@@ -665,7 +726,7 @@ function frame(t) {
       hover,
       leaderboardViewState(),
       { left, right },
-      { controlMode, controlPopupOpen, paused },
+      { controlMode, controlPopupOpen, paused, microTip: activeMicroTip },
     );
     commands.forEach(draw);
   } else {

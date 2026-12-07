@@ -3,13 +3,14 @@ import {
     HERO_AWAKEN_BASE_VISA, HERO_AWAKEN_STEP_VISA, HERO_DEFS, HERO_LEVEL_DAMAGE_STEP,
     HERO_LEVEL_MAX_UNITS_STEP, HERO_LEVEL_RICE_PCT_STEP, HERO_MAX_LEVEL, MAX_AWAKEN_LEVEL,
     STAGE_DEFS, STAGES_PER_CHAPTER, TALENT_AWAKEN_BASE_VISA, TALENT_AWAKEN_STEP_VISA,
-    TALENT_DEFS, VISA_CHARGE_MAX, WEAPON_AWAKEN_BASE_VISA, WEAPON_AWAKEN_DAMAGE_STEP,
+    TALENT_DEFS, TUTORIAL_TIP_IDS, VISA_CHARGE_MAX, WEAPON_AWAKEN_BASE_VISA, WEAPON_AWAKEN_DAMAGE_STEP,
     WEAPON_AWAKEN_INTERVAL_FACTOR, WEAPON_AWAKEN_RANGE_STEP, WEAPON_AWAKEN_STEP_VISA,
     buildStageDef,
 } from './MetaDefs';
 import type {
     AchievementId, AffixId, ArmoryWeaponDef, BlessingDef, BlessingId, HeroDef, HeroId,
-    MetaActionResult, MetaSave, SeedMode, StageDef, TalentDef, TalentId, WeaponId,
+    MetaActionResult, MetaSave, SeedMode, StageDef, TalentDef, TalentId, TutorialProgress,
+    TutorialTipId, WeaponId,
 } from './MetaTypes';
 
 export function createDefaultMetaSave(): MetaSave {
@@ -75,6 +76,13 @@ export function createDefaultMetaSave(): MetaSave {
         unlockedBlessings: DEFAULT_UNLOCKED_BLESSINGS.slice(),
         achievements: [],
         claimedAchievementMilestones: [],
+        tutorial: {
+            completed: false,
+            skipped: false,
+            rewardClaimed: false,
+            metaGuided: false,
+            seenTips: [],
+        },
         stats: {
             runs: 0,
             wins: 0,
@@ -119,6 +127,13 @@ export function cloneMetaSave(save: MetaSave): MetaSave {
         unlockedBlessings: save.unlockedBlessings.slice(),
         achievements: save.achievements.slice(),
         claimedAchievementMilestones: (save.claimedAchievementMilestones ?? []).slice(),
+        tutorial: {
+            completed: Boolean(save.tutorial?.completed),
+            skipped: Boolean(save.tutorial?.skipped),
+            rewardClaimed: Boolean(save.tutorial?.rewardClaimed),
+            metaGuided: Boolean(save.tutorial?.metaGuided),
+            seenTips: (save.tutorial?.seenTips ?? []).slice(),
+        },
         stats: { ...save.stats },
     };
 }
@@ -296,6 +311,33 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
     }
 
     const rawStats = (obj.stats && typeof obj.stats === 'object') ? obj.stats as Record<string, unknown> : {};
+    const statsRuns = nonNegInt(rawStats.runs, 0);
+    const validTipIds = new Set<string>(TUTORIAL_TIP_IDS);
+    const rawTut = (obj.tutorial && typeof obj.tutorial === 'object') ? obj.tutorial as Record<string, unknown> : null;
+    const isReturningLegacySave = !rawTut && (statsRuns > 0 || highestClearedStage > 0);
+    const seenTips: TutorialTipId[] = [];
+    if (rawTut && Array.isArray(rawTut.seenTips)) {
+        for (const item of rawTut.seenTips) {
+            if (typeof item === 'string' && validTipIds.has(item) && seenTips.indexOf(item as TutorialTipId) < 0) {
+                seenTips.push(item as TutorialTipId);
+            }
+        }
+    }
+    const tutorial: TutorialProgress = rawTut
+        ? {
+            completed: Boolean(rawTut.completed),
+            skipped: Boolean(rawTut.skipped),
+            rewardClaimed: Boolean(rawTut.rewardClaimed),
+            metaGuided: Boolean(rawTut.metaGuided),
+            seenTips,
+        }
+        : {
+            completed: isReturningLegacySave,
+            skipped: false,
+            rewardClaimed: isReturningLegacySave,
+            metaGuided: isReturningLegacySave,
+            seenTips: [],
+        };
     return {
         version: 1,
         rice: nonNegInt(obj.rice, 0),
@@ -320,8 +362,9 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         unlockedBlessings,
         achievements,
         claimedAchievementMilestones,
+        tutorial,
         stats: {
-            runs: nonNegInt(rawStats.runs, 0),
+            runs: statsRuns,
             wins: nonNegInt(rawStats.wins, 0),
             totalKills: nonNegInt(rawStats.totalKills, 0),
             bestScore: nonNegInt(rawStats.bestScore, 0),

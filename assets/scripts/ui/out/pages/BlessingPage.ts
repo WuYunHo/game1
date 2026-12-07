@@ -25,7 +25,25 @@ export function blessingPage(
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
-    stationHeader(cmds, '出发祝福 · 三选一', '肉鸽构筑先导：选一项祝福带入本局（收益与代价并存）', 144, 68, safe);
+    const isFirstBlessing = meta.stats.runs === 0 || (meta.tutorial?.seenTips?.indexOf('blessing_intro') ?? -1) < 0;
+    const subText = isFirstBlessing
+        ? '新手提示：绿字加战力、红字是代价，建议先选带 ★ 标记协议'
+        : '肉鸽构筑先导：选一项祝福带入本局（收益与代价并存）';
+    stationHeader(cmds, '出发祝福 · 三选一', subText, 144, 68, safe);
+
+    // Highlight one beginner-friendly recommendation on early runs without adding extra hit targets
+    let recommendedIdx = -1;
+    if (isFirstBlessing && offer.length > 0) {
+        const pref = ['safe_navigator', 'extra_squad_risk', 'heavy_caliber'];
+        for (const pid of pref) {
+            const found = offer.findIndex(b => b.id === pid);
+            if (found >= 0) {
+                recommendedIdx = found;
+                break;
+            }
+        }
+        if (recommendedIdx < 0) recommendedIdx = 0;
+    }
 
     const t = layoutT(usableHeight(h, safe));
     const backY = h - safe.bottom - Math.round(lerp(44, 62, t));
@@ -44,7 +62,8 @@ export function blessingPage(
         const y = firstY + i * step;
         const hot = isHot(hover, 360, y, 648, cardH);
         const rare = b.unlockVisa > 0;
-        const accent = rare ? COLORS.brightGold : COLORS.cyanBright;
+        const recommended = i === recommendedIdx;
+        const accent = recommended ? COLORS.goodBright : rare ? COLORS.brightGold : COLORS.cyanBright;
 
         framePlaque(
             cmds,
@@ -63,7 +82,15 @@ export function blessingPage(
         const wellH = cardH - 36;
         raritySlot(cmds, `bless-well-${i}`, wellX, y, 96, wellH, accent, COLORS.well);
         pushIcon(cmds, `bless-ico-${i}`, 'blessing', wellX, y - 16, accent, 3.6);
-        text(cmds, `bless-tag-${i}`, wellX, y + wellH * 0.5 - 20, rare ? '稀有协议' : '常规协议', 15, accent);
+        text(
+            cmds,
+            `bless-tag-${i}`,
+            wellX,
+            y + wellH * 0.5 - 20,
+            recommended ? '★ 新手推荐' : rare ? '稀有协议' : '常规协议',
+            14,
+            accent,
+        );
 
         const cx = 390;
         shadowText(cmds, `bless-name-${i}`, cx, y - Math.round(cardH * 0.28), b.name, 26, rare ? COLORS.brightGold : COLORS.ink);

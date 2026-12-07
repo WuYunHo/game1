@@ -6,13 +6,15 @@ import {
 } from 'cc';
 import { DrawCommandRenderer } from './platform/DrawCommandRenderer';
 import { ZombieGateModel, type SkillId } from './core/ZombieGateModel';
+import { evaluateCombatMicroTip, type ActiveMicroTip } from './core/TutorialFlow';
 import {
     combatHudFrameSignature, composeLeaderboardOverlay, composeZombieGate, controlCloseHit,
     controlIconHit, controlOptionHit, DrawCommand, getPlayHeight, colFromX, hitMovePad,
     leaderboardButtonHit, leaderboardCloseHit, leaderboardPagerHit, leaderboardTabHit,
     leaderboardViewportRect, movePadHit, pauseIconHit, setPlayHeight,
-    SKILL_BAR, skillButtonHit, W, type ControlMode, type LeaderboardViewState,
+    SKILL_BAR, skillButtonHit, tutorialSkipHit, W, type ControlMode, type LeaderboardViewState,
 } from './ui/combat/ZombieGatePresentation';
+import { TUTORIAL_SKIP_UI } from './ui/combat/TutorialOverlay';
 import { LeaderboardRow, LeaderboardService } from './platform/LeaderboardService';
 import {
     buildFallbackClearedBoard, buildFallbackDailyBoard, formatDailyDateKey, LB_UI,
@@ -96,7 +98,9 @@ export class ZombieGateGame extends Component {
     private controlOpt0Hit: Node | null = null;
     private controlOpt1Hit: Node | null = null;
     private controlCloseHitNode: Node | null = null;
+    private tutSkipHitNode: Node | null = null;
     private skillHitNodes: (Node | null)[] = [null, null, null];
+    private activeMicroTip: ActiveMicroTip | null = null;
     private lastSkillAt = 0;
     /** True while a finger is down on a lane pad (blocks drag-to-lane). */
     private padPointer = false;
@@ -455,7 +459,7 @@ export class ZombieGateGame extends Component {
         if (this.lbHitNode?.isValid) {
             const open = leaderboardButtonHit();
             placeUiButton(this.lbHitNode, open.cx, open.cy, W, h);
-            this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat() && !this.leaderboardOpen);
+            this.bringHitFront(this.lbHitNode, this.bootDone && this.inCombat() && !this.model.tutorialMode && !this.leaderboardOpen);
         }
         if (this.lbMaskHitNode?.isValid) {
             this.syncHitSize(this.lbMaskHitNode, W, h);
@@ -558,7 +562,42 @@ export class ZombieGateGame extends Component {
         this.paused = false;
         this.controlPopupOpen = false;
         this.leaderboardOpen = false;
+        this.activeMicroTip = null;
         this.outCtrl.startRun(this.model, blessingId);
+        this.lastPhase = this.model.phase;
+        this.readyRendered = false;
+        this.renderDirty = true;
+        this.layoutLeaderboardHitNodes();
+        this.layoutCombatHudHitNodes();
+        this.layoutMovePadHitNodes();
+        this.syncOutOfMatchHitNodes();
+    }
+
+    private startTutorialRun() {
+        this.paused = false;
+        this.controlPopupOpen = false;
+        this.leaderboardOpen = false;
+        this.activeMicroTip = null;
+        this.outCtrl.startTutorialRun(this.model);
+        this.lastPhase = this.model.phase;
+        this.readyRendered = false;
+        this.renderDirty = true;
+        this.layoutLeaderboardHitNodes();
+        this.layoutCombatHudHitNodes();
+        this.layoutMovePadHitNodes();
+        this.syncOutOfMatchHitNodes();
+    }
+
+    private skipTutorialRun() {
+        if (!this.bootDone || !this.model.tutorialMode) return;
+        this.paused = false;
+        this.controlPopupOpen = false;
+        this.leaderboardOpen = false;
+        this.activeMicroTip = null;
+        this.left = false;
+        this.right = false;
+        this.padPointer = false;
+        this.outCtrl.skipTutorialRun(this.model);
         this.lastPhase = this.model.phase;
         this.readyRendered = false;
         this.renderDirty = true;
@@ -606,6 +645,7 @@ export class ZombieGateGame extends Component {
         const handled = this.outCtrl.handleAction(id, {
             onToggleLeaderboard: () => { void this.toggleLeaderboard(); },
             onStartRun: (blessingId) => { this.startRogueliteRun(blessingId); },
+            onStartTutorial: () => { this.startTutorialRun(); },
             onToggleControlMode: () => {
                 const next = this.controlMode === 'buttons' ? 'gesture' : 'buttons';
                 this.setControlMode(next);
@@ -752,6 +792,15 @@ export class ZombieGateGame extends Component {
             }).node;
             this.controlCloseHitNode.active = false;
         }
+        if (!this.tutSkipHitNode?.isValid) {
+            this.tutSkipHitNode = createClickButton(this.node, {
+                name: 'TutSkipHit',
+                width: TUTORIAL_SKIP_UI.w + 16,
+                height: TUTORIAL_SKIP_UI.h + 16,
+                onClick: () => { this.skipTutorialRun(); },
+            }).node;
+            this.tutSkipHitNode.active = false;
+        }
         for (let i = 0; i < 3; i++) {
             const idx = i as 0 | 1 | 2;
             if (!this.skillHitNodes[idx]?.isValid) {
@@ -817,6 +866,13 @@ export class ZombieGateGame extends Component {
             placeUiButton(this.controlCloseHitNode, hit.cx, hit.cy, W, h);
             this.bringHitFront(this.controlCloseHitNode, popup);
         }
+        const showTutSkip = this.bootDone && this.model.phase === 'playing' && this.model.tutorialMode && !this.isFrozen() && !this.leaderboardOpen;
+        if (this.tutSkipHitNode?.isValid) {
+            const skip = tutorialSkipHit();
+            this.syncHitSize(this.tutSkipHitNode, TUTORIAL_SKIP_UI.w + 16, TUTORIAL_SKIP_UI.h + 16);
+            placeUiButton(this.tutSkipHitNode, skip.cx, skip.cy, W, h);
+            this.bringHitFront(this.tutSkipHitNode, showTutSkip);
+        }
         const canSkill = this.bootDone && this.model.phase === 'playing' && !this.leaderboardOpen && !this.isFrozen();
         for (let i = 0; i < 3; i++) {
             const node = this.skillHitNodes[i];
@@ -844,6 +900,7 @@ export class ZombieGateGame extends Component {
             controlMode: this.controlMode,
             controlPopupOpen: this.controlPopupOpen,
             paused: this.paused,
+            microTip: this.activeMicroTip,
         };
     }
 
@@ -1015,14 +1072,42 @@ export class ZombieGateGame extends Component {
         if (!this.isFrozen()) {
             this.model.tick(dt);
             this.audio.consume(this.model.drainSfxEvents());
+            if (this.activeMicroTip) {
+                this.activeMicroTip.timer = Math.max(0, this.activeMicroTip.timer - step);
+                if (this.activeMicroTip.timer <= 0) {
+                    this.activeMicroTip = null;
+                    this.renderDirty = true;
+                }
+            }
+            if (!this.activeMicroTip && !this.model.tutorialMode && this.model.phase === 'playing') {
+                const cand = evaluateCombatMicroTip(
+                    this.model,
+                    this.meta.getState().tutorial.seenTips,
+                    this.controlMode,
+                );
+                if (cand) {
+                    this.activeMicroTip = {
+                        id: cand.id,
+                        text: cand.text,
+                        accent: cand.accent,
+                        timer: cand.duration,
+                        maxTimer: cand.duration,
+                    };
+                    this.meta.markTutorialTipSeen(cand.id);
+                    this.renderDirty = true;
+                }
+            }
         }
         if (this.model.phase !== this.lastPhase) {
             if (this.model.phase === 'won' || this.model.phase === 'lost') {
-                const { highestClearedStage } = this.outCtrl.recordRunResult(this.model);
-                void this.leaderboard.saveRunProgress({
-                    clearedStages: this.model.phase === 'won' ? highestClearedStage : undefined,
-                    dailyScore: Math.floor(this.model.score),
-                });
+                this.activeMicroTip = null;
+                const { highestClearedStage, isTutorial } = this.outCtrl.recordRunResult(this.model);
+                if (!isTutorial) {
+                    void this.leaderboard.saveRunProgress({
+                        clearedStages: this.model.phase === 'won' ? highestClearedStage : undefined,
+                        dailyScore: Math.floor(this.model.score),
+                    });
+                }
             }
             if (!this.inCombat()) {
                 this.paused = false;
@@ -1080,6 +1165,9 @@ export class ZombieGateGame extends Component {
             && !this.model.feverActive
             && this.model.focusTimer <= 0
             && this.model.shieldTimer <= 0
+            && !this.model.tutorialMode
+            && !this.activeMicroTip
+            && !(this.model.stage === 1 && this.model.elapsed <= 2.9)
             && !this.renderDirty
         ) {
             const sig = combatHudFrameSignature(this.model, movePadState, hudState, this.playHeight);
@@ -1116,6 +1204,10 @@ export class ZombieGateGame extends Component {
         if (this.artReady && this.loadDisplay >= 0.995 && elapsed >= LOAD_UI.minMs) {
             this.loadDisplay = 1;
             this.bootDone = true;
+            if (this.outCtrl.shouldAutoStartTutorial()) {
+                this.startTutorialRun();
+                return;
+            }
             this.renderDirty = true;
             this.readyRendered = false;
             this.layoutLeaderboardHitNodes();
@@ -1212,10 +1304,18 @@ export class ZombieGateGame extends Component {
                 this.togglePause();
                 return;
             }
-            const lb = leaderboardButtonHit();
-            if (x >= lb.x0 && x <= lb.x1 && y >= lb.y0 && y <= lb.y1) {
-                void this.toggleLeaderboard();
-                return;
+            if (this.model.tutorialMode && this.model.phase === 'playing') {
+                const skip = tutorialSkipHit();
+                if (x >= skip.x0 && x <= skip.x1 && y >= skip.y0 && y <= skip.y1) {
+                    this.skipTutorialRun();
+                    return;
+                }
+            } else if (!this.model.tutorialMode) {
+                const lb = leaderboardButtonHit();
+                if (x >= lb.x0 && x <= lb.x1 && y >= lb.y0 && y <= lb.y1) {
+                    void this.toggleLeaderboard();
+                    return;
+                }
             }
             if (this.model.phase === 'playing') {
                 for (let i = 0; i < 3; i++) {
@@ -1346,6 +1446,22 @@ export class ZombieGateGame extends Component {
         return false;
     }
 
+    private hitCombatChrome(x: number, y: number): boolean {
+        if (this.hitAnySkillBar(x, y)) return true;
+        const ctrl = controlIconHit();
+        if (x >= ctrl.x0 && x <= ctrl.x1 && y >= ctrl.y0 && y <= ctrl.y1) return true;
+        const pause = pauseIconHit();
+        if (x >= pause.x0 && x <= pause.x1 && y >= pause.y0 && y <= pause.y1) return true;
+        if (this.model.tutorialMode) {
+            const skip = tutorialSkipHit();
+            if (x >= skip.x0 && x <= skip.x1 && y >= skip.y0 && y <= skip.y1) return true;
+        } else {
+            const lb = leaderboardButtonHit();
+            if (x >= lb.x0 && x <= lb.x1 && y >= lb.y0 && y <= lb.y1) return true;
+        }
+        return false;
+    }
+
     private inHeroPreviewViewport(x: number, y: number): boolean {
         if (!this.bootDone || this.inCombat() || this.leaderboardOpen || this.outCtrl.settingsOpen || this.outCtrl.stagesOpen || this.outCtrl.archiveOpen) return false;
         if (this.outCtrl.heroDetailOpen || this.outCtrl.weaponDetailOpen || this.outCtrl.page === 'hero-detail' || this.outCtrl.page === 'weapon-detail') {
@@ -1405,7 +1521,7 @@ export class ZombieGateGame extends Component {
             this.pressLaneDir(pad === 'left' ? -1 : 1);
             return;
         }
-        if (this.hitAnySkillBar(p.x, p.y)) return;
+        if (this.hitCombatChrome(p.x, p.y)) return;
         this.move(p.x);
     }
     private onTouchMove(e: EventTouch) {
@@ -1461,7 +1577,10 @@ export class ZombieGateGame extends Component {
             this.left = false;
             this.right = false;
             this.pressLaneDir(pad === 'left' ? -1 : 1);
+            return;
         }
+        if (this.hitCombatChrome(p.x, p.y)) return;
+        this.move(p.x);
     }
     private onMouseMove(e: EventMouse) {
         const p = this.pointerToCompose(e.getUILocation());

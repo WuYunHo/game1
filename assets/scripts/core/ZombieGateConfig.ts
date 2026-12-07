@@ -516,7 +516,7 @@ export const BATTLE_CONFIG: BattleConfig = Object.freeze({
         fallbackPair: Object.freeze(['add1', 'sub3'] as const),
         shootable: Object.freeze({
             enabled: true,
-            hitsPerStep: 18,
+            hitsPerStep: 6,
             maxUpgrades: 3,
             promoteToMulAt: 5,
             maxSquadDamageScale: 2,

@@ -8,6 +8,8 @@ import {
     awakenMetaWeapon,
     buildRunConfigFromMeta,
     claimAchievementMilestone,
+    completeMetaTutorial,
+    completeMetaTutorialGuide,
     createDefaultMetaSave,
     equipMetaWeapon,
     getArmoryDef,
@@ -20,6 +22,7 @@ import {
     getTalentDef,
     getWeaponAwakenLevel,
     getWeaponLevel,
+    markMetaTutorialTipSeen,
     respecMetaTalents,
     rollBlessingOffer,
     sanitizeMetaSave,
@@ -46,6 +49,7 @@ import {
     type RunSummaryInput,
     type SeedMode,
     type TalentId,
+    type TutorialTipId,
     type WeaponId,
 } from './index';
 
@@ -299,5 +303,30 @@ export class MetaProgressService {
         this.state = nextSave;
         this.saveToStorage();
         return settlement;
+    }
+
+    completeTutorial(opts: { skipped?: boolean; grantReward?: boolean } = {}): { state: MetaSave; rewardRice: number } {
+        const res = completeMetaTutorial(this.state, opts);
+        this.state = res.save;
+        this.saveToStorage();
+        return { state: this.state, rewardRice: res.rewardRice };
+    }
+
+    completeTutorialGuide(): MetaSave {
+        const next = completeMetaTutorialGuide(this.state);
+        if (next !== this.state) {
+            this.state = next;
+            this.saveToStorage();
+        }
+        return this.state;
+    }
+
+    markTutorialTipSeen(tipId: TutorialTipId): MetaSave {
+        const next = markMetaTutorialTipSeen(this.state, tipId);
+        if (next !== this.state) {
+            this.state = next;
+            this.saveToStorage();
+        }
+        return this.state;
     }
 }

@@ -1501,6 +1501,7 @@ export function bottomNav(
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
     clock = 0,
+    meta?: MetaSave,
 ) {
     if (activePage === 'blessing' || activePage === 'results' || activePage === 'hero-detail' || activePage === 'weapon-detail') return;
     const botOff = safe.bottom;
@@ -1680,6 +1681,32 @@ export function bottomNav(
                 2.15 * compactScale,
             );
             shadowText(cmds, `nav-${page}-txt`, x, cy + 15, label, 15, hot ? COLORS.ink : '#d4d6dc');
+        }
+
+        // First-time weapon unlock visual cue when player reaches 2+ VISA cores with only starter weapon unlocked
+        if (
+            page === 'weapons'
+            && !active
+            && meta
+            && meta.tutorial?.completed
+            && meta.visaCores >= 2
+            && meta.unlockedWeapons.length <= 1
+        ) {
+            const dotX = Math.round(x + navW * 0.5 - 24);
+            const dotY = Math.round(dockY - 26);
+            cmds.push({
+                id: 'nav-weapons-new-bg',
+                kind: 'rect',
+                x: dotX,
+                y: dotY,
+                w: 58,
+                h: 20,
+                fill: '#6e4910',
+                stroke: CYBER.gold,
+                line: 2,
+                radius: 0,
+            });
+            text(cmds, 'nav-weapons-new-txt', dotX, dotY, '可解锁!', 11, '#fff6d6');
         }
 
         hits.push({

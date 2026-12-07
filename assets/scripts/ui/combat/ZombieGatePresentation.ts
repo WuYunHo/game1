@@ -28,12 +28,17 @@ import {
 import {
     PX_OUTLINE, pushCyberPixelOctagon, pushCyberPixelPlate,
 } from '../CyberPixelPrimitives';
+import type { ActiveMicroTip } from '../../core/TutorialFlow';
+import {
+    drawCombatMicroTip, drawOpeningLaneHint, drawTutorialCombatOverlay, tutorialSkipHit,
+} from './TutorialOverlay';
 
-export type { LeaderboardRowView, LeaderboardTab, ControlMode, SafeAreaInsets };
+export type { LeaderboardRowView, LeaderboardTab, ControlMode, SafeAreaInsets, ActiveMicroTip };
 export {
     leaderboardButtonHit, leaderboardCloseHit, leaderboardTabHit, leaderboardPagerHit,
     leaderboardViewportRect, hitMovePad, movePadHit,
     controlIconHit, pauseIconHit, controlOptionHit, controlCloseHit,
+    tutorialSkipHit,
     getSafeAreaInsets, setSafeAreaInsets,
 };
 
@@ -256,6 +261,7 @@ export type CombatHudViewState = {
     controlMode: ControlMode;
     controlPopupOpen: boolean;
     paused: boolean;
+    microTip?: ActiveMicroTip | null;
 };
 
 export function composeZombieGate(
@@ -1350,41 +1356,45 @@ function drawHud(
 
     drawStationRail(cmds, model, topOff);
 
-    // Compact floating Cyberpunk Pixel-Octagonal Leaderboard key tucked cleanly under avatar
-    const boardBtn = leaderboardButtonHit(undefined, undefined, safe);
-    const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
-        && hover.y >= boardBtn.y0 && hover.y <= boardBtn.y1);
-    const bdSize = boardHot || boardOpen ? LB_UI.buttonW + 4 : LB_UI.buttonW;
-    pushCyberPixelOctagon(cmds, 'hudBoardOrb', {
-        x: boardBtn.cx,
-        y: boardBtn.cy,
-        w: bdSize,
-        h: bdSize,
-        fill: boardOpen ? '#344c54' : '#383a42',
-        rim: boardHot || boardOpen ? '#5ce6f0' : '#f5d882',
-        rimBR: boardHot || boardOpen ? '#f5d882' : '#989ba3',
-        hiColor: '#fff6d6',
-        lipColor: '#202126',
-        lipHeight: 3,
-        pixel: 3,
-        steps: 2,
-    });
-    pushFloatText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '榜', 18, boardHot || boardOpen ? '#5ce6f0' : '#f5d882');
+    // Compact floating Cyberpunk Pixel-Octagonal Leaderboard key tucked cleanly under avatar (hidden during tutorial)
+    if (!model.tutorialMode) {
+        const boardBtn = leaderboardButtonHit(undefined, undefined, safe);
+        const boardHot = !!(hover && hover.x >= boardBtn.x0 && hover.x <= boardBtn.x1
+            && hover.y >= boardBtn.y0 && hover.y <= boardBtn.y1);
+        const bdSize = boardHot || boardOpen ? LB_UI.buttonW + 4 : LB_UI.buttonW;
+        pushCyberPixelOctagon(cmds, 'hudBoardOrb', {
+            x: boardBtn.cx,
+            y: boardBtn.cy,
+            w: bdSize,
+            h: bdSize,
+            fill: boardOpen ? '#344c54' : '#383a42',
+            rim: boardHot || boardOpen ? '#5ce6f0' : '#f5d882',
+            rimBR: boardHot || boardOpen ? '#f5d882' : '#989ba3',
+            hiColor: '#fff6d6',
+            lipColor: '#202126',
+            lipHeight: 3,
+            pixel: 3,
+            steps: 2,
+        });
+        pushFloatText(cmds, 'hudBoardText', boardBtn.cx, boardBtn.cy, '榜', 18, boardHot || boardOpen ? '#5ce6f0' : '#f5d882');
+    }
 
     if (inCombat && !boardOpen) {
         drawCombatUtilityIcons(cmds, hover, combatHud);
-        const spdMul = model.speedMultiplier;
-        const spdColor = spdMul >= 1.5 ? '#ff668c' : spdMul >= 1.25 ? '#f5d882' : '#5ce6f0';
-        cmds.push({
-            id: 'hudSpeedPill', kind: 'rect',
-            x: 124 + leftOff, y: 112 + topOff, w: 76, h: 24,
-            fill: '#33343a', stroke: PX_OUTLINE, line: 3, radius: 0, alpha: 0.90,
-        });
-        cmds.push({
-            id: 'hudSpeedBar', kind: 'rect',
-            x: 88 + leftOff, y: 112 + topOff, w: 4, h: 24, fill: spdColor, radius: 0,
-        });
-        pushFloatText(cmds, 'hudSpeedText', 126 + leftOff, 112 + topOff, `×${spdMul.toFixed(1)}`, 14, spdColor);
+        if (!model.tutorialMode) {
+            const spdMul = model.speedMultiplier;
+            const spdColor = spdMul >= 1.5 ? '#ff668c' : spdMul >= 1.25 ? '#f5d882' : '#5ce6f0';
+            cmds.push({
+                id: 'hudSpeedPill', kind: 'rect',
+                x: 124 + leftOff, y: 112 + topOff, w: 76, h: 24,
+                fill: '#33343a', stroke: PX_OUTLINE, line: 3, radius: 0, alpha: 0.90,
+            });
+            cmds.push({
+                id: 'hudSpeedBar', kind: 'rect',
+                x: 88 + leftOff, y: 112 + topOff, w: 4, h: 24, fill: spdColor, radius: 0,
+            });
+            pushFloatText(cmds, 'hudSpeedText', 126 + leftOff, 112 + topOff, `×${spdMul.toFixed(1)}`, 14, spdColor);
+        }
 
         if (model.feverActive || model.combo >= 3) {
             const comboText = model.feverActive
@@ -1406,7 +1416,7 @@ function drawHud(
             pushFloatText(cmds, 'hudComboText', stageCenterX, 106 + topOff, comboText, 15, model.feverActive ? '#fff4cc' : '#00f0ff');
         }
 
-        const alertText = combatAlertText(model);
+        const alertText = model.tutorialMode ? null : combatAlertText(model);
         if (alertText) {
             cmds.push({
                 id: 'hudAlertOl', kind: 'rect',
@@ -1429,6 +1439,15 @@ function drawHud(
         && !combatHud.controlPopupOpen
         && combatHud.controlMode === 'buttons';
     if (showPads) drawMovePad(cmds, hover, movePad);
+
+    if (model.phase === 'playing' && !boardOpen && !combatHud.paused && !combatHud.controlPopupOpen) {
+        if (model.tutorialMode) {
+            drawTutorialCombatOverlay(cmds, model, H, combatHud.controlMode, hover, skillButtonHit, safe);
+        } else {
+            drawOpeningLaneHint(cmds, model, H, combatHud.controlMode, safe);
+            drawCombatMicroTip(cmds, combatHud.microTip, safe);
+        }
+    }
 }
 
 function combatAlertText(model: ZombieGateModel): string | null {
@@ -1477,11 +1496,15 @@ export function combatHudFrameSignature(
     const safe = getSafeAreaInsets();
     const sqSig = model.squadDeltaFx ? `${model.squadDeltaFx.burstId}:${Math.round(model.squadDeltaFx.timer * 15)}` : '';
     const wpSig = model.weaponFx ? `${model.weaponFx.burstId}:${Math.round(model.weaponFx.timer * 15)}` : '';
+    const tutSig = model.tutorialMode
+        ? `t:${model.tutorialStep}:${model.tutorialWaitingAction ? 1 : 0}:${Math.round(model.clock * 20)}:${model.playerCol}`
+        : (model.stage === 1 && model.elapsed <= 2.9 ? `o:${Math.round(model.elapsed * 10)}` : '');
+    const tipSig = combatHud.microTip ? `mt:${combatHud.microTip.id}:${Math.round(combatHud.microTip.timer * 10)}` : '';
     return [
         playH, safe.top, safe.bottom, safe.left, safe.right,
         model.phase, model.stage, model.unitCount, model.weaponTier,
         model.score, model.kills, model.speedMultiplier.toFixed(1),
-        railPx, feverKey, alert, sqSig, wpSig,
+        railPx, feverKey, alert, sqSig, wpSig, tutSig, tipSig,
         fState, Math.round(Math.max(0, Math.min(1, fRatio)) * barW),
         sState, Math.round(Math.max(0, Math.min(1, sRatio)) * barW),
         Math.floor(model.waveCharge), model.waveFxTimer > 0 ? 1 : 0, Math.round(Math.min(1, model.waveCharge / wMax) * barW),
@@ -1947,7 +1970,7 @@ function drawControlPopup(
     });
 
     drawControlOption(cmds, 0, 'buttons', '按键操作', '右侧换道键 · 按住连跳一格', mode === 'buttons', hover);
-    drawControlOption(cmds, 1, 'gesture', '手势操作', '手指左右滑动 · 跟指换格', mode === 'gesture', hover);
+    drawControlOption(cmds, 1, 'gesture', '手势操作', '拖动或点击左/中/右车道换道', mode === 'gesture', hover);
 
     const close = controlCloseHit(H);
     const closeHot = !!(hover && hover.x >= close.x0 && hover.x <= close.x1

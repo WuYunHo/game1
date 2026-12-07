@@ -8,6 +8,16 @@ export const VISA_CHARGE_MAX = 3;
 export const VISA_CHARGE_MIN_ELAPSED = 12;
 export const VISA_CHARGE_MIN_KILLS = 5;
 export const BLESSING_REROLL_RICE = 15;
+export const TUTORIAL_REWARD_RICE = 60;
+export const TUTORIAL_TIP_IDS: readonly string[] = Object.freeze([
+    'blessing_intro',
+    'guardian_choice',
+    'rusher_dash',
+    'spitter_proj',
+    'elite_king',
+    'weapon_unlock_ready',
+    'control_hint',
+]);
 
 export const HERO_MAX_LEVEL = 5;
 export const HERO_UPGRADE_RICE_COSTS: readonly number[] = Object.freeze([45, 95, 160, 240]);

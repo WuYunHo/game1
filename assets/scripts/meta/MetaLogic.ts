@@ -2,7 +2,7 @@ import { BATTLE_CONFIG } from '../core/ZombieGateConfig';
 import type { RunModifiers } from '../core/ZombieGateModel';
 import {
     ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
-    HERO_DEFS, TALENT_DEFS, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
+    HERO_DEFS, TALENT_DEFS, TUTORIAL_REWARD_RICE, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
 } from './MetaDefs';
 import {
     cloneMetaSave, getArmoryDef, getBlessingDef, getHeroAwakenCost, getHeroAwakenLevel,
@@ -14,7 +14,7 @@ import {
 } from './MetaSave';
 import type {
     AchievementId, AffixId, BlessingDef, BlessingId, HeroId, MetaActionResult, MetaOverview,
-    MetaSave, RunConfig, RunSettlement, RunSummaryInput, SeedMode, TalentId, WeaponId,
+    MetaSave, RunConfig, RunSettlement, RunSummaryInput, SeedMode, TalentId, TutorialTipId, WeaponId,
 } from './MetaTypes';
 
 export function upgradeMetaTalent(save: MetaSave, id: TalentId): MetaActionResult {
@@ -666,5 +666,48 @@ export function claimAchievementMilestone(save: MetaSave, needCount: number): Me
     next.stats.totalRiceEarned += def.rewardRice;
     next.stats.totalVisaEarned += def.rewardVisa;
     return { ok: true, save: next };
+}
+
+export function shouldAutoLaunchTutorial(save: MetaSave): boolean {
+    return !save.tutorial?.completed && save.stats.runs === 0 && save.highestClearedStage === 0;
+}
+
+export function shouldGuidePostTutorialMeta(save: MetaSave): boolean {
+    return Boolean(save.tutorial?.completed && !save.tutorial?.skipped && !save.tutorial?.metaGuided);
+}
+
+export function completeMetaTutorial(
+    save: MetaSave,
+    opts: { skipped?: boolean; grantReward?: boolean } = {},
+): { save: MetaSave; rewardRice: number } {
+    const next = cloneMetaSave(save);
+    next.tutorial.completed = true;
+    if (opts.skipped) {
+        next.tutorial.skipped = true;
+        next.tutorial.metaGuided = true;
+    }
+    let rewardRice = 0;
+    if (opts.grantReward && !next.tutorial.rewardClaimed) {
+        rewardRice = TUTORIAL_REWARD_RICE;
+        next.tutorial.rewardClaimed = true;
+        next.rice += rewardRice;
+        next.stats.totalRiceEarned += rewardRice;
+    }
+    return { save: next, rewardRice };
+}
+
+export function completeMetaTutorialGuide(save: MetaSave): MetaSave {
+    if (save.tutorial?.metaGuided) return save;
+    const next = cloneMetaSave(save);
+    next.tutorial.completed = true;
+    next.tutorial.metaGuided = true;
+    return next;
+}
+
+export function markMetaTutorialTipSeen(save: MetaSave, tipId: TutorialTipId): MetaSave {
+    if (save.tutorial?.seenTips?.indexOf(tipId) >= 0) return save;
+    const next = cloneMetaSave(save);
+    next.tutorial.seenTips.push(tipId);
+    return next;
 }
 

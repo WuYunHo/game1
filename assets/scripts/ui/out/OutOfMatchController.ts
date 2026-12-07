@@ -1,8 +1,9 @@
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import type { MetaProgressService } from '../../meta/MetaProgressService';
 import type {
-    ArchiveTab, HeroModelVersion, HeroTab, OutOfMatchFeedbackEvent, OutOfMatchPage,
-    OutOfMatchState, UpgradeCelebrationKind, UpgradeCelebrationState,
+    ArchiveTab, HelpTab, HeroModelVersion, HeroTab, MetaGuideStep, OutOfMatchFeedbackEvent,
+    OutOfMatchPage, OutOfMatchState, TutorialResultSummary, UpgradeCelebrationKind,
+    UpgradeCelebrationState,
 } from './OutOfMatchTypes';
 import {
     DEFAULT_PIXEL_QUALITY, controlModeLabel, pixelQualityLabel,
@@ -21,6 +22,8 @@ import {
     getWeaponAwakenLevel,
     getWeaponLevel,
     isWeaponUnlocked,
+    shouldAutoLaunchTutorial,
+    shouldGuidePostTutorialMeta,
     STAGES_PER_CHAPTER,
     type AffixId,
     type BlessingDef,
@@ -34,6 +37,7 @@ import {
 export type OutOfMatchActionHooks = {
     onToggleLeaderboard?: () => void;
     onStartRun?: (blessingId: BlessingId | null) => void;
+    onStartTutorial?: (isReplay: boolean) => void;
     onToggleControlMode?: () => ControlMode;
     onCyclePixelQuality?: () => PixelQuality;
     onToggleHeroModelVersion?: () => HeroModelVersion;
@@ -69,6 +73,9 @@ export class OutOfMatchController {
     previewPitch: number;
     previewUserRotated = false;
     archiveTab: ArchiveTab = 'ach';
+    helpTab: HelpTab = 'basics';
+    metaGuideStep: MetaGuideStep = null;
+    tutorialResult: TutorialResultSummary | null = null;
     blessingOffer: BlessingDef[] = [];
     activeRunContext: ActiveRunContext | null = null;
     lastSettlement: RunSettlement | null = null;
@@ -170,6 +177,9 @@ export class OutOfMatchController {
         }
         if (!inCombat) {
             this.showcaseClock += dt;
+            if (this.metaGuideStep !== null) {
+                dirty = true;
+            }
             if (this.isTurntablePage() && !previewDragging && !this.previewUserRotated) {
                 this.previewYaw = (this.previewYaw + dt * 22) % 360;
             }
@@ -208,6 +218,10 @@ export class OutOfMatchController {
             previewHeroId: this.previewHeroId,
             previewWeaponId: this.previewWeaponId,
             archiveTab: this.archiveTab,
+            helpTab: this.helpTab,
+            metaGuideStep: this.metaGuideStep,
+            tutorialResult: this.tutorialResult,
+            lastDeathCause: model.lastDeathCause,
             meta: save,
             blessingOffer: this.blessingOffer,
             lastSettlement: this.lastSettlement,
@@ -229,6 +243,50 @@ export class OutOfMatchController {
         };
     }
 
+    shouldAutoStartTutorial(): boolean {
+        return shouldAutoLaunchTutorial(this.meta.getState());
+    }
+
+    startTutorialRun(model: ZombieGateModel) {
+        const save = this.meta.getState();
+        const heroDef = getHeroDef(save.selectedHero);
+        const weaponDef = getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
+        this.activeRunContext = null;
+        this.tutorialResult = null;
+        this.metaGuideStep = null;
+        this.lobbyInfoOpen = false;
+        this.settingsOpen = false;
+        this.stagesOpen = false;
+        this.archiveOpen = false;
+        this.heroDetailOpen = false;
+        this.weaponDetailOpen = false;
+        this.resetConfirmPending = false;
+        this.toastText = '';
+        this.toastTimer = 0;
+        this.upgradeFx = null;
+        model.startTutorial({
+            runMods: {
+                heroId: heroDef.id,
+                heroName: heroDef.name,
+                heroAsset: heroDef.asset,
+                weaponId: weaponDef.id,
+                weaponName: weaponDef.name,
+                weaponAsset: weaponDef.asset,
+                weaponColor: weaponDef.color,
+            },
+        });
+    }
+
+    skipTutorialRun(model: ZombieGateModel) {
+        this.meta.completeTutorial({ skipped: true, grantReward: false });
+        model.tutorialMode = false;
+        model.phase = 'ready';
+        this.metaGuideStep = null;
+        this.tutorialResult = null;
+        this.page = 'lobby';
+        this.showToast('已跳过新手教学（可在「设置」中随时重温）');
+    }
+
     startRun(model: ZombieGateModel, blessingId: BlessingId | null) {
         const save = this.meta.getState();
         const cfg = this.meta.buildRunConfig(blessingId);
@@ -238,6 +296,7 @@ export class OutOfMatchController {
             affixes: save.activeAffixes.slice(),
             blessingId: cfg.blessingId,
         };
+        this.tutorialResult = null;
         this.lobbyInfoOpen = false;
         this.settingsOpen = false;
         this.stagesOpen = false;
@@ -251,7 +310,34 @@ export class OutOfMatchController {
         model.start(cfg.stage, { runMods: cfg.runMods });
     }
 
-    recordRunResult(model: ZombieGateModel): { settlement: RunSettlement; highestClearedStage: number } {
+    recordRunResult(model: ZombieGateModel): {
+        settlement: RunSettlement | null;
+        highestClearedStage: number;
+        isTutorial?: boolean;
+        tutorialRewardRice?: number;
+    } {
+        if (model.tutorialMode) {
+            const { state: updated, rewardRice } = this.meta.completeTutorial({
+                skipped: false,
+                grantReward: true,
+            });
+            this.lastSettlement = null;
+            this.tutorialResult = {
+                rewardRice,
+                isFirstCompletion: rewardRice > 0 && shouldGuidePostTutorialMeta(updated),
+                kills: model.kills,
+                peakUnits: model.peakUnits,
+                elapsed: model.elapsed,
+            };
+            this.page = 'results';
+            return {
+                settlement: null,
+                highestClearedStage: updated.highestClearedStage,
+                isTutorial: true,
+                tutorialRewardRice: rewardRice,
+            };
+        }
+        this.tutorialResult = null;
         const ctx = this.activeRunContext ?? {
             stage: model.stage,
             heroId: this.meta.getState().selectedHero,
@@ -273,7 +359,7 @@ export class OutOfMatchController {
         const updated = this.meta.getState();
         this.stagePage = Math.floor((updated.selectedStage - 1) / STAGES_PER_CHAPTER);
         this.page = 'results';
-        return { settlement, highestClearedStage: updated.highestClearedStage };
+        return { settlement, highestClearedStage: updated.highestClearedStage, isTutorial: false };
     }
 
     private executeHeroUpgrade(heroId: HeroId, hooks: OutOfMatchActionHooks) {
@@ -467,7 +553,57 @@ export class OutOfMatchController {
             return false;
         }
 
+        if (id === 'tutorial-go-upgrade') {
+            this.tutorialResult = null;
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
+            this.upgradeFx = null;
+            const save = this.meta.getState();
+            const canBuyStart = (save.talents.squad_start ?? 0) === 0 && save.rice >= 35;
+            if (canBuyStart) {
+                this.page = 'heroes';
+                this.heroTab = 'talents';
+                this.metaGuideStep = 'talent-upgrade';
+            } else {
+                this.page = 'lobby';
+                this.metaGuideStep = 'start-stage1';
+            }
+            return false;
+        }
+        if (id === 'tutorial-skip-meta') {
+            this.meta.completeTutorialGuide();
+            this.metaGuideStep = null;
+            this.tutorialResult = null;
+            this.page = 'lobby';
+            this.showToast('新手引导已完成，自由探索深海吧！');
+            return false;
+        }
+        if (id === 'replay-tutorial' || id === 'setting-tutorial') {
+            this.settingsOpen = false;
+            this.stagesOpen = false;
+            this.archiveOpen = false;
+            this.heroDetailOpen = false;
+            this.weaponDetailOpen = false;
+            this.tutorialResult = null;
+            this.metaGuideStep = null;
+            if (hooks.onStartTutorial) {
+                hooks.onStartTutorial(true);
+                return true;
+            }
+            return false;
+        }
+        if (id === 'help-tab-basics' || id === 'help-tab-combat' || id === 'help-tab-meta') {
+            this.helpTab = id.slice('help-tab-'.length) as HelpTab;
+            return false;
+        }
+
         if (id === 'lobby' || id === 'help') {
+            if (id === 'lobby' && this.metaGuideStep === 'go-lobby') {
+                this.metaGuideStep = 'start-stage1';
+            }
             this.page = id;
             this.settingsOpen = false;
             this.stagesOpen = false;
@@ -639,12 +775,18 @@ export class OutOfMatchController {
             this.executeWeaponAwaken(this.previewWeaponId, hooks);
         } else if (id === 'back-lobby' || id === 'help-close' || id === 'result-home') {
             this.page = 'lobby';
+            this.tutorialResult = null;
             this.settingsOpen = false;
             this.stagesOpen = false;
             this.archiveOpen = false;
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'start-flow' || id === 'result-retry') {
+            if (this.metaGuideStep === 'start-stage1') {
+                this.meta.completeTutorialGuide();
+                this.metaGuideStep = null;
+            }
+            this.tutorialResult = null;
             this.blessingOffer = this.meta.rollOffer();
             this.page = 'blessing';
             this.upgradeFx = null;
@@ -653,18 +795,25 @@ export class OutOfMatchController {
             if (res.ok && res.offer) this.blessingOffer = res.offer;
             this.showToast(res.message);
         } else if (id === 'skip-blessing') {
+            this.meta.markTutorialTipSeen('blessing_intro');
             hooks.onStartRun?.(null);
             return true;
         } else if (id.indexOf('pick-blessing-') === 0) {
             const idx = Number(id.slice('pick-blessing-'.length));
             const chosen = this.blessingOffer[idx];
+            this.meta.markTutorialTipSeen('blessing_intro');
             hooks.onStartRun?.(chosen ? chosen.id : null);
             return true;
         } else if (id.indexOf('upgrade-talent-') === 0) {
             const tid = id.slice('upgrade-talent-'.length) as TalentId;
             const res = this.meta.upgradeTalent(tid);
             this.showToast(res.message);
-            if (!res.ok) hooks.onFeedback?.({ type: 'error' });
+            if (!res.ok) {
+                hooks.onFeedback?.({ type: 'error' });
+            } else if (this.metaGuideStep === 'talent-upgrade' && tid === 'squad_start') {
+                this.metaGuideStep = 'go-lobby';
+                this.showToast('强化成功！以后每局开局 +1 伙伴');
+            }
         } else if (id.indexOf('awaken-talent-') === 0) {
             const tid = id.slice('awaken-talent-'.length) as TalentId;
             const res = this.meta.awakenTalent(tid);
@@ -777,6 +926,8 @@ export class OutOfMatchController {
                 const res = this.meta.reset();
                 this.resetConfirmPending = false;
                 this.lastSettlement = null;
+                this.tutorialResult = null;
+                this.metaGuideStep = null;
                 this.syncFromSave();
                 this.showToast(res.message);
             }

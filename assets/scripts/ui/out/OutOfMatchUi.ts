@@ -2,15 +2,17 @@ import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { createDefaultMetaSave } from '../../meta/index';
 import { resolveSafeArea } from '../SafeArea';
 import {
-    OUT_UI, type ArchiveTab, type HeroModelVersion, type HeroTab, type HeroViewportRect,
-    type MatchResult, type OutOfMatchFeedbackEvent, type OutOfMatchHit, type OutOfMatchPage,
-    type OutOfMatchState, type UpgradeCelebrationKind, type UpgradeCelebrationState,
+    OUT_UI, type ArchiveTab, type HelpTab, type HeroModelVersion, type HeroTab, type HeroViewportRect,
+    type MatchResult, type MetaGuideStep, type OutOfMatchFeedbackEvent, type OutOfMatchHit,
+    type OutOfMatchPage, type OutOfMatchState, type TutorialResultSummary,
+    type UpgradeCelebrationKind, type UpgradeCelebrationState,
 } from './OutOfMatchTypes';
 import {
     bottomNav, COLORS, detailShowcaseViewport, drawBackdrop, framePlaque, heroShowcaseViewport,
     isWeaponMainScreen, resolveHeroTab, shadowText, topBar, weaponShowcaseViewport,
 } from './OutOfMatchWidgets';
 import { drawUpgradeCelebrationFx } from './UpgradeFxOverlay';
+import { drawMetaTutorialSpotlight } from './TutorialOutOverlay';
 import { lobbyPage } from './pages/LobbyPage';
 import { blessingPage } from './pages/BlessingPage';
 import { heroRosterPage, talentsPage } from './pages/HeroesPage';
@@ -21,8 +23,8 @@ import { archiveModal, helpPage, resultsPage, settingsModal, settingsPage } from
 
 export { OUT_UI, detailShowcaseViewport, heroShowcaseViewport, weaponShowcaseViewport };
 export type {
-    ArchiveTab, HeroModelVersion, HeroTab, HeroViewportRect, MatchResult,
-    OutOfMatchFeedbackEvent, OutOfMatchHit, OutOfMatchPage, OutOfMatchState,
+    ArchiveTab, HelpTab, HeroModelVersion, HeroTab, HeroViewportRect, MatchResult, MetaGuideStep,
+    OutOfMatchFeedbackEvent, OutOfMatchHit, OutOfMatchPage, OutOfMatchState, TutorialResultSummary,
     UpgradeCelebrationKind, UpgradeCelebrationState,
 };
 
@@ -64,7 +66,7 @@ export function composeOutOfMatchUi(
 
     drawBackdrop(cmds, baseState, h, clock, safe);
     topBar(cmds, hitTargets, hover, meta, basePage, safe, Boolean(state.settingsOpen), stagesOpen, archiveOpen);
-    bottomNav(cmds, hitTargets, hover, basePage, state.heroTab, h, safe, clock);
+    bottomNav(cmds, hitTargets, hover, basePage, state.heroTab, h, safe, clock, meta);
 
     const heroTab = resolveHeroTab(basePage, state.heroTab);
     if (isWeaponMainScreen(basePage, state.heroTab)) {
@@ -97,7 +99,7 @@ export function composeOutOfMatchUi(
                 settingsPage(cmds, hitTargets, hover, baseState, h, safe);
                 break;
             case 'help':
-                helpPage(cmds, hitTargets, hover, h, safe);
+                helpPage(cmds, hitTargets, hover, h, safe, state.helpTab ?? 'basics');
                 break;
         }
     }
@@ -117,6 +119,8 @@ export function composeOutOfMatchUi(
     } else if (weaponDetailOpen) {
         hitTargets.length = 0;
         weaponDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
+    } else if (state.metaGuideStep) {
+        drawMetaTutorialSpotlight(cmds, hitTargets, hover, state.metaGuideStep, h, clock, safe);
     }
 
     if (state.upgradeFx && !blockingModalOpen) {

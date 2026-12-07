@@ -634,7 +634,7 @@ test('combat juice: multi-origin barrage, >16 squad synergy, particles, shake, a
     const { BATTLE_CONFIG } = require('../assets/scripts/core/ZombieGateConfig.ts');
     const { AudioFeedback } = require('../assets/scripts/platform/AudioFeedback.ts');
 
-    assert.equal(BATTLE_CONFIG.gates.shootable.hitsPerStep, 18);
+    assert.equal(BATTLE_CONFIG.gates.shootable.hitsPerStep, 6);
 
     // 1. Multi-origin barrage & multi-pellet fan spread
     const m = play();
@@ -900,7 +900,7 @@ test('R1/R2/R3 tuning: faster speed, deeper negative-gate pressure, extended ran
         m.enemies = [];
         m.weaponCrates = [];
         m.unitCount = 3;
-        m.weaponTier = 1;
+        m.weaponTier = 0;
         m.elapsed = m.duration * 0.5; // mid-match speed (3.00 rows/s)
         m.playerCol = 1;
         m.playerY = 70;

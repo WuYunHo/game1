@@ -770,7 +770,7 @@ test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gestur
     const modalState = ctrl.toViewState(model, { controlMode, pixelQuality });
     const modalHits = outOfMatchHitTargets(modalState, 1280).map(h => h.id).sort();
     assert.deepEqual(modalHits, [
-        'setting-0', 'setting-quality', 'setting-reset', 'settings-close',
+        'setting-0', 'setting-quality', 'setting-reset', 'setting-tutorial', 'settings-close',
         'settings-close-mask-b', 'settings-close-mask-l', 'settings-close-mask-r', 'settings-close-mask-t',
     ]);
 

@@ -11,7 +11,8 @@ import {
     isStageCleared, isStageUnlocked, isWeaponUnlocked,
     type MetaSave,
 } from '../../../meta/index';
-import { OUT_UI, type ArchiveTab, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { OUT_UI, type ArchiveTab, type HelpTab, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
+import { formatDefeatTip } from '../../../core/TutorialFlow';
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
 import {
@@ -458,6 +459,161 @@ export function resultsPage(
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
+    if (state.tutorialResult) {
+        const tr = state.tutorialResult;
+        const t = layoutT(usableHeight(h, safe));
+        stationHeader(
+            cmds,
+            '启航演练通关！',
+            '已掌握换道、过门、破箱进化、射门升级与大招清屏',
+            144,
+            68,
+            safe,
+        );
+
+        const subBtnY = h - safe.bottom - Math.round(lerp(56, 82, t));
+        const ctaY = subBtnY - Math.round(lerp(86, 102, t));
+        const rewH = Math.round(lerp(156, 194, t));
+        const rewY = ctaY - Math.round(rewH * 0.5 + lerp(44, 58, t));
+        const statH = Math.round(lerp(122, 152, t));
+        const statY = rewY - Math.round(rewH * 0.5 + statH * 0.5 + lerp(18, 26, t));
+
+        framePlaque(
+            cmds,
+            'tut-res-combat',
+            360,
+            statY,
+            648,
+            statH,
+            '#161b26',
+            COLORS.brightGold,
+            COLORS.ctaHi,
+            { raised: false, rivets: true, rivetColor: COLORS.brightGold, soulFlames: true, flameTone: 'gold' },
+        );
+        const tutMetrics: Array<[string, string, string]> = [
+            ['击破空鼠', String(tr.kills), COLORS.ink],
+            ['小队峰值', `${tr.peakUnits} 人`, COLORS.goodBright],
+            ['演练耗时', `${Math.max(1, Math.floor(tr.elapsed))}s`, COLORS.cyanBright],
+        ];
+        for (let i = 0; i < tutMetrics.length; i++) {
+            const [lbl, val, col] = tutMetrics[i];
+            const mx = 152 + i * 208;
+            raritySlot(cmds, `tut-res-mwell-${i}`, mx, statY, 184, Math.round(statH * 0.66), COLORS.cyan, COLORS.well);
+            text(cmds, `tut-res-mlbl-${i}`, mx, statY - 18, lbl, 15, COLORS.muted);
+            shadowText(cmds, `tut-res-mval-${i}`, mx, statY + 14, val, 26, col);
+        }
+
+        framePlaque(
+            cmds,
+            'tut-res-rew',
+            360,
+            rewY,
+            648,
+            rewH,
+            COLORS.readoutFill,
+            COLORS.gold,
+            COLORS.brightGold,
+            { raised: false, rivets: true, soulFlames: true, flameTone: 'gold' },
+        );
+        const hasReward = tr.rewardRice > 0;
+        shadowText(
+            cmds,
+            'tut-res-rew-hdr',
+            360,
+            rewY - Math.round(rewH * 0.30),
+            hasReward ? '✦ 新兵启航补给已发放 ✦' : '✦ 演练复训完成 ✦',
+            22,
+            COLORS.brightGold,
+        );
+        raritySlot(cmds, 'tut-res-rice-well', 360, rewY + 8, 360, 62, COLORS.gold, COLORS.well);
+        pushIcon(cmds, 'tut-res-rice-ico', 'rice', 228, rewY + 8, COLORS.brightGold, 3.0);
+        shadowText(
+            cmds,
+            'tut-res-rice-val',
+            386,
+            rewY + 8,
+            hasReward ? `米饭 +${tr.rewardRice}` : `当前库存 ${meta.rice} 米饭`,
+            26,
+            COLORS.brightGold,
+        );
+        text(
+            cmds,
+            'tut-res-rew-tip',
+            360,
+            rewY + Math.round(rewH * 0.36),
+            hasReward
+                ? '米饭用于永久升级天赋/英雄/武器，现在去点 1 次永久强化吧！'
+                : '可随时在「设置」或「指南」中重温演练（新兵补给仅限首次领取）',
+            15,
+            COLORS.cyanBright,
+        );
+
+        if (tr.isFirstCompletion) {
+            button(
+                cmds,
+                hits,
+                hover,
+                'tutorial-go-upgrade',
+                360,
+                ctaY,
+                '用米饭强化战力 ▸',
+                464,
+                Math.round(lerp(68, 80, t)),
+                COLORS.ctaFill,
+                COLORS.ctaBorder,
+                26,
+                { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'talent', iconColor: COLORS.ctaHi, pad: 3 },
+            );
+            button(
+                cmds,
+                hits,
+                hover,
+                'tutorial-skip-meta',
+                360,
+                subBtnY,
+                '跳过局外引导，直接去大厅',
+                360,
+                Math.round(lerp(50, 58, t)),
+                COLORS.btnFill,
+                COLORS.btnBorder,
+                18,
+                { pad: 3 },
+            );
+        } else {
+            button(
+                cmds,
+                hits,
+                hover,
+                'result-home',
+                360,
+                ctaY,
+                '返回大厅',
+                420,
+                Math.round(lerp(66, 78, t)),
+                COLORS.ctaFill,
+                COLORS.ctaBorder,
+                25,
+                { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'station', iconColor: COLORS.ctaHi, pad: 3 },
+            );
+            button(
+                cmds,
+                hits,
+                hover,
+                'replay-tutorial',
+                360,
+                subBtnY,
+                '再练一次',
+                320,
+                Math.round(lerp(52, 60, t)),
+                COLORS.btnFill,
+                COLORS.cyanBright,
+                19,
+                { icon: 'play', iconColor: COLORS.cyanBright, pad: 3 },
+            );
+        }
+        return;
+    }
+
     const settlement = state.lastSettlement;
     const won = settlement ? settlement.won : state.result === 'won';
     const hero = getHeroDef(meta.selectedHero);
@@ -520,7 +676,7 @@ export function resultsPage(
             ? (settlement?.unlockedNextStage
                 ? `已自动解锁第 ${settlement.unlockedNextStage} 关！全部战利品已存入深海仓库`
                 : '关卡已清空！全部战利品已存入深海仓库')
-            : '遇到双减益门可走空道，或用米饭点天赋后再战',
+            : formatDefeatTip(state.lastDeathCause ?? null),
         16,
         won ? COLORS.goodBright : COLORS.badBright,
     );
@@ -614,7 +770,7 @@ export function settingsModal(
         'set-modal',
         'settings-close',
         620,
-        504,
+        584,
         h,
         safe,
         { border: CYBER.cyan, accent: CYBER.gold },
@@ -629,7 +785,7 @@ export function settingsModal(
     const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
 
     shadowText(cmds, 'set-modal-title', cx, my0 + 40, '系统设置', 28, CYBER.gold);
-    text(cmds, 'set-modal-sub', cx, my0 + 72, '调整游戏内像素画质与操作模式', 14, '#9dd9e6');
+    text(cmds, 'set-modal-sub', cx, my0 + 72, '调整画质、操作模式或随时重温新手教程', 14, '#9dd9e6');
 
     const rows: Array<{
         id: string;
@@ -644,8 +800,8 @@ export function settingsModal(
     }> = [
         {
             id: 'setting-quality',
-            y: my0 + 154,
-            h: 92,
+            y: my0 + 142,
+            h: 78,
             title: '画质',
             sub: '像素分辨率 · 1 / 1/2 / 1/4',
             value: pixelQualityLabel(quality),
@@ -654,18 +810,28 @@ export function settingsModal(
         },
         {
             id: 'setting-0',
-            y: my0 + 260,
-            h: 92,
+            y: my0 + 232,
+            h: 78,
             title: '操作模式',
-            sub: controlMode === 'gesture' ? '手指左右拖动 · 跟指换道' : '屏幕左右按键 · 点击换道',
+            sub: controlMode === 'gesture' ? '拖动或点击左/中/右车道换道' : '屏幕右侧按键 · 点击换道',
             value: controlModeLabel(controlMode),
             icon: 'gear',
             iconColor: COLORS.cyanBright,
         },
         {
+            id: 'setting-tutorial',
+            y: my0 + 322,
+            h: 78,
+            title: '新手教程',
+            sub: '25秒实操演练 · 换道/射门/大招',
+            value: '重温演练',
+            icon: 'book',
+            iconColor: COLORS.goodBright,
+        },
+        {
             id: 'setting-reset',
-            y: my0 + 362,
-            h: 80,
+            y: my0 + 412,
+            h: 78,
             title: '局外存档',
             sub: state.resetConfirmPending ? '再次点击确认清空全部进度！' : '清空米饭 / 核心 / 天赋进度',
             value: state.resetConfirmPending ? '确认清空' : '重置存档',
@@ -725,13 +891,14 @@ export function settingsPage(
     const rows: Array<{ label: string; value: string; hitId: string | null; icon: OutOfMatchIconKind }> = [
         { label: '画质（像素分辨率）', value: pixelQualityLabel(quality), hitId: 'setting-quality', icon: 'blessing' },
         { label: '操作模式（点击切换）', value: controlModeLabel(controlMode), hitId: 'setting-0', icon: 'gear' },
-        { label: '键盘换道', value: '← → / A D', hitId: null, icon: 'map' },
+        { label: '新手教程（25秒演练）', value: '重温演练', hitId: 'setting-tutorial', icon: 'book' },
+        { label: '键盘换道与技能', value: '←→/AD · 1/2/3', hitId: null, icon: 'map' },
         { label: '局外肉鸽存档', value: state.resetConfirmPending ? '再次点击确认清空！' : '清空米饭/核心/天赋', hitId: 'setting-reset', icon: 'skull' },
     ];
 
-    const rowH = Math.round(lerp(78, 98, t));
-    const step = Math.round(lerp(96, 126, t));
-    const row0Y = safe.top + Math.round(lerp(248, 286, t));
+    const rowH = Math.round(lerp(70, 88, t));
+    const step = Math.round(lerp(84, 108, t));
+    const row0Y = safe.top + Math.round(lerp(236, 268, t));
 
     for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
@@ -773,33 +940,78 @@ export function helpPage(
     hover: { x: number; y: number } | null,
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+    helpTab: HelpTab = 'basics',
 ) {
-    stationHeader(cmds, '深海远征指南', '四步掌握三车道战斗与肉鸽外循环', 144, 68, safe);
+    stationHeader(cmds, '深海玩法图鉴', '快速查看操作、战斗进阶与局外成长技巧', 144, 68, safe);
     const t = layoutT(usableHeight(h, safe));
 
-    const cards: Array<[string, string, string, OutOfMatchIconKind, string]> = [
-        ['01', '三道自动射', '左右换道选门增减人数，打碎武器箱升级枪械', 'gun1', COLORS.cyanBright],
-        ['02', '每局赚米饭', '无论胜负都能获得米饭，用于升级天赋、武器和英雄', 'rice', COLORS.brightGold],
-        ['03', '攒VISA核心', '解锁武器/祝福，满级天赋·武器·英雄均可耗核心觉醒并重置等级', 'visa', COLORS.cyanBright],
-        ['04', '祝福与词条', '开局三选一祝福 + 站点危险词条，每局体验不同', 'blessing', COLORS.goodBright],
-    ];
+    const tabY = 202 + safe.top;
+    button(
+        cmds, hits, hover, 'help-tab-basics', 148, tabY, '基础操作', 202, 44,
+        helpTab === 'basics' ? COLORS.activeFill : COLORS.btnFill,
+        helpTab === 'basics' ? COLORS.brightGold : COLORS.btnBorder,
+        17, { pad: 2, rivets: false },
+    );
+    button(
+        cmds, hits, hover, 'help-tab-combat', 360, tabY, '进阶与技能', 202, 44,
+        helpTab === 'combat' ? COLORS.activeFill : COLORS.btnFill,
+        helpTab === 'combat' ? COLORS.brightGold : COLORS.btnBorder,
+        17, { pad: 2, rivets: false },
+    );
+    button(
+        cmds, hits, hover, 'help-tab-meta', 572, tabY, '局外变强', 202, 44,
+        helpTab === 'meta' ? COLORS.activeFill : COLORS.btnFill,
+        helpTab === 'meta' ? COLORS.brightGold : COLORS.btnBorder,
+        17, { pad: 2, rivets: false },
+    );
 
-    const cardH = Math.round(lerp(92, 126, t));
-    const step = Math.round(lerp(108, 148, t));
-    const card0Y = safe.top + Math.round(lerp(246, 286, t));
+    const cardMap: Record<HelpTab, Array<[string, string, string, OutOfMatchIconKind, string]>> = {
+        basics: [
+            ['01', '拖动或点击换道', '三条车道左右切换，全队自动向前开火（同道 100% 满伤）', 'map', COLORS.cyanBright],
+            ['02', '进绿门涨人 · 避红门', '绿/蓝门增加伙伴与枪口；站在红门前射击可把红门洗白升级', 'talent', COLORS.goodBright],
+            ['03', '集火紫色武器箱', '打爆箱子立即进化「双喷 / 强袭」，弹幕与清怪效率暴涨', 'gun1', COLORS.brightGold],
+        ],
+        combat: [
+            ['01', '三大主动技能', '集火(爆发) · 护盾(无伤撞小怪/挡毒球) · 水浪(满能一键清屏)', 'blessing', COLORS.cyanBright],
+            ['02', '镇闸巨鼠不可硬闯', '遇双减益门 + 巨鼠堵路时，算清 -N 与 ÷N 选扣人更少的门', 'skull', COLORS.badBright],
+            ['03', '连杀狂热 & 精英奖赏', '4 秒内 8 连杀进入射速狂热；击破「深海鼠王」额外 +2 伙伴', 'medal', COLORS.brightGold],
+        ],
+        meta: [
+            ['01', '米饭永久升战力', '无论胜负均产米饭，优先在「英雄→营地天赋」升级开局人数与火力', 'rice', COLORS.brightGold],
+            ['02', 'VISA核心解锁神装', '通关/成就/失败保底 3 格均产核心，可解锁强力武器与稀有祝福', 'visa', COLORS.cyanBright],
+            ['03', '满级核心觉醒突破', '天赋、武器、英雄满级后可耗核心觉醒，获得永久独立乘区加成', 'hero', COLORS.awakenBright],
+        ],
+    };
+
+    const cards = cardMap[helpTab] ?? cardMap.basics;
+    const btnY = h - safe.bottom - Math.round(lerp(158, 184, t));
+    const listTop = 244 + safe.top;
+    const listBot = btnY - 46;
+    const gap = Math.round(lerp(12, 20, t));
+    const cardH = Math.min(150, Math.max(96, Math.floor((listBot - listTop - gap * 2) / 3)));
+    const step = cardH + gap;
+    const card0Y = Math.round(listTop + cardH * 0.5);
 
     for (let i = 0; i < cards.length; i++) {
         const [num, heading, copy, icon, accent] = cards[i];
         const y = card0Y + i * step;
         framePlaque(cmds, `hlp-card-${i}`, 360, y, 636, cardH, COLORS.readoutFill, accent, accent, { raised: false, rivets: true, rivetColor: accent });
-        raritySlot(cmds, `hlp-well-${i}`, 94, y, 60, cardH - 28, accent, COLORS.well);
-        pushIcon(cmds, `hlp-ico-${i}`, icon, 94, y - 10, accent, 2.7);
-        text(cmds, `hlp-num-${i}`, 94, y + Math.round((cardH - 26) * 0.5 - 12), num, 15, COLORS.brightGold);
-        shadowText(cmds, `hlp-title-${i}`, 254, y - 18, heading, 22, COLORS.ink);
-        text(cmds, `hlp-copy-${i}`, 402, y + 18, copy, 15, COLORS.muted);
+        raritySlot(cmds, `hlp-well-${i}`, 94, y, 58, cardH - 28, accent, COLORS.well);
+        pushIcon(cmds, `hlp-ico-${i}`, icon, 94, y - 10, accent, 2.6);
+        text(cmds, `hlp-num-${i}`, 94, y + Math.round((cardH - 28) * 0.5 - 12), num, 14, COLORS.brightGold);
+        shadowText(cmds, `hlp-title-${i}`, 144, y - 18, heading, 21, COLORS.ink, undefined, 'left');
+        text(cmds, `hlp-copy-${i}`, 144, y + 18, copy, 14, COLORS.muted, undefined, 'left');
     }
 
-    const closeY = h - safe.bottom - Math.round(lerp(166, 190, t));
-    button(cmds, hits, hover, 'help-close', 360, closeY, '返回大厅', 320, 64, COLORS.btnFill, COLORS.cyanBright, 21, { icon: 'station', iconColor: COLORS.ink });
+    button(
+        cmds, hits, hover, 'replay-tutorial', 196, btnY, '重温启航演练', 304, 58,
+        COLORS.ctaFill, COLORS.ctaBorder, 20,
+        { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'play', iconColor: COLORS.ctaHi, pad: 3 },
+    );
+    button(
+        cmds, hits, hover, 'help-close', 524, btnY, '返回大厅', 304, 58,
+        COLORS.btnFill, COLORS.cyanBright, 20,
+        { icon: 'station', iconColor: COLORS.ink, pad: 3 },
+    );
 }
 

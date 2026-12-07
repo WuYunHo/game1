@@ -64,6 +64,23 @@ export type AchievementId =
 
 export type SeedMode = 'fixed' | 'random' | 'daily';
 
+export type TutorialTipId =
+    | 'blessing_intro'
+    | 'guardian_choice'
+    | 'rusher_dash'
+    | 'spitter_proj'
+    | 'elite_king'
+    | 'weapon_unlock_ready'
+    | 'control_hint';
+
+export type TutorialProgress = {
+    completed: boolean;
+    skipped: boolean;
+    rewardClaimed: boolean;
+    metaGuided: boolean;
+    seenTips: TutorialTipId[];
+};
+
 export type MetaStats = {
     runs: number;
     wins: number;
@@ -101,6 +118,7 @@ export type MetaSave = {
     achievements: AchievementId[];
     /** Achievement milestone tier thresholds already claimed (e.g. [2, 4, 6, 8]). */
     claimedAchievementMilestones: number[];
+    tutorial: TutorialProgress;
     stats: MetaStats;
 };
 
