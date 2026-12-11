@@ -4,6 +4,7 @@
  */
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import {
+    TUTORIAL_BLESSINGS,
     buildTutorialCombatCue,
     type ActiveMicroTip,
     type TutorialCombatCue,
@@ -46,6 +47,40 @@ export function tutorialSkipHit(safe: Readonly<SafeAreaInsets> = getSafeAreaInse
     };
 }
 
+export const TUTORIAL_BLESSING_COUNT = TUTORIAL_BLESSINGS.length;
+
+/** Hit box & visual rect for each opening 3-choose-1 blessing card during Stage-0 tutorial. */
+export function tutorialBlessingCardHit(
+    index: 0 | 1 | 2,
+    playH: number,
+    safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+) {
+    const idx = Math.max(0, Math.min(2, Math.round(index)));
+    const topY = 236 + safe.top;
+    const botY = Math.max(topY + 340, playH - safe.bottom - 200);
+    const availH = Math.max(340, botY - topY);
+    const gap = 16;
+    const cardH = Math.min(136, Math.max(104, Math.floor((availH - gap * 2 - 16) / 3)));
+    const cardW = Math.min(540, Math.max(400, W - safe.left - safe.right - 96));
+    const totalH = cardH * 3 + gap * 2;
+    const centerY = Math.round(topY + Math.min(availH, 540) * 0.5);
+    const firstY = Math.round(centerY - totalH * 0.5 + cardH * 0.5);
+    const cx = Math.round((safe.left + (W - safe.right)) * 0.5);
+    const cy = firstY + idx * (cardH + gap);
+    const hw = cardW * 0.5;
+    const hh = cardH * 0.5;
+    return {
+        x0: cx - hw,
+        x1: cx + hw,
+        y0: cy - hh,
+        y1: cy + hh,
+        cx,
+        cy,
+        w: cardW,
+        h: cardH,
+    };
+}
+
 function laneCenterX(lane: number): number {
     const clamped = Math.max(0, Math.min(2, lane));
     return ((clamped + 0.5) / 3) * W;
@@ -71,6 +106,9 @@ function stepPalette(step: TutorialCombatCue['step']): {
     dim: string;
     accent: string;
 } {
+    if (step === 'pick_blessing') {
+        return { main: '#64f5b8', lit: '#ffffff', dim: '#2a8f6a', accent: '#ffd84d' };
+    }
     if (step === 'break_crate') {
         return { main: '#d58cff', lit: '#ffffff', dim: '#7e48b8', accent: '#ffe566' };
     }
@@ -109,7 +147,148 @@ export function drawTutorialCombatOverlay(
     const pal = stepPalette(cue.step);
     const clock = model.clock;
 
-    // 1. Skill spotlight (Step 4: Wave ultimate) — soft dim + corner reticles + dynamic downward arrow
+    // 0. Opening 3-choose-1 blessing picker (Step 1) over the live 3D coral tunnel
+    if (cue.step === 'pick_blessing') {
+        cmds.push({
+            id: 'tut-bless-scrim',
+            kind: 'rect',
+            x: W * 0.5,
+            y: playH * 0.5,
+            w: W,
+            h: playH,
+            fill: '#080c14',
+            alpha: 0.36,
+            radius: 0,
+        });
+
+        let lastCardY1 = 0;
+        for (let i = 0; i < TUTORIAL_BLESSINGS.length; i++) {
+            const b = TUTORIAL_BLESSINGS[i];
+            const card = tutorialBlessingCardHit(i as 0 | 1 | 2, playH, safe);
+            lastCardY1 = card.y1;
+            const hot = Boolean(hover && hover.x >= card.x0 && hover.x <= card.x1 && hover.y >= card.y0 && hover.y <= card.y1);
+            const drawY = hot ? card.cy - 2 : card.cy;
+            const rec = Boolean(b.recommended);
+            const rimTL = hot ? '#ffd84d' : b.accent;
+            const rimBR = hot ? '#5ce6f0' : rec ? '#ffd84d' : '#8a8d96';
+
+            pushCyberPixelPlate(cmds, `tut-bless-card-${i}`, {
+                x: card.cx,
+                y: drawY,
+                w: hot ? card.w + 4 : card.w,
+                h: card.h,
+                fill: hot ? '#4b4e58' : '#353740',
+                rimTL,
+                rimBR,
+                bezelColor: rec ? '#29473d' : '#434650',
+                lipColor: '#1b1d24',
+                lipHeight: 5,
+                pixel: 3,
+                steps: 2,
+                shadow: true,
+                rivets: true,
+                rivetColor: rimTL,
+                ledColor: rec ? '#64e3ad' : b.accent,
+            });
+
+            if (rec) {
+                pushAnimatedCornerReticles(
+                    cmds,
+                    'tut-bless-reticles',
+                    card.cx,
+                    drawY,
+                    card.w + 10,
+                    card.h + 10,
+                    '#64f5b8',
+                    '#ffd84d',
+                    clock,
+                    4,
+                );
+                const bounce = Math.round(Math.abs(Math.sin(clock * 6.2)) * 10);
+                pushDynamicPixelArrow(cmds, 'tut-bless-arrow', {
+                    tipX: Math.max(44, card.x0 - 12 + bounce),
+                    tipY: drawY,
+                    dir: 'right',
+                    pixel: 4,
+                    fill: '#ffd84d',
+                    hiColor: '#ffffff',
+                    accentColor: '#64f5b8',
+                    headRadius: 4,
+                    shaftLen: 4,
+                    shaftWidth: 1,
+                });
+            }
+
+            const titleY = drawY - Math.round(card.h * 0.28);
+            const stripH = Math.max(24, Math.round(card.h * 0.22));
+            const goodY = drawY + Math.round(card.h * 0.02);
+            const badY = drawY + Math.round(card.h * 0.29);
+            const stripW = Math.max(220, card.w - 150);
+            const stripCX = Math.round(card.x0 + 22 + stripW * 0.5);
+
+            cmds.push(
+                { id: `tut-bless-name-${i}-sh`, kind: 'text', x: card.x0 + 28, y: titleY + 2, text: b.name, size: 22, bold: true, fill: '#05070c', align: 'left' },
+                { id: `tut-bless-name-${i}`, kind: 'text', x: card.x0 + 26, y: titleY, text: b.name, size: 22, bold: true, fill: rec ? '#fff6d6' : '#ffffff', align: 'left' },
+            );
+
+            const tagText = rec ? '★ 新手推荐' : `选项 ${i + 1}`;
+            const tagCol = rec ? '#7af0bc' : '#91f2f7';
+            cmds.push({
+                id: `tut-bless-tag-${i}`,
+                kind: 'text',
+                x: card.x1 - 24,
+                y: titleY,
+                text: tagText,
+                size: 14,
+                bold: true,
+                fill: tagCol,
+                align: 'right',
+            });
+
+            cmds.push(
+                { id: `tut-bless-gbg-${i}`, kind: 'rect', x: stripCX, y: goodY, w: stripW, h: stripH, fill: '#184237', alpha: 0.90, radius: 0 },
+                { id: `tut-bless-gbar-${i}`, kind: 'rect', x: stripCX - stripW * 0.5 + 2, y: goodY, w: 4, h: stripH, fill: '#64e3ad', radius: 0 },
+                { id: `tut-bless-good-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 14, y: goodY, text: `▲ ${b.benefitText}`, size: 16, bold: true, fill: '#7af0bc', align: 'left' },
+            );
+
+            cmds.push(
+                { id: `tut-bless-bbg-${i}`, kind: 'rect', x: stripCX, y: badY, w: stripW, h: stripH - 2, fill: '#472133', alpha: 0.90, radius: 0 },
+                { id: `tut-bless-bbar-${i}`, kind: 'rect', x: stripCX - stripW * 0.5 + 2, y: badY, w: 4, h: stripH - 2, fill: '#ff7094', radius: 0 },
+                { id: `tut-bless-bad-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 14, y: badY, text: `▼ ${b.costText}`, size: 14, bold: true, fill: '#ff8fab', align: 'left' },
+            );
+
+            const goX = Math.round(card.x1 - 60);
+            const goY = drawY + Math.round(card.h * 0.14);
+            pushCyberPixelPlate(cmds, `tut-bless-go-${i}`, {
+                x: goX,
+                y: goY,
+                w: 84,
+                h: 40,
+                fill: rec || hot ? '#a1701e' : '#344c54',
+                rimTL: rec || hot ? '#ffd84d' : b.accent,
+                rimBR: '#5ce6f0',
+                bezelColor: rec || hot ? '#5c4114' : '#25363d',
+                lipColor: '#1b1d24',
+                lipHeight: 3,
+                pixel: 3,
+                steps: 2,
+                shadow: false,
+            });
+            pushShadowText(cmds, `tut-bless-go-txt-${i}`, goX, goY, '选定 ▸', 15, '#ffffff');
+        }
+
+        pushShadowText(
+            cmds,
+            'tut-bless-foot',
+            W * 0.5,
+            Math.min(playH - safe.bottom - 144, lastCardY1 + 26),
+            '正式开局前也会三选一 · 点击卡片或按 1 / 2 / 3 选定',
+            14,
+            '#91f2f7',
+        );
+    }
+
+    // 1. Skill spotlight (Step 5: Wave ultimate) — soft dim + corner reticles + dynamic downward arrow
     if (cue.highlightSkill !== null) {
         const sk = skillHitFn(cue.highlightSkill, playH, safe, model.skillCount);
         const pad = 10;
@@ -338,7 +517,7 @@ export function drawTutorialCombatOverlay(
 
     // 4. Slim, airy translucent top instruction ribbon (keeps the 3D tunnel wide open)
     const banY = 172 + safe.top;
-    const banW = 492;
+    const banW = 516;
     const banH = 54;
     const accentCol = cue.waitingAction ? '#ffd84d' : pal.main;
     cmds.push({
@@ -357,19 +536,19 @@ export function drawTutorialCombatOverlay(
         { id: 'tut-ban-bot', kind: 'rect', x: W * 0.5, y: banY + banH * 0.5, w: Math.round(banW * 0.72), h: 2, fill: '#5ce6f0', alpha: 0.55, radius: 0 },
     );
 
-    // 4 tiny crisp step progress pips at top-left edge of ribbon
+    // 5 tiny crisp step progress pips at top-left edge of ribbon
     const dotSub: DrawCommand[] = [];
-    const dotX0 = Math.round(W * 0.5 - banW * 0.5 + 22);
+    const dotX0 = Math.round(W * 0.5 - banW * 0.5 + 18);
     for (let i = 0; i < cue.totalSteps; i++) {
         const done = i < cue.stepIndex - 1;
         const curr = i === cue.stepIndex - 1;
-        const dx = dotX0 + i * 14;
+        const dx = dotX0 + i * 12;
         dotSub.push({
             id: `tut-dot-${i}`,
             kind: 'rect',
             x: dx,
             y: banY - 10,
-            w: curr ? 10 : 6,
+            w: curr ? 9 : 6,
             h: 6,
             fill: curr ? '#ffd84d' : done ? '#64f5b8' : '#4a4e5c',
             radius: 0,
@@ -378,12 +557,12 @@ export function drawTutorialCombatOverlay(
     cmds.push({
         id: 'tut-step-dots',
         kind: 'graphicsBatch',
-        fill: `tdots:${cue.stepIndex}:${banY}`,
+        fill: `tdots:${cue.stepIndex}:${cue.totalSteps}:${banY}`,
         graphicsCommands: dotSub,
     });
 
-    pushShadowText(cmds, 'tut-ban-title', W * 0.5 + 16, banY - 9, cue.title, 18, '#ffffff');
-    pushShadowText(cmds, 'tut-ban-sub', W * 0.5 + 16, banY + 13, cue.sub, 13, '#91f2f7');
+    pushShadowText(cmds, 'tut-ban-title', W * 0.5 + 22, banY - 9, cue.title, 18, '#ffffff');
+    pushShadowText(cmds, 'tut-ban-sub', W * 0.5 + 22, banY + 13, cue.sub, 13, '#91f2f7');
 }
 
 /**

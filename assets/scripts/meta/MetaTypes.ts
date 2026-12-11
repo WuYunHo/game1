@@ -92,6 +92,41 @@ export type MetaStats = {
     totalVisaEarned: number;
 };
 
+export type DailyMetaState = {
+    dateKey: string;
+    repeatVisaEarned: number;
+    dailyRunsUsed: number;
+    dailyCleared: boolean;
+    dailyBestScore: number;
+    sidebarBonusClaimed: boolean;
+};
+
+export type DailyChallengeSpec = {
+    dateKey: string;
+    seedLabel: string;
+    enemySeed: number;
+    gateSeed: number;
+    stageId: number;
+    stageTitle: string;
+    weekdayAffixId: AffixId;
+    weekdayAffixName: string;
+    freeAttemptsUsed: number;
+    freeAttemptsLeft: number;
+    maxFreeAttempts: number;
+    clearedToday: boolean;
+    bestScore: number;
+    repeatVisaEarned: number;
+    repeatVisaCap: number;
+    sidebarBonusClaimed: boolean;
+};
+
+export type RunBuildOptions = {
+    extraBlessingIds?: readonly BlessingId[];
+    isDailyChallenge?: boolean;
+    trialWeaponId?: WeaponId | null;
+    allowRevive?: boolean;
+};
+
 export type MetaSave = {
     version: 1;
     rice: number;
@@ -120,6 +155,7 @@ export type MetaSave = {
     achievements: AchievementId[];
     /** Achievement milestone tier thresholds already claimed (e.g. [2, 4, 6, 8]). */
     claimedAchievementMilestones: number[];
+    dailyState: DailyMetaState;
     tutorial: TutorialProgress;
     stats: MetaStats;
 };
@@ -295,8 +331,11 @@ export type RunConfig = {
     weaponAsset: WeaponAssetKey;
     weaponColor: string;
     blessingId: BlessingId | null;
+    blessingIds?: BlessingId[];
     blessingName: string;
     seedLabel: string;
+    isDailyChallenge?: boolean;
+    trialWeaponId?: WeaponId | null;
     riceMultiplier: number;
     runMods: RunModifiers;
 };
@@ -310,7 +349,10 @@ export type RunSummaryInput = {
     elapsed: number;
     affixes: readonly AffixId[];
     blessingId: BlessingId | null;
+    extraBlessingIds?: readonly BlessingId[];
     heroId?: HeroId;
+    isDailyChallenge?: boolean;
+    nowMs?: number;
 };
 
 export type RunSettlement = {
@@ -318,9 +360,12 @@ export type RunSettlement = {
     stage: number;
     stageName: string;
     blessingName: string;
+    isDailyChallenge?: boolean;
     riceBase: number;
     riceBonus: number;
     riceEarned: number;
+    dailyClearBonusRice?: number;
+    dailyClearBonusVisa?: number;
     visaFromClear: number;
     visaFromAffixAndBlessing: number;
     visaFromCharge: number;
@@ -333,6 +378,8 @@ export type RunSettlement = {
     newAchievements: AchievementId[];
     /** Newly auto-unlocked next stage id when clearing frontier stage, otherwise null. */
     unlockedNextStage: number | null;
+    repeatVisaCappedReason?: 'stage_too_low' | 'daily_cap' | null;
+    repeatVisaRemaining?: number;
 };
 
 export type MetaOverview = {

@@ -13,11 +13,11 @@ import {
     ENEMY_GEN, LEVEL_LEAD_IN, generateEnemyRows, generateGateRows, generateWeaponCrateRows,
 } from './ZombieGateLevel';
 import {
-    TUTORIAL_LAYOUT, evaluateTutorialProgress,
-    type DeathCause, type TutorialStepId,
+    TUTORIAL_BLESSINGS, TUTORIAL_LAYOUT, evaluateTutorialProgress,
+    type DeathCause, type TutorialBlessingOption, type TutorialStepId,
 } from './TutorialFlow';
 
-export type { WeaponDef, EnemyAttackMode, EnemyKind, DeathCause, TutorialStepId, HeroSkillId, HeroSkillDef };
+export type { WeaponDef, EnemyAttackMode, EnemyKind, DeathCause, TutorialStepId, TutorialBlessingOption, HeroSkillId, HeroSkillDef };
 
 export type Phase = 'ready' | 'intro' | 'playing' | 'won' | 'lost';
 export type LegacySkillId = 'focus' | 'shield' | 'wave';
@@ -84,6 +84,10 @@ export type RunModifiers = {
     weaponAsset?: string;
     weaponColor?: string;
     weaponPelletsBonus?: number;
+    /** Enables 1-time in-run near-death RV revive (mainline only; false in daily challenge / tutorial / default tests). */
+    allowRevive?: boolean;
+    /** Marks a fair-play daily同图 challenge run. */
+    isDailyChallenge?: boolean;
 };
 
 export type GateEntity = {
@@ -502,6 +506,12 @@ export class ZombieGateModel {
     combo = 0;
     comboTimer = 0;
     feverTimer = 0;
+    isDailyChallenge = false;
+    reviveAllowed = false;
+    reviveUsed = false;
+    revivePromptActive = false;
+    reviveMinElapsed = 20;
+    reviveTargetUnits = 8;
     gates: GateEntity[] = [];
     weaponCrates: WeaponCrateEntity[] = [];
     enemies: EnemyEntity[] = [];
@@ -525,6 +535,8 @@ export class ZombieGateModel {
     weaponColor = '';
     tutorialMode = false;
     tutorialStep: TutorialStepId = 'move_gate';
+    tutorialBlessingPicked = false;
+    tutorialBlessingId: TutorialBlessingOption['id'] | null = null;
     tutorialTimeScale = 1;
     tutorialWaitingAction = false;
     tutorialWaveCast = false;
@@ -636,11 +648,13 @@ export class ZombieGateModel {
     start(stage = this.stage, opts: { skipIntro?: boolean; runMods?: RunModifiers; tutorialMode?: boolean } = {}) {
         const isTut = Boolean(opts.tutorialMode);
         this.tutorialMode = isTut;
-        this.tutorialStep = 'move_gate';
-        this.tutorialTimeScale = 1;
-        this.tutorialWaitingAction = false;
+        this.tutorialStep = isTut ? 'pick_blessing' : 'move_gate';
+        this.tutorialBlessingPicked = !isTut;
+        this.tutorialBlessingId = null;
+        this.tutorialTimeScale = isTut ? 0 : 1;
+        this.tutorialWaitingAction = isTut;
         this.tutorialWaveCast = false;
-        this.tutorialHoldFire = false;
+        this.tutorialHoldFire = isTut;
         this.laneShiftCount = 0;
         this.lastDeathCause = null;
         this.stage = isTut ? 0 : stage;
@@ -725,6 +739,11 @@ export class ZombieGateModel {
         this.combo = 0;
         this.comboTimer = 0;
         this.feverTimer = 0;
+        this.isDailyChallenge = !isTut && Boolean(this.runMods.isDailyChallenge);
+        this.reviveAllowed = !isTut && !this.isDailyChallenge && this.runMods.allowRevive === true;
+        this.reviveUsed = false;
+        this.revivePromptActive = false;
+        this.reviveTargetUnits = Math.max(8, Math.min(this.maxUnits, 8 + Math.floor(this.stage * 0.8)));
         this.feedback = [];
         this.shots = [];
         this.muzzles = [];
@@ -755,6 +774,55 @@ export class ZombieGateModel {
 
     startTutorial(opts: { skipIntro?: boolean; runMods?: RunModifiers } = {}) {
         this.start(0, { ...opts, tutorialMode: true });
+    }
+
+    /** Pick one of the opening 3-choose-1 blessings during Stage-0 tutorial and launch immediately. */
+    pickTutorialBlessing(index: number): boolean {
+        if (!this.tutorialMode || this.phase !== 'playing' || this.tutorialStep !== 'pick_blessing' || this.tutorialBlessingPicked) {
+            return false;
+        }
+        const opt = TUTORIAL_BLESSINGS[index];
+        if (!opt) return false;
+
+        this.tutorialBlessingPicked = true;
+        this.tutorialBlessingId = opt.id;
+        this.runMods.blessingName = opt.name;
+
+        if (opt.maxUnitsDelta) {
+            this.runMods.maxUnits = Math.max(12, this.maxUnits + opt.maxUnitsDelta);
+        }
+        if (opt.damageMul) {
+            this.runMods.damageMul = (this.runMods.damageMul ?? 1) * opt.damageMul;
+        }
+        if (opt.intervalMul) {
+            this.runMods.intervalMul = (this.runMods.intervalMul ?? 1) * opt.intervalMul;
+        }
+        if (opt.goodGateBonus) {
+            this.runMods.goodGateBonus = (this.runMods.goodGateBonus ?? 0) + opt.goodGateBonus;
+        }
+        if (opt.badGatePenalty) {
+            this.runMods.badGatePenalty = (this.runMods.badGatePenalty ?? 0) + opt.badGatePenalty;
+        }
+
+        let gainedUnits = 0;
+        if (opt.initialUnitsDelta && opt.initialUnitsDelta > 0) {
+            const before = this.unitCount;
+            this.unitCount = Math.min(this.maxUnits, this.unitCount + opt.initialUnitsDelta);
+            this.peakUnits = Math.max(this.peakUnits, this.unitCount);
+            gainedUnits = this.unitCount - before;
+        }
+        if (gainedUnits > 0) {
+            this.triggerSquadGainFx(gainedUnits, this.playerCol, this.playerY + 0.3, 'add');
+        } else {
+            this.spawnBurst(this.playerCol, this.playerY + 0.4, 10, [opt.accent, '#ffffff', '#ffe566'], 1.8, 0.9, 0.55);
+            this.pushSfx({ type: 'gate_good' });
+        }
+        this.notify(`出发祝福：${opt.name}`, true, this.playerCol, this.playerY + 1.5, 'gate');
+        this.tutorialStep = 'move_gate';
+        this.tutorialTimeScale = 1;
+        this.tutorialWaitingAction = false;
+        this.tutorialHoldFire = false;
+        return true;
     }
 
     drainSfxEvents(): CombatSfxEvent[] {
@@ -1118,6 +1186,7 @@ export class ZombieGateModel {
 
     canUseSkillSlot(slot: number): boolean {
         if (this.phase !== 'playing') return false;
+        if (this.tutorialMode && this.tutorialStep === 'pick_blessing') return false;
         const def = this.heroSkills[slot];
         const st = this.skillStates[slot];
         if (!def || !st) return false;
@@ -1670,6 +1739,8 @@ export class ZombieGateModel {
     /** Move one whole lane left/right. */
     shiftLane(delta: number) {
         if (this.phase !== 'playing') return;
+        if (this.revivePromptActive) return;
+        if (this.tutorialMode && this.tutorialStep === 'pick_blessing') return;
         const prev = this.playerCol;
         const next = Math.max(ZG_RULES.playableFirstCol, Math.min(ZG_RULES.playableLastCol, prev + Math.sign(delta)));
         if (next === prev) return;
@@ -1682,6 +1753,8 @@ export class ZombieGateModel {
     /** Snap to a lane (0..2) from a pointer. */
     setLane(col: number) {
         if (this.phase !== 'playing') return;
+        if (this.revivePromptActive) return;
+        if (this.tutorialMode && this.tutorialStep === 'pick_blessing') return;
         const prev = this.playerCol;
         const next = Math.max(
             ZG_RULES.playableFirstCol,
@@ -1716,6 +1789,7 @@ export class ZombieGateModel {
             return;
         }
         if (this.phase !== 'playing') return;
+        if (this.revivePromptActive) return;
 
         let worldDt = dt;
         if (this.tutorialMode) {
@@ -1816,10 +1890,7 @@ export class ZombieGateModel {
             this.unitCount = 1;
         }
         if (this.unitCount <= 0) {
-            this.unitCount = 0;
-            this.phase = 'lost';
-            this.pushSfx({ type: 'lose' });
-            this.notify('鱼群覆灭…', false, this.playerCol, this.playerY, 'info');
+            this.handleSquadDefeated('鱼群覆灭…', this.playerY);
             return;
         }
         const wonTutorial = this.tutorialMode && this.playerY >= TUTORIAL_LAYOUT.finishRow;
@@ -2125,14 +2196,69 @@ export class ZombieGateModel {
                 this.unitCount = 1;
             }
             if (this.unitCount <= 0) {
-                this.unitCount = 0;
                 this.lastDeathCause = 'gate';
-                this.phase = 'lost';
-                this.pushSfx({ type: 'lose' });
-                this.notify('门后无人…', false, this.playerCol, row, 'info');
+                this.handleSquadDefeated('门后无人…', row);
                 return;
             }
         }
+    }
+
+    private handleSquadDefeated(defeatLabel: string, notifyRow: number) {
+        this.unitCount = 0;
+        if (this.reviveAllowed && !this.reviveUsed && this.elapsed >= this.reviveMinElapsed) {
+            this.revivePromptActive = true;
+            this.impact = Math.max(this.impact, 0.75);
+            this.notify('险些覆灭！可空投复活', false, this.playerCol, notifyRow, 'info');
+            return;
+        }
+        this.revivePromptActive = false;
+        this.phase = 'lost';
+        this.pushSfx({ type: 'lose' });
+        this.notify(defeatLabel, false, this.playerCol, notifyRow, 'info');
+    }
+
+    /** Complete RV near-death revive: restore squad, grant 3.2s shield, clear nearby threats & projectiles. */
+    acceptRevive(): boolean {
+        if (!this.revivePromptActive || this.phase !== 'playing') return false;
+        this.revivePromptActive = false;
+        this.reviveUsed = true;
+        this.unitCount = Math.min(this.maxUnits, Math.max(8, this.reviveTargetUnits));
+        this.peakUnits = Math.max(this.peakUnits, this.unitCount);
+        this.shieldTimer = Math.max(this.shieldTimer, 3.2);
+        this.shieldColor = '#ffd966';
+        this.hitGraceTimer = Math.max(this.hitGraceTimer, 1.0);
+        this.damageRemainder = 0;
+        this.enemyProjectiles = [];
+        const clearMaxY = this.playerY + 6.5;
+        let cleared = 0;
+        this.enemies = this.enemies.filter((e) => {
+            if (e.y <= clearMaxY) {
+                cleared += 1;
+                return false;
+            }
+            return true;
+        });
+        this.waveFxTimer = 0.65;
+        this.waveFxMaxDuration = 0.65;
+        this.waveFxRange = 9;
+        this.waveFxColor = '#ffd966';
+        this.cameraShake = Math.max(this.cameraShake, 0.75);
+        this.spawnBurst(this.playerCol, this.playerY + 0.6, 20, ['#ffd966', '#64f5ec', '#ffffff'], 3.2, 1.4, 0.75);
+        this.pushSfx({ type: 'skill_wave' });
+        this.pushSfx({ type: 'skill_shield' });
+        this.notify(cleared > 0 ? `空投复活！+${this.unitCount}鱼 · 清怪${cleared}` : `空投复活！+${this.unitCount}鱼 · 3.2s护盾`, true, this.playerCol, this.playerY + 0.5, 'info');
+        return true;
+    }
+
+    /** Player declined RV revive -> transition cleanly into defeat settlement. */
+    declineRevive(): boolean {
+        if (!this.revivePromptActive || this.phase !== 'playing') return false;
+        this.revivePromptActive = false;
+        this.unitCount = 0;
+        this.phase = 'lost';
+        this.pushSfx({ type: 'lose' });
+        this.notify('撤离返航…', false, this.playerCol, this.playerY, 'info');
+        return true;
     }
 
     private applyGate(gate: GateEntity) {

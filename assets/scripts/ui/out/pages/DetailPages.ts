@@ -1070,10 +1070,13 @@ export function weaponDetailPage(
                 : '已达最高觉醒阶数';
     text(cmds, 'wdet-next-txt', cx, m.nextY, wNextText, 15, !unlocked ? COLORS.brightGold : maxed ? COLORS.awakenBright : COLORS.goodBright);
 
-    // 5. Bottom Action Bar: Unlock/Equip + Upgrade/Awaken
-    const leftBtnW = 196;
-    const rightBtnW = innerW - leftBtnW - 14;
-    const leftBtnX = cx - innerW * 0.5 + leftBtnW * 0.5;
+    // 5. Bottom Action Bar: Unlock/Equip + Upgrade/Awaken (or Trial when RV ads enabled)
+    const adsEnabled = state.rewardedAdsEnabled !== false;
+    const showTrialBtn = !unlocked && adsEnabled;
+    const showRightBtn = unlocked || showTrialBtn;
+    const leftBtnW = showRightBtn ? 196 : innerW;
+    const rightBtnW = innerW - 196 - 14;
+    const leftBtnX = showRightBtn ? (cx - innerW * 0.5 + leftBtnW * 0.5) : cx;
     const rightBtnX = cx + innerW * 0.5 - rightBtnW * 0.5;
 
     const primaryLabel = isEquipped
@@ -1118,6 +1121,10 @@ export function weaponDetailPage(
         {
             icon: isEquipped ? 'check' : unlocked ? 'armory' : 'lock',
             iconColor: isEquipped ? COLORS.goodBright : unlocked ? COLORS.cyanBright : COLORS.brightGold,
+            sub: !showRightBtn
+                ? (canUnlock ? '点击消耗核心立即解锁' : `当前持有 ${meta.visaCores}/${weapon.unlockVisa} 核心`)
+                : undefined,
+            subColor: !showRightBtn ? (canUnlock ? COLORS.ctaHi : COLORS.muted) : undefined,
             hi: isEquipped ? COLORS.goodHi : COLORS.ctaHi,
             lip: primaryLip,
             lipHeight: 5,
@@ -1128,7 +1135,7 @@ export function weaponDetailPage(
     );
 
     const pulse = 0.5 + 0.5 * Math.sin(clock * 4.2);
-    if (canUp || canAw) {
+    if (showRightBtn && (canUp || canAw)) {
         cmds.push({
             id: 'wdet-up-aura',
             kind: 'rect',
@@ -1142,75 +1149,84 @@ export function weaponDetailPage(
         });
     }
 
-    const upHitId = maxed ? 'weapon-awaken' : 'weapon-upgrade';
-    const upLabel = !unlocked
-        ? '未解锁'
-        : !maxed
-            ? `强化 · ${upCost} 米饭`
-            : awCost === null
-                ? '已满觉 ✓'
-                : `觉醒 · ${awCost} 核心`;
-    const upSub = !unlocked
-        ? '请先左侧解锁'
-        : !maxed
-            ? `LV.${lv} → LV.${lv + 1}`
-            : awCost === null
-                ? '最高觉醒'
-                : `觉${aw} → 觉${aw + 1}`;
-    const upFill = !unlocked
-        ? COLORS.disabledFill
-        : !maxed
-            ? (canUp ? COLORS.ctaFill : COLORS.badFill)
-            : awCost === null
-                ? COLORS.goodFill
-                : canAw
-                    ? COLORS.awakenFill
-                    : COLORS.badFill;
-    const upBorder = !unlocked
-        ? COLORS.disabledBorder
-        : !maxed
-            ? (canUp ? COLORS.ctaBorder : COLORS.badBorder)
-            : awCost === null
-                ? COLORS.goodBorder
-                : canAw
-                    ? COLORS.awakenBorder
-                    : COLORS.badBorder;
-    const upLip = !unlocked
-        ? COLORS.disabledLip
-        : !maxed
-            ? (canUp ? COLORS.ctaLip : COLORS.badLip)
-            : awCost === null
-                ? COLORS.goodLip
-                : canAw
-                    ? COLORS.awakenLip
-                    : COLORS.badLip;
+    if (showRightBtn) {
+        const trialRem = state.adSlotRemaining?.weapon_trial ?? 2;
+        const isTrialArmed = !unlocked && state.trialWeaponId === weapon.id;
+        const canTrial = !unlocked && !isTrialArmed && trialRem > 0;
+        const upHitId = !unlocked
+            ? 'ad-weapon-trial'
+            : maxed
+                ? 'weapon-awaken'
+                : 'weapon-upgrade';
+        const upLabel = !unlocked
+            ? (isTrialArmed ? '满阶试用已激活 ✓' : canTrial ? '▶ 看视频 · 满阶试用' : '今日试用已用完')
+            : !maxed
+                ? `强化 · ${upCost} 米饭`
+                : awCost === null
+                    ? '已满觉 ✓'
+                    : `觉醒 · ${awCost} 核心`;
+        const upSub = !unlocked
+            ? (isTrialArmed ? '下一场主线 LV.5 生效' : canTrial ? `单局 LV.5 体验 · 余${trialRem}次` : '明日 0 点刷新')
+            : !maxed
+                ? `LV.${lv} → LV.${lv + 1}`
+                : awCost === null
+                    ? '最高觉醒'
+                    : `觉${aw} → 觉${aw + 1}`;
+        const upFill = !unlocked
+            ? (isTrialArmed ? COLORS.goodFill : canTrial ? COLORS.ctaFill : COLORS.disabledFill)
+            : !maxed
+                ? (canUp ? COLORS.ctaFill : COLORS.badFill)
+                : awCost === null
+                    ? COLORS.goodFill
+                    : canAw
+                        ? COLORS.awakenFill
+                        : COLORS.badFill;
+        const upBorder = !unlocked
+            ? (isTrialArmed ? COLORS.goodBorder : canTrial ? COLORS.brightGold : COLORS.disabledBorder)
+            : !maxed
+                ? (canUp ? COLORS.ctaBorder : COLORS.badBorder)
+                : awCost === null
+                    ? COLORS.goodBorder
+                    : canAw
+                        ? COLORS.awakenBorder
+                        : COLORS.badBorder;
+        const upLip = !unlocked
+            ? (isTrialArmed ? COLORS.goodLip : canTrial ? COLORS.ctaLip : COLORS.disabledLip)
+            : !maxed
+                ? (canUp ? COLORS.ctaLip : COLORS.badLip)
+                : awCost === null
+                    ? COLORS.goodLip
+                    : canAw
+                        ? COLORS.awakenLip
+                        : COLORS.badLip;
 
-    button(
-        cmds,
-        hits,
-        hover,
-        upHitId,
-        rightBtnX,
-        m.actionY,
-        upLabel,
-        rightBtnW,
-        m.actionH,
-        upFill,
-        upBorder,
-        21,
-        {
-            icon: !unlocked ? 'lock' : maxed ? 'visa' : 'rice',
-            iconColor: !unlocked ? COLORS.dim : maxed ? COLORS.awakenHi : COLORS.ctaHi,
-            sub: upSub,
-            subColor: !unlocked ? COLORS.muted : maxed ? COLORS.awakenHi : (canUp ? COLORS.ctaHi : COLORS.badHi),
-            hi: maxed && canAw ? COLORS.awakenHi : COLORS.ctaHi,
-            lip: upLip,
-            lipHeight: 5,
-            pad: 2,
-            disabled: !unlocked,
-            cmdId: `wdet-btn-${upHitId}`,
-        },
-    );
+        button(
+            cmds,
+            hits,
+            hover,
+            upHitId,
+            rightBtnX,
+            m.actionY,
+            upLabel,
+            rightBtnW,
+            m.actionH,
+            upFill,
+            upBorder,
+            !unlocked ? 19 : 21,
+            {
+                icon: !unlocked ? (isTrialArmed ? 'check' : 'play') : maxed ? 'visa' : 'rice',
+                iconColor: !unlocked ? (isTrialArmed ? COLORS.goodBright : canTrial ? COLORS.ctaHi : COLORS.dim) : maxed ? COLORS.awakenHi : COLORS.ctaHi,
+                sub: upSub,
+                subColor: !unlocked ? (isTrialArmed ? COLORS.goodBright : canTrial ? COLORS.ctaHi : COLORS.muted) : maxed ? COLORS.awakenHi : (canUp ? COLORS.ctaHi : COLORS.badHi),
+                hi: maxed && canAw ? COLORS.awakenHi : COLORS.ctaHi,
+                lip: upLip,
+                lipHeight: 5,
+                pad: 2,
+                disabled: !unlocked && !canTrial,
+                cmdId: `wdet-btn-${upHitId}`,
+            },
+        );
+    }
 
     text(cmds, 'wdet-modal-hint', cx, shell.y1 - 26, '点击外部或 ✕ 关闭', 12, COLORS.dim);
 }

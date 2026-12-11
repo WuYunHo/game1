@@ -11,6 +11,11 @@ export const BLESSING_REROLL_RICE = 15;
 export const TUTORIAL_REWARD_RICE = 60;
 export const DEV_DEBUG_RICE_GRANT = 99999;
 export const DEV_DEBUG_VISA_GRANT = 99;
+export const DAILY_REPEAT_VISA_CAP = 3;
+export const DAILY_FREE_ATTEMPTS = 2;
+export const DAILY_CLEAR_REWARD_VISA = 2;
+export const DAILY_CLEAR_REWARD_RICE = 180;
+export const SIDEBAR_DAILY_RICE_BONUS = 120;
 export const TUTORIAL_TIP_IDS: readonly string[] = Object.freeze([
     'blessing_intro',
     'guardian_choice',

@@ -466,7 +466,7 @@ export function resultsPage(
         stationHeader(
             cmds,
             '启航演练通关！',
-            '已掌握换道、过门、破箱进化、射门升级与大招清屏',
+            '已掌握开局三选一、换道过门、破箱进化、射门升级与大招清屏',
             144,
             68,
             safe,
@@ -628,13 +628,13 @@ export function resultsPage(
 
     stationHeader(cmds, won ? '前线守住 · 胜利凯旋！' : '小队覆灭 · 撤离返航', `${hero.name} · ${stageName} · 祝福：${blessingName}`, 144, 68, safe);
 
-    const subBtnY = h - safe.bottom - Math.round(lerp(50, 74, t));
-    const retryY = subBtnY - Math.round(lerp(86, 100, t));
-    const goalY = retryY - Math.round(lerp(76, 88, t));
-    const ecoH = Math.round(lerp(196, 228, t));
-    const ecoY = goalY - Math.round(ecoH * 0.5 + lerp(36, 44, t));
-    const combatH = Math.round(lerp(134, 162, t));
-    const combatY = ecoY - Math.round(ecoH * 0.5 + combatH * 0.5 + lerp(16, 22, t));
+    const subBtnY = h - safe.bottom - Math.round(lerp(48, 72, t));
+    const retryY = subBtnY - Math.round(lerp(78, 94, t));
+    const goalY = retryY - Math.round(lerp(72, 86, t));
+    const ecoH = Math.round(lerp(186, 220, t));
+    const ecoY = goalY - Math.round(ecoH * 0.5 + lerp(36, 46, t));
+    const combatH = Math.round(lerp(128, 158, t));
+    const combatY = ecoY - Math.round(ecoH * 0.5 + combatH * 0.5 + lerp(14, 22, t));
 
     framePlaque(
         cmds,
@@ -725,33 +725,150 @@ export function resultsPage(
         : `保底充能 ${meta.visaCharge}/${VISA_CHARGE_MAX}（满3格 +1 VISA核心）`;
     text(cmds, 'res-charge-txt', 442, chgY, chargeText, 15, settlement?.chargeTriggered ? COLORS.goodBright : COLORS.cyanBright);
 
-    const achText = settlement && settlement.newAchievements.length > 0
-        ? `达成新成就 ${settlement.newAchievements.length} 项！额外 +${settlement.riceFromAchievements} 米饭 / +${settlement.visaFromAchievements} 核心`
-        : `当前库存：${meta.rice} 米饭 · ${meta.visaCores} VISA核心`;
-    text(cmds, 'res-ach-txt', 360, ecoY + Math.round(ecoH * 0.39), achText, 15, settlement && settlement.newAchievements.length > 0 ? COLORS.brightGold : COLORS.muted);
+    const achText = settlement?.dailyClearBonusVisa
+        ? `★ 每日同图首通额外奖励：+${settlement.dailyClearBonusRice ?? 0} 米饭 / +${settlement.dailyClearBonusVisa} VISA核心！`
+        : settlement?.repeatVisaCappedReason === 'stage_too_low'
+            ? '提示：低关复通仅产米饭（挑战近2关或开启词条可掉核）'
+            : settlement?.repeatVisaCappedReason === 'daily_cap'
+                ? '今日复通核心已满 3/3（首通新关 / 每日挑战仍可掉核）'
+                : settlement && settlement.newAchievements.length > 0
+                    ? `达成新成就 ${settlement.newAchievements.length} 项！额外 +${settlement.riceFromAchievements} 米饭 / +${settlement.visaFromAchievements} 核心`
+                    : `当前库存：${meta.rice} 米饭 · ${meta.visaCores} VISA核心`;
+    text(
+        cmds,
+        'res-ach-txt',
+        360,
+        ecoY + Math.round(ecoH * 0.39),
+        achText,
+        14,
+        settlement?.dailyClearBonusVisa || (settlement && settlement.newAchievements.length > 0)
+            ? COLORS.brightGold
+            : settlement?.repeatVisaCappedReason
+                ? COLORS.cyanBright
+                : COLORS.muted,
+    );
 
     const goal = computeNextGoalHint(meta);
-    framePlaque(cmds, 'res-goal', 360, goalY, 648, 48, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
-    pushIcon(cmds, 'res-goal-ico', 'talent', 66, goalY, COLORS.brightGold, 2.2);
-    text(cmds, 'res-goal-txt', 376, goalY, `下一步建议：${goal.text}`, 16, COLORS.brightGold);
+    const adsEnabled = state.rewardedAdsEnabled !== false;
+    const rvRem = state.adSlotRemaining?.result_double ?? 3;
+    const canFillChargeRv = adsEnabled
+        && !state.resultAdClaimed
+        && !won
+        && meta.visaCharge === VISA_CHARGE_MAX - 1
+        && rvRem > 0;
+    const canDoubleRiceRv = adsEnabled
+        && !state.resultAdClaimed
+        && !canFillChargeRv
+        && riceGain > 0
+        && rvRem > 0;
+    const goalBtnH = Math.round(lerp(52, 60, t));
+    if (canFillChargeRv) {
+        button(
+            cmds,
+            hits,
+            hover,
+            'ad-result-fill-charge',
+            360,
+            goalY,
+            '▶ 看视频 · 补满充能领 +1 VISA核心！',
+            648,
+            goalBtnH,
+            COLORS.activeFill,
+            CYBER.cyan,
+            19,
+            {
+                sub: `差 1 格满充能 · 余${rvRem}次`,
+                subColor: COLORS.brightGold,
+                hi: CYBER.cyan,
+                lip: COLORS.activeLip,
+                icon: 'visa',
+                iconColor: CYBER.cyan,
+                pad: 2,
+            },
+        );
+    } else if (canDoubleRiceRv) {
+        button(
+            cmds,
+            hits,
+            hover,
+            'ad-result-double-rice',
+            360,
+            goalY,
+            `▶ 看视频 · 米饭翻倍 (+${riceGain} 米饭)`,
+            648,
+            goalBtnH,
+            COLORS.ctaFill,
+            COLORS.brightGold,
+            19,
+            {
+                sub: `双倍带走本局战利品 · 余${rvRem}次`,
+                subColor: COLORS.ctaHi,
+                hi: COLORS.ctaHi,
+                lip: COLORS.ctaLip,
+                icon: 'rice',
+                iconColor: COLORS.ctaHi,
+                pad: 2,
+            },
+        );
+    } else {
+        framePlaque(cmds, 'res-goal', 360, goalY, 648, 48, COLORS.readoutFill, state.resultAdClaimed ? COLORS.goodBorder : COLORS.gold, COLORS.brightGold, { raised: false });
+        pushIcon(cmds, 'res-goal-ico', state.resultAdClaimed ? 'check' : 'talent', 66, goalY, state.resultAdClaimed ? COLORS.goodBright : COLORS.brightGold, 2.2);
+        text(
+            cmds,
+            'res-goal-txt',
+            376,
+            goalY,
+            state.resultAdClaimed ? `✦ 视频奖励已入账 ✓ · ${goal.text}` : `下一步建议：${goal.text}`,
+            15,
+            state.resultAdClaimed ? COLORS.goodBright : COLORS.brightGold,
+        );
+    }
 
+    const retryH = Math.round(lerp(62, 74, t));
+    const retryLabel = settlement?.isDailyChallenge
+        ? '再战每日同图'
+        : won
+            ? `挑战第 ${meta.selectedStage} 关`
+            : `重试第 ${meta.selectedStage} 关`;
     button(
         cmds,
         hits,
         hover,
         'result-retry',
-        360,
+        268,
         retryY,
-        won ? `挑战第 ${meta.selectedStage} 关` : `重试第 ${meta.selectedStage} 关`,
-        440,
-        Math.round(lerp(66, 78, t)),
+        retryLabel,
+        452,
+        retryH,
         COLORS.ctaFill,
         COLORS.ctaBorder,
-        26,
-        { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'play', iconColor: COLORS.ctaHi, pad: 3 },
+        24,
+        { lip: COLORS.ctaLip, hi: COLORS.ctaHi, icon: 'play', iconColor: COLORS.ctaHi, pad: 2 },
     );
-    button(cmds, hits, hover, 'result-upgrade', 196, subBtnY, '前往强化', 306, Math.round(lerp(56, 64, t)), COLORS.btnFill, COLORS.ctaBorder, 20, { icon: 'talent', iconColor: COLORS.brightGold, pad: 3 });
-    button(cmds, hits, hover, 'result-home', 524, subBtnY, '返回大厅', 306, Math.round(lerp(56, 64, t)), COLORS.btnFill, COLORS.btnBorder, 20, { icon: 'station', iconColor: COLORS.ink, pad: 3 });
+    button(
+        cmds,
+        hits,
+        hover,
+        'result-share',
+        594,
+        retryY,
+        settlement?.isDailyChallenge ? '同图单挑' : '炫耀战绩',
+        176,
+        retryH,
+        COLORS.activeFill,
+        CYBER.cyan,
+        18,
+        {
+            sub: '好友比拼',
+            subColor: COLORS.cyanBright,
+            hi: CYBER.cyan,
+            lip: COLORS.activeLip,
+            pad: 2,
+            rivets: false,
+        },
+    );
+    button(cmds, hits, hover, 'result-upgrade', 196, subBtnY, '前往强化', 306, Math.round(lerp(52, 62, t)), COLORS.btnFill, COLORS.ctaBorder, 20, { icon: 'talent', iconColor: COLORS.brightGold, pad: 2 });
+    button(cmds, hits, hover, 'result-home', 524, subBtnY, '返回大厅', 306, Math.round(lerp(52, 62, t)), COLORS.btnFill, COLORS.btnBorder, 20, { icon: 'station', iconColor: COLORS.ink, pad: 2 });
 }
 
 export function settingsModal(
@@ -824,7 +941,7 @@ export function settingsModal(
             y: my0 + 310,
             h: 76,
             title: '新手教程',
-            sub: '25秒实操演练 · 换道/射门/大招',
+            sub: '30秒实操演练 · 三选一/换道/射门/大招',
             value: '重温演练',
             icon: 'book',
             iconColor: COLORS.goodBright,
@@ -1055,7 +1172,7 @@ export function settingsPage(
     const rows: Array<{ label: string; value: string; hitId: string | null; icon: OutOfMatchIconKind }> = [
         { label: '画质（像素分辨率）', value: pixelQualityLabel(quality), hitId: 'setting-quality', icon: 'blessing' },
         { label: '操作模式（点击切换）', value: controlModeLabel(controlMode), hitId: 'setting-0', icon: 'gear' },
-        { label: '新手教程（25秒演练）', value: '重温演练', hitId: 'setting-tutorial', icon: 'book' },
+        { label: '新手教程（30秒演练）', value: '重温演练', hitId: 'setting-tutorial', icon: 'book' },
         { label: '键盘换道与技能', value: '←→/AD · 1/2/3', hitId: null, icon: 'map' },
         { label: '局外肉鸽存档', value: state.resetConfirmPending ? '再次点击确认清空！' : '清空米饭/核心/天赋', hitId: 'setting-reset', icon: 'skull' },
         { label: '开发者调试（资源与教程）', value: '打开面板', hitId: 'setting-dev-debug', icon: 'debug' },

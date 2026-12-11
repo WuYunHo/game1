@@ -116,6 +116,8 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
         { page: 'lobby', devDebugOpen: true },
         { page: 'lobby', meta: { ...meta, rice: 100 } },
         { page: 'lobby', meta: maxedMeta },
+        { page: 'lobby', sidebarBonusAvailable: true },
+        { page: 'lobby', lobbyInfoOpen: true, sidebarBonusAvailable: true },
         { page: 'heroes', heroTab: 'roster' },
         { page: 'heroes', heroTab: 'roster', meta: maxedMeta },
         { page: 'hero-detail' },
@@ -144,6 +146,8 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
         { page: 'weapon-detail' },
         { page: 'weapon-detail', meta: maxedMeta },
         { page: 'weapon-detail', previewWeaponId: 'dajieguo' },
+        { page: 'weapon-detail', previewWeaponId: 'dajieguo', rewardedAdsEnabled: false },
+        { page: 'weapon-detail', previewWeaponId: 'dajieguo', trialWeaponId: 'dajieguo' },
         {
             page: 'weapon-detail',
             meta: maxedMeta,
@@ -160,6 +164,7 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
             },
         },
         { page: 'blessing', blessingOffer: offer },
+        { page: 'blessing', blessingOffer: offer, rewardedAdsEnabled: false },
         { page: 'talents' },
         { page: 'armory' },
         { page: 'stages', stagePage: 0 },
@@ -168,6 +173,39 @@ test('OutOfMatchUi produces unique DrawCommand ids and non-overlapping hit targe
         { page: 'archive', archiveTab: 'ach' },
         { page: 'archive', archiveTab: 'bless' },
         { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72 },
+        {
+            page: 'results',
+            result: 'won',
+            score: 250,
+            kills: 15,
+            peakUnits: 10,
+            elapsed: 72,
+            lastSettlement: {
+                won: true, stage: 1, stageName: '第1关', blessingName: '三祝福全选',
+                riceBase: 120, riceBonus: 30, riceEarned: 150, visaFromClear: 2,
+                visaFromAffixAndBlessing: 0, visaFromCharge: 0, visaFromAchievements: 0,
+                visaEarned: 2, riceFromAchievements: 0, chargeBefore: 0, chargeAfter: 0,
+                chargeTriggered: false, newAchievements: [], unlockedNextStage: 2,
+            },
+        },
+        {
+            page: 'results',
+            result: 'lost',
+            score: 80,
+            kills: 5,
+            peakUnits: 4,
+            elapsed: 24,
+            meta: { ...meta, visaCharge: 2 },
+            lastSettlement: {
+                won: false, stage: 1, stageName: '第1关', blessingName: '无祝福',
+                riceBase: 40, riceBonus: 10, riceEarned: 50, visaFromClear: 0,
+                visaFromAffixAndBlessing: 0, visaFromCharge: 0, visaFromAchievements: 0,
+                visaEarned: 0, riceFromAchievements: 0, chargeBefore: 1, chargeAfter: 2,
+                chargeTriggered: false, newAchievements: [], unlockedNextStage: null,
+            },
+        },
+        { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72, resultAdClaimed: true },
+        { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72, rewardedAdsEnabled: false },
         { page: 'results', result: 'lost', score: 80, kills: 5, peakUnits: 4, elapsed: 24 },
         { page: 'settings' },
         { page: 'help' },
@@ -419,10 +457,10 @@ test('lobby page defaults to minimalist CTA + foldable bar and expands pre-battl
 
     const collapsedHits = outOfMatchHitTargets({ page: 'lobby', meta }, 1280);
     const collapsedIds = collapsedHits.map(h => h.id);
-    // TopBar (stages, archive, leaderboard, settings), 3-tab bottomNav (lobby, heroes, weapons), foldable bar, and Start CTA
+    // TopBar (stages, archive, leaderboard, settings), 3-tab bottomNav (lobby, heroes, weapons), daily challenge pill, foldable bar, and Start CTA
     assert.deepEqual(
         collapsedIds.slice().sort(),
-        ['archive', 'heroes', 'leaderboard', 'lobby', 'settings', 'stages', 'start-flow', 'toggle-lobby-info', 'weapons'],
+        ['archive', 'heroes', 'leaderboard', 'lobby', 'settings', 'stages', 'start-daily-challenge', 'start-flow', 'toggle-lobby-info', 'weapons'],
     );
     const lbHit = collapsedHits.find(h => h.id === 'leaderboard');
     const stgHit = collapsedHits.find(h => h.id === 'stages');
@@ -782,11 +820,14 @@ test('mobile safe area adapts in-game and out-of-match buttons across notch, cap
             { page: 'heroes', heroTab: 'talents' },
             { page: 'weapons' },
             { page: 'weapon-detail' },
+            { page: 'weapon-detail', previewWeaponId: 'dajieguo', rewardedAdsEnabled: false },
             { page: 'blessing', blessingOffer: offer },
+            { page: 'blessing', blessingOffer: offer, rewardedAdsEnabled: false },
             { page: 'stages', stagePage: 0 },
             { page: 'archive', archiveTab: 'ach' },
             { page: 'archive', archiveTab: 'bless' },
             { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72 },
+            { page: 'results', result: 'won', score: 250, kills: 15, peakUnits: 10, elapsed: 72, rewardedAdsEnabled: false },
             { page: 'settings' },
             { page: 'help' },
         ];

@@ -2,7 +2,7 @@ import type { DrawCommand } from '../../combat/ZombieGatePresentation';
 import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
     HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
-    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
+    computeMetaOverview, computeNextGoalHint, getArmoryDef, getDailyChallengeSpec, getHeroDef,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
     getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost,
     isStageCleared, isStageUnlocked, isWeaponUnlocked,
@@ -301,6 +301,7 @@ export function stagesModal(
     }
 
     // Bottom summary telemetry bar
+    const dailySpec = getDailyChallengeSpec(meta);
     const footY = m.y1 - 44;
     framePlaque(cmds, 'stg-foot', cx, footY, innerW, 42, COLORS.readoutFill, COLORS.gold, COLORS.brightGold, { raised: false });
     shadowText(
@@ -308,8 +309,8 @@ export function stagesModal(
         'stg-foot-txt',
         cx,
         footY,
-        `综合难度 ×${overview.difficulty.toFixed(2)} · 综合米饭 ×${overview.riceMultiplier.toFixed(2)} · 最高通关 ${meta.highestClearedStage} 关`,
-        15,
+        `难度 ×${overview.difficulty.toFixed(2)} · 米饭 ×${overview.riceMultiplier.toFixed(2)} · 今日复通核 ${dailySpec.repeatVisaEarned}/${dailySpec.repeatVisaCap}`,
+        14,
         COLORS.brightGold,
     );
 }

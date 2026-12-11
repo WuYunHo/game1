@@ -6,7 +6,63 @@ import type { TutorialTipId } from '../meta/MetaTypes';
 import type { ControlMode } from '../ui/combat/CombatHudUi';
 import type { EnemyKind } from './ZombieGateConfig';
 
-export type TutorialStepId = 'move_gate' | 'break_crate' | 'shoot_gate' | 'cast_wave' | 'finish';
+export type TutorialStepId =
+    | 'pick_blessing'
+    | 'move_gate'
+    | 'break_crate'
+    | 'shoot_gate'
+    | 'cast_wave'
+    | 'finish';
+
+export type TutorialBlessingOption = {
+    id: 'extra_squad_risk' | 'overclock_gun' | 'heavy_caliber';
+    name: string;
+    benefitText: string;
+    costText: string;
+    accent: string;
+    recommended?: boolean;
+    initialUnitsDelta?: number;
+    maxUnitsDelta?: number;
+    damageMul?: number;
+    intervalMul?: number;
+    goodGateBonus?: number;
+    badGatePenalty?: number;
+};
+
+/**
+ * Curated opening 3-choose-1 blessings for Stage-0 tutorial.
+ * Exact parity with default unlocked BLESSING_DEFS so players learn real pre-run choices in 1 tap.
+ */
+export const TUTORIAL_BLESSINGS: readonly TutorialBlessingOption[] = Object.freeze([
+    Object.freeze({
+        id: 'extra_squad_risk',
+        name: '鱼群冲锋',
+        benefitText: '开局人数 +2',
+        costText: '减益门惩罚额外 -1',
+        accent: '#64e3ad',
+        recommended: true,
+        initialUnitsDelta: 2,
+        badGatePenalty: 1,
+    }),
+    Object.freeze({
+        id: 'overclock_gun',
+        name: '过载水压',
+        benefitText: '射速提升 22%',
+        costText: '小队人数上限 -8',
+        accent: '#5ce6f0',
+        intervalMul: 0.78,
+        maxUnitsDelta: -8,
+    }),
+    Object.freeze({
+        id: 'heavy_caliber',
+        name: '重型弹头',
+        benefitText: '武器伤害 +35%',
+        costText: '射击间隔 +10%',
+        accent: '#f5d882',
+        damageMul: 1.35,
+        intervalMul: 1.1,
+    }),
+]);
 
 export type DeathCause = 'guardian' | 'gate' | 'enemy' | 'projectile' | null;
 
@@ -61,6 +117,7 @@ export const TUTORIAL_LAYOUT = Object.freeze({
 export type TutorialModelSnapshot = {
     tutorialMode: boolean;
     tutorialStep: TutorialStepId;
+    tutorialBlessingPicked?: boolean;
     tutorialWaveCast: boolean;
     phase: string;
     stage: number;
@@ -94,6 +151,9 @@ export function evaluateTutorialProgress(m: TutorialModelSnapshot): TutorialStep
     const row3Gate = m.gates.find(g => Math.abs(g.row - L.step3GateRow) < 0.25 && g.lane === L.step3TargetLane);
     const row3Resolved = Boolean(row3Gate?.resolved) || m.playerY >= L.step3GateRow + 0.6;
 
+    if (step === 'pick_blessing' && m.tutorialBlessingPicked) {
+        step = 'move_gate';
+    }
     if (step === 'move_gate' && (row1Resolved || m.playerY >= L.step1GateRow + 0.6)) {
         step = 'break_crate';
     }
@@ -112,7 +172,11 @@ export function evaluateTutorialProgress(m: TutorialModelSnapshot): TutorialStep
     let holdFireForSkill = false;
     let autoFillWave = false;
 
-    if (step === 'move_gate') {
+    if (step === 'pick_blessing') {
+        timeScale = 0;
+        waitingAction = true;
+        holdFireForSkill = true;
+    } else if (step === 'move_gate') {
         if (m.playerCol !== L.step1TargetLane) {
             if (m.playerY >= 6.4) {
                 timeScale = 0;
@@ -173,12 +237,27 @@ export function buildTutorialCombatCue(
     const step = evalState.step;
     const isButtons = controlMode === 'buttons';
 
+    if (step === 'pick_blessing') {
+        return {
+            step,
+            stepIndex: 1,
+            totalSteps: 5,
+            targetLane: -1,
+            highlightSkill: null,
+            waitingAction: true,
+            title: '开局三选一 · 挑一条出发祝福！',
+            sub: '绿字加战力 · 红字是代价，点任意卡片立即启航',
+            gestureDir: 0,
+            badge: '★ 推荐',
+        };
+    }
+
     if (step === 'move_gate') {
         const onTarget = m.playerCol === L.step1TargetLane;
         return {
             step,
-            stepIndex: 1,
-            totalSteps: 4,
+            stepIndex: 2,
+            totalSteps: 5,
             targetLane: L.step1TargetLane,
             highlightSkill: null,
             waitingAction: !onTarget && (evalState.waitingAction || m.playerY >= 1.0),
@@ -195,8 +274,8 @@ export function buildTutorialCombatCue(
         const onTarget = m.playerCol === L.step2CrateLane;
         return {
             step,
-            stepIndex: 2,
-            totalSteps: 4,
+            stepIndex: 3,
+            totalSteps: 5,
             targetLane: L.step2CrateLane,
             highlightSkill: null,
             waitingAction: !onTarget && evalState.waitingAction,
@@ -216,8 +295,8 @@ export function buildTutorialCombatCue(
         const dir: -1 | 0 | 1 = onTarget ? 0 : (m.playerCol > L.step3TargetLane ? -1 : 1);
         return {
             step,
-            stepIndex: 3,
-            totalSteps: 4,
+            stepIndex: 4,
+            totalSteps: 5,
             targetLane: L.step3TargetLane,
             highlightSkill: null,
             waitingAction: !onTarget && !upgraded && evalState.waitingAction,
@@ -244,8 +323,8 @@ export function buildTutorialCombatCue(
         const hotkey = String(ultSlot + 1);
         return {
             step,
-            stepIndex: 4,
-            totalSteps: 4,
+            stepIndex: 5,
+            totalSteps: 5,
             targetLane: -1,
             highlightSkill: readyPrompt ? ultSlot : null,
             waitingAction: evalState.waitingAction,
@@ -260,8 +339,8 @@ export function buildTutorialCombatCue(
 
     return {
         step: 'finish',
-        stepIndex: 4,
-        totalSteps: 4,
+        stepIndex: 5,
+        totalSteps: 5,
         targetLane: -1,
         highlightSkill: null,
         waitingAction: false,

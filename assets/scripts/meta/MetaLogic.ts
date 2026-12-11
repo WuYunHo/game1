@@ -1,11 +1,13 @@
 import { BATTLE_CONFIG } from '../core/ZombieGateConfig';
 import type { RunModifiers } from '../core/ZombieGateModel';
 import {
-    ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE, HEAT_AFFIX_DEFS,
-    HERO_DEFS, TALENT_DEFS, TUTORIAL_REWARD_RICE, VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
+    ACHIEVEMENT_DEFS, ACHIEVEMENT_MILESTONES, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
+    DAILY_CLEAR_REWARD_RICE, DAILY_CLEAR_REWARD_VISA, DAILY_FREE_ATTEMPTS, DAILY_REPEAT_VISA_CAP,
+    HEAT_AFFIX_DEFS, HERO_DEFS, SIDEBAR_DAILY_RICE_BONUS, TALENT_DEFS, TUTORIAL_REWARD_RICE,
+    VISA_CHARGE_MAX, VISA_CHARGE_MIN_ELAPSED, VISA_CHARGE_MIN_KILLS,
 } from './MetaDefs';
 import {
-    cloneMetaSave, getArmoryDef, getBlessingDef, getHeroAwakenCost, getHeroAwakenLevel,
+    cloneMetaSave, createEmptyDailyMetaState, getArmoryDef, getBlessingDef, getHeroAwakenCost, getHeroAwakenLevel,
     getHeroDef, getHeroLevel, getHeroTotalBonuses, getHeroUpgradeCost, getMaxUnlockedStage,
     getStageDef, getTalentAwakenCost, getTalentDef, getTalentTotalBonuses, getTalentUpgradeCost,
     getWeaponAwakenBonuses, getWeaponAwakenCost, getWeaponAwakenLevel, getWeaponLevel,
@@ -13,8 +15,9 @@ import {
     isWeaponUnlocked, resolveWeaponDef, sanitizeMetaSave,
 } from './MetaSave';
 import type {
-    AchievementId, AffixId, BlessingDef, BlessingId, HeroId, MetaActionResult, MetaOverview,
-    MetaSave, RunConfig, RunSettlement, RunSummaryInput, SeedMode, TalentId, TutorialTipId, WeaponId,
+    AchievementId, AffixId, BlessingDef, BlessingId, DailyChallengeSpec, DailyMetaState, HeroId, MetaActionResult,
+    MetaOverview, MetaSave, RunBuildOptions, RunConfig, RunSettlement, RunSummaryInput, SeedMode, TalentId,
+    TutorialTipId, WeaponId,
 } from './MetaTypes';
 
 export function upgradeMetaTalent(save: MetaSave, id: TalentId): MetaActionResult {
@@ -246,6 +249,31 @@ export function getStageSeed(stageId: number): { label: string; enemySeed: numbe
     };
 }
 
+export function formatMetaDateKey(nowMs = Date.now()): string {
+    const d = new Date(nowMs);
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+    return `${y}-${pad(m)}-${pad(day)}`;
+}
+
+export function ensureDailyMetaState(save: MetaSave, nowMs = Date.now()): DailyMetaState {
+    const dateKey = formatMetaDateKey(nowMs);
+    const cur = save.dailyState;
+    if (cur && cur.dateKey === dateKey) {
+        return {
+            dateKey,
+            repeatVisaEarned: Math.max(0, Math.floor(cur.repeatVisaEarned ?? 0)),
+            dailyRunsUsed: Math.max(0, Math.floor(cur.dailyRunsUsed ?? 0)),
+            dailyCleared: Boolean(cur.dailyCleared),
+            dailyBestScore: Math.max(0, Math.floor(cur.dailyBestScore ?? 0)),
+            sidebarBonusClaimed: Boolean(cur.sidebarBonusClaimed),
+        };
+    }
+    return createEmptyDailyMetaState(dateKey);
+}
+
 export function getDailySeed(date = new Date()): { label: string; enemySeed: number; gateSeed: number } {
     const y = date.getUTCFullYear();
     const m = date.getUTCMonth() + 1;
@@ -258,6 +286,57 @@ export function getDailySeed(date = new Date()): { label: string; enemySeed: num
         enemySeed: (base * 2654435761) >>> 0,
         gateSeed: ((base ^ 0x9e3779b9) * 2246822519) >>> 0,
     };
+}
+
+/**
+ * Deterministic full-server Daily Challenge specification keyed to local calendar date.
+ * Guarantees every friend plays the exact same stage layout & rotating weekday affix on a given date.
+ */
+export function getDailyChallengeSpec(save: MetaSave, nowMs = Date.now()): DailyChallengeSpec {
+    const dateKey = formatMetaDateKey(nowMs);
+    const [yStr, mStr, dStr] = dateKey.split('-');
+    const y = Number(yStr) || 2026;
+    const m = Number(mStr) || 1;
+    const d = Number(dStr) || 1;
+    const utcMidnight = new Date(Date.UTC(y, m - 1, d));
+    const seed = getDailySeed(utcMidnight);
+    const weekday = utcMidnight.getUTCDay(); // 0..6
+    const stageId = 2 + (weekday % 4); // rotates Stages 2, 3, 4, 5 (68s..86s)
+    const stageDef = getStageDef(stageId);
+    const affix = HEAT_AFFIX_DEFS[weekday % HEAT_AFFIX_DEFS.length];
+    const ds = ensureDailyMetaState(save, nowMs);
+    const freeAttemptsUsed = ds.dailyRunsUsed;
+    const freeAttemptsLeft = Math.max(0, DAILY_FREE_ATTEMPTS - freeAttemptsUsed);
+    return {
+        dateKey,
+        seedLabel: `今日同图 ${seed.label}`,
+        enemySeed: seed.enemySeed,
+        gateSeed: seed.gateSeed,
+        stageId,
+        stageTitle: stageDef.fullTitle,
+        weekdayAffixId: affix.id,
+        weekdayAffixName: affix.name,
+        freeAttemptsUsed,
+        freeAttemptsLeft,
+        maxFreeAttempts: DAILY_FREE_ATTEMPTS,
+        clearedToday: ds.dailyCleared,
+        bestScore: ds.dailyBestScore,
+        repeatVisaEarned: ds.repeatVisaEarned,
+        repeatVisaCap: DAILY_REPEAT_VISA_CAP,
+        sidebarBonusClaimed: ds.sidebarBonusClaimed,
+    };
+}
+
+export function canStartDailyChallenge(save: MetaSave, nowMs = Date.now()): { ok: boolean; reason?: string; spec: DailyChallengeSpec } {
+    const spec = getDailyChallengeSpec(save, nowMs);
+    if (spec.freeAttemptsLeft <= 0) {
+        return {
+            ok: false,
+            reason: `今日每日挑战次数已用完 (${spec.freeAttemptsUsed}/${spec.maxFreeAttempts})，明日 0 点刷新`,
+            spec,
+        };
+    }
+    return { ok: true, spec };
 }
 
 export function rollBlessingOffer(save: MetaSave, rng: () => number = Math.random): BlessingDef[] {
@@ -331,46 +410,72 @@ export function buildRunConfigFromMeta(
     save: MetaSave,
     blessingId: BlessingId | null,
     nowMs = Date.now(),
+    opts: RunBuildOptions = {},
 ): RunConfig {
-    void nowMs;
-    const stageDef = getStageDef(save.selectedStage);
+    const isDailyChallenge = Boolean(opts.isDailyChallenge);
+    const dailySpec = isDailyChallenge ? getDailyChallengeSpec(save, nowMs) : null;
+    const stageDef = getStageDef(dailySpec ? dailySpec.stageId : save.selectedStage);
     const heroDef = getHeroDef(save.selectedHero);
     const heroBonuses = getHeroTotalBonuses(save, heroDef.id);
     const talentBonuses = getTalentTotalBonuses(save);
-    const weaponDef = getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
-    const wLv = getWeaponLevel(save, weaponDef.id);
-    const wLvMuls = getWeaponLevelMuls(wLv);
-    const wAwBonuses = getWeaponAwakenBonuses(getWeaponAwakenLevel(save, weaponDef.id));
-    const blessing = blessingId ? getBlessingDef(blessingId) : null;
-    const overview = computeMetaOverview(save);
 
-    let initialUnits = overview.initialUnits;
-    let maxUnits = overview.maxUnits;
-    let damageMul = overview.damageMul;
+    // Fair-play isolation: Daily Challenge disables weapon trial, extra all-blessings, and in-run revive.
+    const rawTrialId = !isDailyChallenge ? (opts.trialWeaponId ?? null) : null;
+    const trialDef = rawTrialId ? resolveWeaponDef(rawTrialId) : null;
+    const usingTrial = Boolean(trialDef && !isWeaponUnlocked(save, trialDef.id));
+    const weaponDef = usingTrial && trialDef
+        ? trialDef
+        : getArmoryDef(save.selectedWeapon ?? save.equippedWeapon);
+    const wLv = usingTrial ? weaponDef.maxLevel : getWeaponLevel(save, weaponDef.id);
+    const wAw = usingTrial ? 0 : getWeaponAwakenLevel(save, weaponDef.id);
+    const wLvMuls = getWeaponLevelMuls(wLv);
+    const wAwBonuses = getWeaponAwakenBonuses(wAw);
+
+    const blessingIds: BlessingId[] = [];
+    const pushBlessingId = (id: BlessingId | null | undefined) => {
+        if (!id || blessingIds.indexOf(id) >= 0) return;
+        if (getBlessingDef(id)) blessingIds.push(id);
+    };
+    pushBlessingId(blessingId);
+    if (!isDailyChallenge && Array.isArray(opts.extraBlessingIds)) {
+        for (const extraId of opts.extraBlessingIds) pushBlessingId(extraId);
+    }
+    const blessings: BlessingDef[] = blessingIds
+        .map(id => getBlessingDef(id))
+        .filter((b): b is BlessingDef => b !== null);
+
+    const activeAffixes: AffixId[] = dailySpec
+        ? [dailySpec.weekdayAffixId]
+        : save.activeAffixes.slice();
+
+    let initialUnits = Math.max(1, 1 + talentBonuses.initialUnitsDelta + heroBonuses.initialUnitsDelta);
+    let maxUnits = Math.max(12, 40 + talentBonuses.maxUnitsDelta + heroBonuses.maxUnitsDelta);
+    let damageMul = talentBonuses.damageMul
+        * heroBonuses.damageMul
+        * (weaponDef.damageMul ?? 1)
+        * wLvMuls.dmgMul
+        * wAwBonuses.dmgMul;
     let intervalMul = talentBonuses.intervalMul
         * heroBonuses.intervalMul
         * (weaponDef.intervalMul ?? 1)
         * wLvMuls.intMul
         * wAwBonuses.intMul;
-    let difficulty = overview.difficulty;
+    let difficulty = stageDef.baseDifficulty;
     let goodGateBonus = heroBonuses.goodGateBonus;
     let badGatePenalty = 0;
     let tankBonusHp = 0;
 
-    for (const affixId of save.activeAffixes) {
+    let ricePct = talentBonuses.riceBonusPct + heroBonuses.riceBonusPct;
+    for (const affixId of activeAffixes) {
         const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
         if (!affix) continue;
+        difficulty += affix.difficultyDelta;
+        ricePct += affix.riceBonusPct;
         tankBonusHp += affix.tankBonusHp ?? 0;
         badGatePenalty += affix.badGatePenalty ?? 0;
     }
 
-    let ricePct = talentBonuses.riceBonusPct + heroBonuses.riceBonusPct;
-    for (const affixId of save.activeAffixes) {
-        const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
-        if (affix) ricePct += affix.riceBonusPct;
-    }
-
-    if (blessing) {
+    for (const blessing of blessings) {
         initialUnits = Math.max(1, initialUnits + (blessing.initialUnitsDelta ?? 0));
         maxUnits = Math.max(12, maxUnits + (blessing.maxUnitsDelta ?? 0));
         if (blessing.damageMul) damageMul *= blessing.damageMul;
@@ -388,18 +493,29 @@ export function buildRunConfigFromMeta(
     }
 
     let firstCrateHp: number | undefined;
-    if (stageDef.id === 1) {
+    if (!isDailyChallenge && stageDef.id === 1) {
         initialUnits = Math.max(2, initialUnits);
         firstCrateHp = 10;
     }
 
-    const stageSeed = getStageSeed(stageDef.id);
+    const stageSeed = dailySpec
+        ? { label: dailySpec.seedLabel, enemySeed: dailySpec.enemySeed, gateSeed: dailySpec.gateSeed }
+        : getStageSeed(stageDef.id);
     const enemySeed = stageSeed.enemySeed;
     const gateSeed = stageSeed.gateSeed;
     const seedLabel = stageSeed.label;
 
     const riceMultiplier = Math.round(stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100) * 100) / 100;
-    const blessingName = blessing ? blessing.name : '无祝福';
+    const blessingName = blessings.length === 0
+        ? (isDailyChallenge ? '公平无祝福' : '无祝福')
+        : blessings.length === 1
+            ? blessings[0].name
+            : blessings.length >= 3
+                ? '三祝福全选'
+                : blessings.map(b => b.name).join('+');
+    const weaponDisplayName = usingTrial ? `${weaponDef.name}(满阶试用)` : weaponDef.name;
+    const stageDisplayName = isDailyChallenge ? `每日同图 · ${stageDef.name}` : stageDef.fullTitle;
+    const allowRevive = !isDailyChallenge && opts.allowRevive === true;
     const fireRangeBonus = Math.round((
         talentBonuses.fireRangeDelta
         + heroBonuses.fireRangeDelta
@@ -409,19 +525,22 @@ export function buildRunConfigFromMeta(
 
     return {
         stage: stageDef.id,
-        stageName: stageDef.fullTitle,
+        stageName: stageDisplayName,
         heroId: heroDef.id,
         heroName: heroDef.name,
         heroAsset: heroDef.asset,
         heroSkills: heroDef.skills,
         heroSkillPowerMul: heroBonuses.skillPowerMul,
         weaponId: weaponDef.id,
-        weaponName: weaponDef.name,
+        weaponName: weaponDisplayName,
         weaponAsset: weaponDef.asset,
         weaponColor: weaponDef.color,
-        blessingId: blessing ? blessing.id : null,
+        blessingId: blessings[0]?.id ?? null,
+        blessingIds: blessings.map(b => b.id),
         blessingName,
         seedLabel,
+        isDailyChallenge,
+        trialWeaponId: usingTrial ? weaponDef.id : null,
         riceMultiplier,
         runMods: {
             initialUnits,
@@ -444,17 +563,19 @@ export function buildRunConfigFromMeta(
             goodGateBonus,
             badGatePenalty,
             tankBonusHp,
-            stageName: stageDef.fullTitle,
+            stageName: stageDisplayName,
             blessingName,
             heroId: heroDef.id,
             heroName: heroDef.name,
             heroAsset: heroDef.asset,
             skillPowerMul: heroBonuses.skillPowerMul,
             weaponId: weaponDef.id,
-            weaponName: weaponDef.name,
+            weaponName: weaponDisplayName,
             weaponAsset: weaponDef.asset,
             weaponColor: weaponDef.color,
             weaponPelletsBonus: weaponDef.pelletsBonus ?? 0,
+            allowRevive,
+            isDailyChallenge,
         },
     };
 }
@@ -464,9 +585,29 @@ export function settleMetaRun(
     summary: RunSummaryInput,
 ): { nextSave: MetaSave; settlement: RunSettlement } {
     const next = cloneMetaSave(save);
+    const nowMs = summary.nowMs ?? Date.now();
+    next.dailyState = ensureDailyMetaState(next, nowMs);
+    const isDailyChallenge = Boolean(summary.isDailyChallenge);
     const stageDef = getStageDef(summary.stage);
     const heroDef = getHeroDef(summary.heroId ?? next.selectedHero);
-    const blessing = summary.blessingId ? getBlessingDef(summary.blessingId) : null;
+
+    const blessingIds: BlessingId[] = [];
+    if (summary.blessingId) blessingIds.push(summary.blessingId);
+    if (Array.isArray(summary.extraBlessingIds)) {
+        for (const eid of summary.extraBlessingIds) {
+            if (eid && blessingIds.indexOf(eid) < 0) blessingIds.push(eid);
+        }
+    }
+    const blessings = blessingIds
+        .map(id => getBlessingDef(id))
+        .filter((b): b is BlessingDef => b !== null);
+    const blessingName = blessings.length === 0
+        ? (isDailyChallenge ? '公平无祝福' : '无祝福')
+        : blessings.length === 1
+            ? blessings[0].name
+            : blessings.length >= 3
+                ? '三祝福全选'
+                : blessings.map(b => b.name).join('+');
 
     next.stats.runs += 1;
     if (summary.won) next.stats.wins += 1;
@@ -481,20 +622,36 @@ export function settleMetaRun(
         const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
         if (affix) ricePct += affix.riceBonusPct;
     }
-    if (blessing?.riceBonusPct) ricePct += blessing.riceBonusPct;
+    for (const b of blessings) {
+        if (b.riceBonusPct) ricePct += b.riceBonusPct;
+    }
 
     const riceMul = stageDef.riceMul * Math.max(0.5, 1 + ricePct / 100);
     const elapsedPart = Math.max(0, summary.elapsed) * 0.8;
     const killPart = Math.max(0, summary.kills) * 1.6;
     const clearPart = summary.won ? (32 + stageDef.id * 12) : 14;
     const riceBase = Math.max(12, Math.round(elapsedPart + killPart + clearPart));
-    const riceEarned = Math.max(8, Math.round(riceBase * riceMul));
+    let riceEarned = Math.max(8, Math.round(riceBase * riceMul));
     const riceBonus = Math.max(0, riceEarned - riceBase);
 
+    let dailyClearBonusRice = 0;
+    let dailyClearBonusVisa = 0;
     let visaFromClear = 0;
     let visaFromAffixAndBlessing = 0;
     let unlockedNextStage: number | null = null;
-    if (summary.won) {
+    let repeatVisaCappedReason: 'stage_too_low' | 'daily_cap' | null = null;
+
+    if (isDailyChallenge) {
+        next.dailyState.dailyRunsUsed += 1;
+        next.dailyState.dailyBestScore = Math.max(next.dailyState.dailyBestScore, Math.floor(summary.score));
+        if (summary.won && !next.dailyState.dailyCleared) {
+            next.dailyState.dailyCleared = true;
+            dailyClearBonusRice = DAILY_CLEAR_REWARD_RICE;
+            dailyClearBonusVisa = DAILY_CLEAR_REWARD_VISA;
+            riceEarned += dailyClearBonusRice;
+            visaFromClear = dailyClearBonusVisa;
+        }
+    } else if (summary.won) {
         const firstClear = !isStageCleared(next, stageDef.id);
         if (firstClear) {
             if (next.clearedStages.indexOf(stageDef.id) < 0) {
@@ -503,7 +660,20 @@ export function settleMetaRun(
             }
             visaFromClear = stageDef.firstClearVisa;
         } else {
-            visaFromClear = stageDef.repeatClearVisa;
+            // Seal Stage-1 infinite VISA farming: repeat VISA requires near-frontier stage or >=1 affix, capped at 3/day.
+            const nearFrontier = stageDef.id >= Math.max(1, save.highestClearedStage - 2);
+            const hasAffix = summary.affixes.length > 0;
+            const remainingQuota = Math.max(0, DAILY_REPEAT_VISA_CAP - next.dailyState.repeatVisaEarned);
+            if (!nearFrontier && !hasAffix) {
+                visaFromClear = 0;
+                repeatVisaCappedReason = 'stage_too_low';
+            } else if (remainingQuota <= 0) {
+                visaFromClear = 0;
+                repeatVisaCappedReason = 'daily_cap';
+            } else {
+                visaFromClear = Math.min(stageDef.repeatClearVisa, remainingQuota);
+                next.dailyState.repeatVisaEarned += visaFromClear;
+            }
         }
         if (stageDef.id > next.highestClearedStage) {
             next.highestClearedStage = stageDef.id;
@@ -521,7 +691,9 @@ export function settleMetaRun(
             const affix = HEAT_AFFIX_DEFS.find(a => a.id === affixId);
             if (affix?.winBonusVisa) visaFromAffixAndBlessing += affix.winBonusVisa;
         }
-        if (blessing?.winBonusVisa) visaFromAffixAndBlessing += blessing.winBonusVisa;
+        for (const b of blessings) {
+            if (b.winBonusVisa) visaFromAffixAndBlessing += b.winBonusVisa;
+        }
     }
 
     const chargeBefore = next.visaCharge;
@@ -567,16 +739,21 @@ export function settleMetaRun(
     next.stats.totalRiceEarned += totalRiceAdded;
     next.stats.totalVisaEarned += visaEarned;
 
+    const repeatVisaRemaining = Math.max(0, DAILY_REPEAT_VISA_CAP - next.dailyState.repeatVisaEarned);
+
     return {
         nextSave: next,
         settlement: {
             won: summary.won,
             stage: stageDef.id,
-            stageName: stageDef.name,
-            blessingName: blessing ? blessing.name : '无祝福',
+            stageName: isDailyChallenge ? `每日同图 · ${stageDef.name}` : stageDef.name,
+            blessingName,
+            isDailyChallenge,
             riceBase,
             riceBonus,
             riceEarned,
+            dailyClearBonusRice,
+            dailyClearBonusVisa,
             visaFromClear,
             visaFromAffixAndBlessing,
             visaFromCharge,
@@ -588,6 +765,8 @@ export function settleMetaRun(
             chargeTriggered,
             newAchievements,
             unlockedNextStage,
+            repeatVisaCappedReason,
+            repeatVisaRemaining,
         },
     };
 }
@@ -757,6 +936,41 @@ export function grantMetaDebugResources(
     next.visaCores += addVisa;
     next.stats.totalRiceEarned += addRice;
     next.stats.totalVisaEarned += addVisa;
+    return { ok: true, save: next };
+}
+
+/** Post-run RV reward: double the run's rice gain. */
+export function applyMetaDoubleRice(save: MetaSave, bonusRice: number): MetaActionResult {
+    const add = Math.max(0, Math.floor(Number.isFinite(bonusRice) ? bonusRice : 0));
+    if (add <= 0) return { ok: false, reason: '本局无可翻倍米饭', save };
+    const next = cloneMetaSave(save);
+    next.rice += add;
+    next.stats.totalRiceEarned += add;
+    return { ok: true, save: next };
+}
+
+/** Post-run RV reward: when pity charge is 2/3, fill the last pip to immediately grant +1 VISA core. */
+export function applyMetaFillVisaCharge(save: MetaSave): MetaActionResult {
+    if (save.visaCharge < VISA_CHARGE_MAX - 1) {
+        return { ok: false, reason: `保底充能需达到 ${VISA_CHARGE_MAX - 1}/${VISA_CHARGE_MAX} 才可视频补满`, save };
+    }
+    const next = cloneMetaSave(save);
+    next.visaCharge = 0;
+    next.visaCores += 1;
+    next.stats.totalVisaEarned += 1;
+    return { ok: true, save: next };
+}
+
+/** Daily revisit airdrop (+120 rice) when entering from WeChat sidebar / recent mini-programs. */
+export function claimMetaSidebarBonus(save: MetaSave, nowMs = Date.now()): MetaActionResult {
+    const next = cloneMetaSave(save);
+    next.dailyState = ensureDailyMetaState(next, nowMs);
+    if (next.dailyState.sidebarBonusClaimed) {
+        return { ok: false, reason: '今日复访干饭空投已领取，明日 0 点刷新', save };
+    }
+    next.dailyState.sidebarBonusClaimed = true;
+    next.rice += SIDEBAR_DAILY_RICE_BONUS;
+    next.stats.totalRiceEarned += SIDEBAR_DAILY_RICE_BONUS;
     return { ok: true, save: next };
 }
 

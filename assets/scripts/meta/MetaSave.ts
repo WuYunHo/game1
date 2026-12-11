@@ -8,10 +8,21 @@ import {
     buildStageDef,
 } from './MetaDefs';
 import type {
-    AchievementId, AffixId, ArmoryWeaponDef, BlessingDef, BlessingId, HeroDef, HeroId,
+    AchievementId, AffixId, ArmoryWeaponDef, BlessingDef, BlessingId, DailyMetaState, HeroDef, HeroId,
     MetaActionResult, MetaSave, SeedMode, StageDef, TalentDef, TalentId, TutorialProgress,
     TutorialTipId, WeaponId,
 } from './MetaTypes';
+
+export function createEmptyDailyMetaState(dateKey = ''): DailyMetaState {
+    return {
+        dateKey,
+        repeatVisaEarned: 0,
+        dailyRunsUsed: 0,
+        dailyCleared: false,
+        dailyBestScore: 0,
+        sidebarBonusClaimed: false,
+    };
+}
 
 export function createDefaultMetaSave(): MetaSave {
     return {
@@ -77,6 +88,7 @@ export function createDefaultMetaSave(): MetaSave {
         unlockedBlessings: DEFAULT_UNLOCKED_BLESSINGS.slice(),
         achievements: [],
         claimedAchievementMilestones: [],
+        dailyState: createEmptyDailyMetaState(),
         tutorial: {
             completed: false,
             skipped: false,
@@ -131,6 +143,16 @@ export function cloneMetaSave(save: MetaSave): MetaSave {
         unlockedBlessings: save.unlockedBlessings.slice(),
         achievements: save.achievements.slice(),
         claimedAchievementMilestones: (save.claimedAchievementMilestones ?? []).slice(),
+        dailyState: save.dailyState
+            ? {
+                dateKey: String(save.dailyState.dateKey ?? ''),
+                repeatVisaEarned: Math.max(0, Math.floor(save.dailyState.repeatVisaEarned ?? 0)),
+                dailyRunsUsed: Math.max(0, Math.floor(save.dailyState.dailyRunsUsed ?? 0)),
+                dailyCleared: Boolean(save.dailyState.dailyCleared),
+                dailyBestScore: Math.max(0, Math.floor(save.dailyState.dailyBestScore ?? 0)),
+                sidebarBonusClaimed: Boolean(save.dailyState.sidebarBonusClaimed),
+            }
+            : createEmptyDailyMetaState(),
         tutorial: {
             completed: Boolean(save.tutorial?.completed),
             skipped: Boolean(save.tutorial?.skipped),
@@ -362,6 +384,24 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
             metaGuided: isReturningLegacySave,
             seenTips: [],
         };
+    const rawDaily = (obj.dailyState && typeof obj.dailyState === 'object')
+        ? obj.dailyState as Record<string, unknown>
+        : null;
+    const dailyState: DailyMetaState = rawDaily
+        ? {
+            dateKey: typeof rawDaily.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDaily.dateKey)
+                ? rawDaily.dateKey
+                : '',
+            repeatVisaEarned: nonNegInt(rawDaily.repeatVisaEarned, 0),
+            dailyRunsUsed: nonNegInt(rawDaily.dailyRunsUsed, 0),
+            dailyCleared: Boolean(rawDaily.dailyCleared),
+            dailyBestScore: nonNegInt(rawDaily.dailyBestScore, 0),
+            sidebarBonusClaimed: Boolean(rawDaily.sidebarBonusClaimed),
+        }
+        : createEmptyDailyMetaState();
+    const seedMode: SeedMode = obj.seedMode === 'daily' || obj.seedMode === 'random' || obj.seedMode === 'fixed'
+        ? obj.seedMode
+        : 'fixed';
     return {
         version: 1,
         rice: nonNegInt(obj.rice, 0),
@@ -383,10 +423,11 @@ export function sanitizeMetaSave(raw: unknown): MetaSave {
         clearedStages,
         selectedStage,
         activeAffixes,
-        seedMode: 'fixed',
+        seedMode,
         unlockedBlessings,
         achievements,
         claimedAchievementMilestones,
+        dailyState,
         tutorial,
         stats: {
             runs: statsRuns,

@@ -3,11 +3,15 @@
  * Works in Cocos / WeChat Mini Game, browser Canvas preview, and Node tests without importing `cc`.
  */
 import {
+    applyMetaDoubleRice,
+    applyMetaFillVisaCharge,
     awakenMetaHero,
     awakenMetaTalent,
     awakenMetaWeapon,
     buildRunConfigFromMeta,
+    canStartDailyChallenge,
     claimAchievementMilestone,
+    claimMetaSidebarBonus,
     completeMetaTutorial,
     completeMetaTutorialGuide,
     createDefaultMetaSave,
@@ -16,6 +20,7 @@ import {
     equipMetaWeapon,
     getArmoryDef,
     getBlessingDef,
+    getDailyChallengeSpec,
     getHeroAwakenLevel,
     getHeroDef,
     getHeroLevel,
@@ -33,6 +38,7 @@ import {
     selectMetaStage,
     setMetaSeedMode,
     settleMetaRun,
+    SIDEBAR_DAILY_RICE_BONUS,
     spendRerollBlessing,
     toggleMetaAffix,
     unlockMetaBlessing,
@@ -45,9 +51,11 @@ import {
     type AffixId,
     type BlessingDef,
     type BlessingId,
+    type DailyChallengeSpec,
     type HeroId,
     type MetaActionResult,
     type MetaSave,
+    type RunBuildOptions,
     type RunConfig,
     type RunSettlement,
     type RunSummaryInput,
@@ -304,8 +312,16 @@ export class MetaProgressService {
         };
     }
 
-    buildRunConfig(blessingId: BlessingId | null, nowMs?: number): RunConfig {
-        return buildRunConfigFromMeta(this.state, blessingId, nowMs);
+    getDailyChallengeSpec(nowMs?: number): DailyChallengeSpec {
+        return getDailyChallengeSpec(this.state, nowMs);
+    }
+
+    canStartDailyChallenge(nowMs?: number): { ok: boolean; reason?: string; spec: DailyChallengeSpec } {
+        return canStartDailyChallenge(this.state, nowMs);
+    }
+
+    buildRunConfig(blessingId: BlessingId | null, nowMs?: number, opts?: RunBuildOptions): RunConfig {
+        return buildRunConfigFromMeta(this.state, blessingId, nowMs, opts);
     }
 
     recordRun(summary: RunSummaryInput): RunSettlement {
@@ -313,6 +329,22 @@ export class MetaProgressService {
         this.state = nextSave;
         this.saveToStorage();
         return settlement;
+    }
+
+    applyDoubleRice(bonusRice: number): MetaServiceActionFeedback {
+        const granted = Math.max(0, Math.floor(bonusRice));
+        const res = applyMetaDoubleRice(this.state, granted);
+        return this.commit(res, `视频奖励已到账：额外获得 +${granted} 米饭！`);
+    }
+
+    applyFillVisaCharge(): MetaServiceActionFeedback {
+        const res = applyMetaFillVisaCharge(this.state);
+        return this.commit(res, '保底充能已补满！立即获得 +1 VISA核心！');
+    }
+
+    claimSidebarBonus(nowMs?: number): MetaServiceActionFeedback {
+        const res = claimMetaSidebarBonus(this.state, nowMs);
+        return this.commit(res, `复访空投已领取：+${SIDEBAR_DAILY_RICE_BONUS} 米饭！`);
     }
 
     completeTutorial(opts: { skipped?: boolean; grantReward?: boolean } = {}): { state: MetaSave; rewardRice: number } {

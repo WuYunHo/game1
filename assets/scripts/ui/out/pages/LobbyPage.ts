@@ -1,8 +1,8 @@
 import type { DrawCommand } from '../../combat/ZombieGatePresentation';
 import {
     ACHIEVEMENT_DEFS, ARMORY_DEFS, BLESSING_DEFS, BLESSING_REROLL_RICE,
-    HEAT_AFFIX_DEFS, HERO_DEFS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
-    computeMetaOverview, computeNextGoalHint, getArmoryDef, getHeroDef,
+    HEAT_AFFIX_DEFS, HERO_DEFS, SIDEBAR_DAILY_RICE_BONUS, STAGES_PER_CHAPTER, TALENT_DEFS, VISA_CHARGE_MAX,
+    computeMetaOverview, computeNextGoalHint, getArmoryDef, getDailyChallengeSpec, getHeroDef,
     getMaxUnlockedStage, getStageChapterList, getStageDef, getStageTheme,
     getTalentUpgradeCost, getWeaponLevel, getWeaponLevelMuls, getWeaponUpgradeCost,
     isStageCleared, isStageUnlocked, isWeaponUnlocked,
@@ -254,6 +254,7 @@ export function lobbyPage(
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
     clock = 0,
+    state?: OutOfMatchState,
 ) {
     const stage = getStageDef(meta.selectedStage);
     const hero = getHeroDef(meta.selectedHero);
@@ -261,6 +262,8 @@ export function lobbyPage(
     const overview = computeMetaOverview(meta);
     const goal = computeNextGoalHint(meta);
     const canUpgrade = hasAffordableGoal(meta);
+    const dailySpec = getDailyChallengeSpec(meta);
+    const trialWeapon = state?.trialWeaponId ? getArmoryDef(state.trialWeaponId) : null;
     const m = lobbyDeckMetrics(h, infoOpen, safe);
     const t = m.t;
 
@@ -313,11 +316,73 @@ export function lobbyPage(
     });
     raritySlot(cmds, 'lobby-arm-well', 508, badgeY, 50, 50, weapon.color, COLORS.well);
     cmds.push({ id: 'lobby-arm-ico', kind: 'image', x: 508, y: badgeY, w: 40, h: 40, asset: weapon.asset });
-    const weaponTag = overview.equippedWeaponAwaken > 0
-        ? `${weapon.name} 觉${overview.equippedWeaponAwaken} LV.${overview.equippedWeaponLevel}`
-        : `${weapon.name} LV.${overview.equippedWeaponLevel}`;
-    text(cmds, 'lobby-arm-lbl', 604, badgeY - 11, weaponTag, 13, overview.equippedWeaponAwaken > 0 ? COLORS.awakenBright : weapon.color);
+    const weaponTag = trialWeapon
+        ? `试用:${trialWeapon.name} LV.5`
+        : overview.equippedWeaponAwaken > 0
+            ? `${weapon.name} 觉${overview.equippedWeaponAwaken} LV.${overview.equippedWeaponLevel}`
+            : `${weapon.name} LV.${overview.equippedWeaponLevel}`;
+    text(cmds, 'lobby-arm-lbl', 604, badgeY - 11, weaponTag, 13, trialWeapon ? COLORS.brightGold : overview.equippedWeaponAwaken > 0 ? COLORS.awakenBright : weapon.color);
     shadowText(cmds, 'lobby-arm-val', 604, badgeY + 10, `火力 ×${overview.damageMul.toFixed(2)}`, 19, COLORS.ink);
+
+    // Left-edge Daily Challenge fair-play entry pill (keeps center 3D showcase & right CustomAd zone clear)
+    const dailyY = badgeY + 66;
+    const dailyCanPlay = dailySpec.freeAttemptsLeft > 0;
+    const dailySub = dailySpec.clearedToday
+        ? `今日已通 · 余${dailySpec.freeAttemptsLeft}次`
+        : state?.dailyChallengerScore
+            ? `好友擂台 ${state.dailyChallengerScore}分`
+            : `首通+2核 · 余${dailySpec.freeAttemptsLeft}/${dailySpec.maxFreeAttempts}`;
+    button(
+        cmds,
+        hits,
+        hover,
+        'start-daily-challenge',
+        122,
+        dailyY,
+        '每日同图挑战',
+        196,
+        52,
+        dailyCanPlay ? COLORS.activeFill : COLORS.disabledFill,
+        dailySpec.clearedToday ? COLORS.goodBorder : dailyCanPlay ? CYBER.cyan : COLORS.disabledBorder,
+        16,
+        {
+            sub: dailySub,
+            subColor: dailySpec.clearedToday ? COLORS.goodBright : COLORS.brightGold,
+            hi: CYBER.cyan,
+            lip: dailyCanPlay ? COLORS.activeLip : COLORS.disabledLip,
+            lipHeight: 4,
+            pad: 2,
+            rivets: false,
+        },
+    );
+
+    // Optional WeChat sidebar / recent-list revisit daily airdrop (+120 rice)
+    if (state?.sidebarBonusAvailable) {
+        const sbY = dailyY + 58;
+        button(
+            cmds,
+            hits,
+            hover,
+            'claim-sidebar-bonus',
+            122,
+            sbY,
+            `复访空投 +${SIDEBAR_DAILY_RICE_BONUS}米`,
+            196,
+            44,
+            COLORS.ctaFill,
+            COLORS.brightGold,
+            15,
+            {
+                icon: 'rice',
+                iconColor: COLORS.ctaHi,
+                hi: COLORS.ctaHi,
+                lip: COLORS.ctaLip,
+                lipHeight: 4,
+                pad: 2,
+                rivets: false,
+            },
+        );
+    }
 
     // Lightweight foldable pre-battle dungeon intel bar (collapsed by default; expands upward above CTA)
     if (!infoOpen) {
@@ -456,6 +521,9 @@ export function lobbyPage(
     }
 
     // Dramatic Cyberpunk Overdrive Hex-Reactor Launch CTA anchored cleanly above bottomNav
+    const ctaSub = trialWeapon
+        ? `满阶试用「${trialWeapon.name}」· 第 ${stage.id} 关 (${stage.duration}s)`
+        : `选出发祝福 · 挑战第 ${stage.id} 关 (${stage.duration}s)`;
     drawCyberLaunchCta(
         cmds,
         hits,
@@ -465,7 +533,7 @@ export function lobbyPage(
         m.ctaW,
         m.ctaH,
         Math.round(lerp(28, 34, t)),
-        `选出发祝福 · 挑战第 ${stage.id} 关 (${stage.duration}s)`,
+        ctaSub,
         clock,
     );
 }

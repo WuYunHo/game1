@@ -24,6 +24,7 @@ export function blessingPage(
     offer: BlessingDef[],
     h: number,
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
+    state?: OutOfMatchState,
 ) {
     const isFirstBlessing = meta.stats.runs === 0 || (meta.tutorial?.seenTips?.indexOf('blessing_intro') ?? -1) < 0;
     const subText = isFirstBlessing
@@ -109,41 +110,72 @@ export function blessingPage(
     }
 
     const canReroll = meta.rice >= BLESSING_REROLL_RICE;
+    const adsEnabled = state?.rewardedAdsEnabled !== false;
+    const allRem = state?.adSlotRemaining?.blessing_all ?? 2;
+    const canAdAll = adsEnabled && offer.length >= 2 && allRem > 0;
+    const actionH = Math.round(lerp(56, 68, t));
     button(
         cmds,
         hits,
         hover,
         'reroll-blessing',
-        196,
+        adsEnabled ? 148 : 360,
         actionY,
-        `刷新 (${BLESSING_REROLL_RICE} 米饭)`,
-        310,
-        Math.round(lerp(56, 68, t)),
-        canReroll ? COLORS.ctaFill : COLORS.disabledFill,
+        adsEnabled ? `刷新 (${BLESSING_REROLL_RICE}米)` : `刷新祝福 (${BLESSING_REROLL_RICE}米)`,
+        adsEnabled ? 220 : 640,
+        actionH,
+        canReroll ? COLORS.btnFill : COLORS.disabledFill,
         canReroll ? COLORS.ctaBorder : COLORS.disabledBorder,
-        20,
+        18,
         {
-            lip: canReroll ? COLORS.ctaLip : COLORS.disabledLip,
+            lip: canReroll ? COLORS.btnLip : COLORS.disabledLip,
             icon: 'dice',
-            iconColor: canReroll ? COLORS.ctaHi : COLORS.dim,
-            pad: 3,
+            iconColor: canReroll ? COLORS.brightGold : COLORS.dim,
+            pad: 2,
+            rivets: false,
         },
     );
+    if (adsEnabled) {
+        button(
+            cmds,
+            hits,
+            hover,
+            'ad-blessing-all',
+            474,
+            actionY,
+            canAdAll ? '▶ 看视频 · 三祝福全选！' : '今日全选已用完',
+            408,
+            actionH,
+            canAdAll ? COLORS.ctaFill : COLORS.disabledFill,
+            canAdAll ? COLORS.brightGold : COLORS.disabledBorder,
+            19,
+            {
+                sub: canAdAll ? `全拿 3 项增益出发 · 余${allRem}次` : '明日 0 点刷新',
+                subColor: canAdAll ? COLORS.ctaHi : COLORS.dim,
+                hi: COLORS.ctaHi,
+                lip: canAdAll ? COLORS.ctaLip : COLORS.disabledLip,
+                pad: 2,
+                disabled: !canAdAll,
+            },
+        );
+    }
+
+    const backH = Math.round(lerp(48, 58, t));
+    button(cmds, hits, hover, 'back-lobby', 196, backY, '返回大厅', 304, backH, COLORS.btnFill, COLORS.btnBorder, 18, { pad: 2, rivets: false });
     button(
         cmds,
         hits,
         hover,
         'skip-blessing',
         524,
-        actionY,
+        backY,
         '不带祝福出发',
-        310,
-        Math.round(lerp(56, 68, t)),
+        304,
+        backH,
         COLORS.btnFill,
         COLORS.cyanBright,
-        20,
-        { icon: 'play', iconColor: COLORS.ink, pad: 3 },
+        18,
+        { icon: 'play', iconColor: COLORS.ink, pad: 2, rivets: false },
     );
-    button(cmds, hits, hover, 'back-lobby', 360, backY, '返回大厅', 300, Math.round(lerp(48, 58, t)), COLORS.btnFill, COLORS.btnBorder, 19);
 }
 

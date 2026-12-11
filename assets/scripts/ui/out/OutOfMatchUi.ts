@@ -74,23 +74,23 @@ export function composeOutOfMatchUi(
     } else {
         switch (basePage) {
             case 'lobby':
-                lobbyPage(cmds, hitTargets, hover, meta, Boolean(state.lobbyInfoOpen), h, safe, clock);
+                lobbyPage(cmds, hitTargets, hover, meta, Boolean(state.lobbyInfoOpen), h, safe, clock, baseState);
                 break;
             case 'heroes':
                 if (heroTab === 'talents') talentsPage(cmds, hitTargets, hover, meta, h, safe);
                 else heroRosterPage(cmds, hitTargets, hover, meta, baseState, h, safe);
                 break;
             case 'blessing':
-                blessingPage(cmds, hitTargets, hover, meta, offer, h, safe);
+                blessingPage(cmds, hitTargets, hover, meta, offer, h, safe, baseState);
                 break;
             case 'talents':
                 talentsPage(cmds, hitTargets, hover, meta, h, safe);
                 break;
             case 'stages':
-                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock);
+                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock, baseState);
                 break;
             case 'archive':
-                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock);
+                lobbyPage(cmds, hitTargets, hover, meta, false, h, safe, clock, baseState);
                 break;
             case 'results':
                 resultsPage(cmds, hitTargets, hover, meta, baseState, h, safe);
@@ -110,6 +110,9 @@ export function composeOutOfMatchUi(
     } else if (state.settingsOpen) {
         hitTargets.length = 0;
         settingsModal(cmds, hitTargets, hover, state, h, safe);
+        if (state.metaGuideStep === 'settings-inspect') {
+            drawMetaTutorialSpotlight(cmds, hitTargets, hover, state.metaGuideStep, h, clock, safe);
+        }
     } else if (stagesOpen) {
         hitTargets.length = 0;
         stagesModal(cmds, hitTargets, hover, meta, state.stagePage, h, safe);
@@ -122,7 +125,7 @@ export function composeOutOfMatchUi(
     } else if (weaponDetailOpen) {
         hitTargets.length = 0;
         weaponDetailPage(cmds, hitTargets, hover, meta, state, h, safe);
-    } else if (state.metaGuideStep) {
+    } else if (state.metaGuideStep && state.metaGuideStep !== 'settings-inspect') {
         drawMetaTutorialSpotlight(cmds, hitTargets, hover, state.metaGuideStep, h, clock, safe);
     }
 
@@ -136,7 +139,9 @@ export function composeOutOfMatchUi(
     }
 
     if (state.toast && !state.upgradeFx) {
-        const toastY = 104 + safe.top;
+        const toastY = (state.settingsOpen && state.metaGuideStep === 'settings-inspect')
+            ? safe.top + 38
+            : 104 + safe.top;
         framePlaque(cmds, 'out-toast', 360, toastY, 580, 40, COLORS.navy, COLORS.brightGold, COLORS.ctaHi, { raised: false, rivets: true, rivetColor: COLORS.brightGold });
         shadowText(cmds, 'out-toast-txt', 360, toastY, state.toast, 16, COLORS.brightGold);
     }

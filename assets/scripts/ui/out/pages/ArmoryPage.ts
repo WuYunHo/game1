@@ -66,16 +66,21 @@ export function weaponsPage(
         isEquipped ? COLORS.goodHi : COLORS.cyanBright,
         { alpha: 0.90, raised: false },
     );
+    const isTrial = !unlocked && state.trialWeaponId === previewWeapon.id;
     const statusLabel = isEquipped
         ? '已装备 ✓'
         : unlocked
             ? '已解锁'
-            : `${previewWeapon.unlockVisa}核心解锁`;
+            : isTrial
+                ? '满阶试用中 ✓'
+                : `${previewWeapon.unlockVisa}核心解锁`;
     const statusColor = isEquipped
         ? COLORS.goodBright
         : unlocked
             ? COLORS.cyanBright
-            : COLORS.brightGold;
+            : isTrial
+                ? COLORS.goodBright
+                : COLORS.brightGold;
     shadowText(cmds, 'wp-active-txt', 598, badgeY - 10, statusLabel, 16, statusColor);
     text(cmds, 'wp-vp-hint', 598, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
@@ -323,20 +328,25 @@ export function weaponsPage(
             undefined,
             'left',
         );
+        const itemTrial = !itemUnlocked && state.trialWeaponId === item.id;
         const tagText = itemEquipped
             ? '已装备 ✓'
             : itemMaxed
                 ? '可觉醒'
                 : itemUnlocked
                     ? item.role
-                    : '未解锁';
+                    : itemTrial
+                        ? '本局试用 ✓'
+                        : '未解锁';
         const tagCol = itemEquipped
             ? COLORS.goodBright
             : itemMaxed
                 ? COLORS.awakenBright
                 : itemUnlocked
                     ? item.color
-                    : COLORS.dim;
+                    : itemTrial
+                        ? COLORS.brightGold
+                        : COLORS.dim;
         text(
             cmds,
             `wp-cstat-${item.id}`,

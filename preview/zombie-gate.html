@@ -41,8 +41,13 @@ const {
   hitMovePad,
   skillButtonHit,
   tutorialSkipHit,
+  tutorialBlessingCardHit,
+  TUTORIAL_BLESSING_COUNT,
   evaluateCombatMicroTip,
   AudioFeedback,
+  AdService,
+  reviveWatchHit,
+  reviveDeclineHit,
   controlIconHit,
   pauseIconHit,
   controlOptionHit,
@@ -103,6 +108,18 @@ const meta = new MetaProgressService();
 })();
 const outCtrl = new OutOfMatchController(meta, 8);
 const audio = new AudioFeedback();
+const ads = new AdService(
+  new URLSearchParams(window.location.search).get('mockAds') === '1'
+    ? { adUnits: { rewardedVideo: 'preview-mock-rv' } }
+    : {},
+);
+(() => {
+  const qs = new URLSearchParams(window.location.search);
+  if (qs.get('sidebar') === '1') {
+    ads.setSidebarRevisitForPreview(true);
+    outCtrl.sidebarBonusAvailable = true;
+  }
+})();
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 syncPreviewSafeArea();
@@ -158,8 +175,23 @@ function inCombat() {
   return model.phase === 'playing' || model.phase === 'intro';
 }
 
+function currentAdSlotRemaining() {
+  return {
+    revive: ads.getRemainingForSlot('revive').slotRemaining,
+    result_double: ads.getRemainingForSlot('result_double').slotRemaining,
+    blessing_all: ads.getRemainingForSlot('blessing_all').slotRemaining,
+    weapon_trial: ads.getRemainingForSlot('weapon_trial').slotRemaining,
+  };
+}
+
 function outOfMatchState() {
-  return outCtrl.toViewState(model, { controlMode, pixelQuality, heroModelVersion });
+  return outCtrl.toViewState(model, {
+    controlMode,
+    pixelQuality,
+    heroModelVersion,
+    adSlotRemaining: currentAdSlotRemaining(),
+    rewardedAdsEnabled: ads.isRewardedVideoAvailable(),
+  });
 }
 
 const DAILY_SCORE_KEY = 'deepsea_daily_score';
@@ -200,14 +232,41 @@ function leaderboardViewState() {
   };
 }
 
-function startRogueliteRun(blessingId) {
+function startRogueliteRun(blessingId, extraBlessingIds) {
   if (!ready) return;
   paused = false;
   controlPopupOpen = false;
   leaderboardOpen = false;
   activeMicroTip = null;
-  outCtrl.startRun(model, blessingId);
+  outCtrl.startRun(model, blessingId, {
+    extraBlessingIds,
+    isDailyChallenge: false,
+    allowRevive: ads.canShowRewarded('revive').ok,
+  });
   lastPhase = model.phase;
+}
+
+function startDailyChallengeRun() {
+  if (!ready) return;
+  paused = false;
+  controlPopupOpen = false;
+  leaderboardOpen = false;
+  activeMicroTip = null;
+  const ok = outCtrl.startRun(model, null, { isDailyChallenge: true, allowRevive: false });
+  if (ok) lastPhase = model.phase;
+}
+
+async function handleReviveWatch() {
+  if (!model.revivePromptActive) return;
+  const res = await ads.showRewardedVideo('revive');
+  if (!model.revivePromptActive) return;
+  if (res.rewarded) {
+    model.acceptRevive();
+    audio.consume(model.drainSfxEvents());
+  } else {
+    audio.playUiError();
+    if (res.capReached || res.unconfigured) model.declineRevive();
+  }
 }
 
 function startTutorialRun() {
@@ -249,9 +308,25 @@ function handleOutOfMatchAction(id) {
   let feedbackPlayed = false;
   outCtrl.handleAction(id, {
     onToggleLeaderboard: () => { leaderboardOpen = !leaderboardOpen; },
-    onStartRun: (blessingId) => { startRogueliteRun(blessingId); },
+    onStartRun: (blessingId, extraBlessingIds) => { startRogueliteRun(blessingId, extraBlessingIds); },
+    onStartDailyChallenge: () => { startDailyChallengeRun(); },
     onStartTutorial: () => { startTutorialRun(); },
+    onRequestRewardedAd: (slot, onRewarded) => {
+      if (!ads.isRewardedVideoAvailable()) return;
+      void ads.showRewardedVideo(slot).then((res) => {
+        if (res.rewarded) {
+          onRewarded();
+          audio.playWeaponUnlock();
+        } else if (!res.unconfigured) {
+          outCtrl.showToast(res.reason);
+          audio.playUiError();
+        }
+      });
+    },
+    onShareBattleReport: (info) => { ads.shareBattleReport(info); },
+    onSidebarBonusClaimed: () => { ads.trackEvent('sidebar_launch_claim', { rice: 120 }); },
     onResetAccount: () => {
+      ads.resetCounters();
       try {
         localStorage.removeItem(DAILY_SCORE_KEY);
         localStorage.removeItem('deepsea_cleared_stages');
@@ -353,10 +428,24 @@ function handleTap(p) {
     return;
   }
   if (inCombat()) {
+    if (model.revivePromptActive && model.phase === 'playing') {
+      if (hitBox(p, reviveWatchHit(PLAY_H))) { void handleReviveWatch(); return; }
+      if (hitBox(p, reviveDeclineHit(PLAY_H))) { model.declineRevive(); return; }
+      return;
+    }
     if (hitBox(p, controlIconHit())) { controlPopupOpen = !controlPopupOpen; return; }
     if (hitBox(p, pauseIconHit())) { paused = !paused; return; }
     if (model.tutorialMode && model.phase === 'playing') {
       if (hitBox(p, tutorialSkipHit())) { skipTutorialRun(); return; }
+      if (model.tutorialStep === 'pick_blessing') {
+        for (let i = 0; i < (TUTORIAL_BLESSING_COUNT || 3); i++) {
+          if (hitBox(p, tutorialBlessingCardHit(i, PLAY_H))) {
+            if (model.pickTutorialBlessing(i)) audio.playUiClick();
+            return;
+          }
+        }
+        return;
+      }
     } else if (!model.tutorialMode) {
       if (hitBox(p, leaderboardButtonHit())) { leaderboardOpen = !leaderboardOpen; return; }
     }
@@ -556,6 +645,7 @@ function hitCombatChrome(p) {
   if (hitBox(p, controlIconHit()) || hitBox(p, pauseIconHit())) return true;
   if (model.tutorialMode) {
     if (hitBox(p, tutorialSkipHit())) return true;
+    if (model.tutorialStep === 'pick_blessing') return true;
   } else if (hitBox(p, leaderboardButtonHit())) {
     return true;
   }
@@ -577,7 +667,7 @@ canvas.addEventListener('pointerdown', e => {
     canvas.style.cursor = 'grabbing';
     return;
   }
-  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen) {
+  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen && !model.revivePromptActive && !(model.tutorialMode && model.tutorialStep === 'pick_blessing')) {
     if (controlMode === 'buttons') {
       const pad = hitMovePad(p.x, p.y, PLAY_H);
       if (pad) {
@@ -603,7 +693,7 @@ canvas.addEventListener('pointermove', e => {
     return;
   }
   canvas.style.cursor = inShowcasePreviewViewport(p) ? 'grab' : 'default';
-  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen && controlMode === 'gesture' && down && !hitCombatChrome(p)) {
+  if (model.phase === 'playing' && !paused && !controlPopupOpen && !leaderboardOpen && !model.revivePromptActive && controlMode === 'gesture' && down && !hitCombatChrome(p)) {
     model.setLane(colFromX(p.x));
   }
 });
@@ -630,7 +720,13 @@ window.addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', ' ', 'Enter', 'a', 'd', 'A', 'D', 'p', 'P', 'Escape', 't', 'T', '1', '2', '3', 'j', 'k', 'l', 'J', 'K', 'L'].includes(e.key)) {
     e.preventDefault();
   }
-  if (inCombat() && !paused && !controlPopupOpen && !leaderboardOpen && model.phase === 'playing') {
+  if (inCombat() && !paused && !controlPopupOpen && !leaderboardOpen && !model.revivePromptActive && model.phase === 'playing') {
+    if (model.tutorialMode && model.tutorialStep === 'pick_blessing') {
+      if (e.key === '1' || e.key === 'j' || e.key === 'J') { if (model.pickTutorialBlessing(0)) audio.playUiClick(); return; }
+      if (e.key === '2' || e.key === 'k' || e.key === 'K') { if (model.pickTutorialBlessing(1)) audio.playUiClick(); return; }
+      if (e.key === '3' || e.key === 'l' || e.key === 'L') { if (model.pickTutorialBlessing(2)) audio.playUiClick(); return; }
+      return;
+    }
     if (e.key === '1' || e.key === 'j' || e.key === 'J') { model.triggerSkillSlot(0); return; }
     if (e.key === '2' || e.key === 'k' || e.key === 'K') { model.triggerSkillSlot(1); return; }
     if (e.key === '3' || e.key === 'l' || e.key === 'L') { model.triggerSkillSlot(2); return; }
@@ -641,8 +737,9 @@ window.addEventListener('keydown', e => {
       else paused = !paused;
     } else if (leaderboardOpen) {
       leaderboardOpen = false;
-    } else if (outCtrl.settingsOpen || outCtrl.devDebugOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) {
-      outCtrl.settingsOpen = false;
+    } else if (outCtrl.settingsOpen) {
+      handleOutOfMatchAction('settings-close');
+    } else if (outCtrl.devDebugOpen || outCtrl.stagesOpen || outCtrl.archiveOpen) {
       outCtrl.devDebugOpen = false;
       outCtrl.stagesOpen = false;
       outCtrl.archiveOpen = false;
@@ -663,8 +760,11 @@ window.addEventListener('keydown', e => {
     return;
   }
   if ((e.key === 'Enter' || e.key === ' ') && !inCombat() && !leaderboardOpen && !outCtrl.settingsOpen && !outCtrl.devDebugOpen) {
-    if (outCtrl.page === 'lobby') handleOutOfMatchAction('start-flow');
-    else if (outCtrl.page === 'results') handleOutOfMatchAction('result-retry');
+    if (outCtrl.page === 'lobby' && (!outCtrl.metaGuideStep || outCtrl.metaGuideStep === 'start-stage1')) {
+      handleOutOfMatchAction('start-flow');
+    } else if (outCtrl.page === 'results') {
+      handleOutOfMatchAction('result-retry');
+    }
     return;
   }
   keys.add(e.key);
@@ -678,7 +778,7 @@ function frame(t) {
   last = t;
   outCtrl.tick(dt, inCombat(), previewDragging);
   laneCool = Math.max(0, laneCool - dt);
-  const frozen = paused || controlPopupOpen || leaderboardOpen;
+  const frozen = paused || controlPopupOpen || leaderboardOpen || model.revivePromptActive;
   const right = keys.has('ArrowRight') || keys.has('d') || keys.has('D') || padPointer === 'right';
   const left = keys.has('ArrowLeft') || keys.has('a') || keys.has('A') || padPointer === 'left';
   if (!frozen && model.phase === 'playing' && laneCool <= 0 && (right || left) && !(right && left)) {

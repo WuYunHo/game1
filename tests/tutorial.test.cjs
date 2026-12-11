@@ -7,6 +7,7 @@ const {
     gate,
 } = require('./helpers.cjs');
 const {
+    BLESSING_DEFS,
     TUTORIAL_REWARD_RICE,
     createDefaultMetaSave,
     sanitizeMetaSave,
@@ -20,12 +21,17 @@ const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/s
 const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
 const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
 const {
+    TUTORIAL_BLESSINGS,
     TUTORIAL_LAYOUT,
     buildTutorialCombatCue,
     evaluateCombatMicroTip,
     formatDefeatTip,
 } = require('../assets/scripts/core/TutorialFlow.ts');
-const { tutorialSkipHit } = require('../assets/scripts/ui/combat/TutorialOverlay.ts');
+const {
+    TUTORIAL_BLESSING_COUNT,
+    tutorialBlessingCardHit,
+    tutorialSkipHit,
+} = require('../assets/scripts/ui/combat/TutorialOverlay.ts');
 const {
     controlIconHit,
     pauseIconHit,
@@ -87,37 +93,89 @@ test('tutorial persistence auto-launches on fresh save and exempts returning leg
     assert.deepEqual(tipped.tutorial.seenTips, ['guardian_choice']);
 });
 
-test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, and zero-death protection', () => {
+test('Stage-0 tutorial runs all 5 scripted steps including opening 3-choose-1, soft-pause, wave clear, and zero-death protection', () => {
+    // Verify curated Stage-0 blessings stay in exact parity with MetaDefs BLESSING_DEFS
+    assert.equal(TUTORIAL_BLESSINGS.length, 3);
+    assert.equal(TUTORIAL_BLESSING_COUNT, 3);
+    for (const tb of TUTORIAL_BLESSINGS) {
+        const real = BLESSING_DEFS.find(b => b.id === tb.id);
+        assert.ok(real, `tutorial blessing ${tb.id} must exist in BLESSING_DEFS`);
+        assert.equal(tb.name, real.name);
+        assert.equal(tb.benefitText, real.benefitText);
+        assert.equal(tb.costText, real.costText);
+    }
+
     const m = new ZombieGateModel();
     m.startTutorial({ skipIntro: true });
     assert.equal(m.tutorialMode, true);
     assert.equal(m.stage, 0);
     assert.equal(m.unitCount, TUTORIAL_LAYOUT.startUnits);
     assert.equal(m.playerCol, TUTORIAL_LAYOUT.startCol);
+    assert.equal(m.tutorialStep, 'pick_blessing');
+    assert.equal(m.tutorialBlessingPicked, false);
+    assert.equal(m.tutorialTimeScale, 0);
+    assert.equal(m.tutorialWaitingAction, true);
 
-    // Step 1: Staying in middle lane engages soft-pause before the +3/-1 gate
+    // Step 1 (pick_blessing): world stays frozen on starting line; lane shifts & skills are blocked until chosen
+    m.tick(0.05);
+    m.tick(0.05);
+    assert.equal(m.playerY, 0);
+    assert.equal(m.elapsed, 0);
+    m.setLane(0);
+    m.shiftLane(-1);
+    assert.equal(m.playerCol, TUTORIAL_LAYOUT.startCol, 'lane shift should be ignored while picking opening blessing');
+    assert.equal(m.canUseSkillSlot(0), false, 'skills should be disabled while picking opening blessing');
+    const cue0 = buildTutorialCombatCue(m, 'gesture');
+    assert.equal(cue0.step, 'pick_blessing');
+    assert.equal(cue0.stepIndex, 1);
+    assert.equal(cue0.totalSteps, 5);
+
+    // Picking card 0 (鱼群冲锋: 开局人数 +2) immediately applies +2 units and advances to move_gate
+    assert.equal(m.pickTutorialBlessing(0), true);
+    assert.equal(m.pickTutorialBlessing(1), false, 'cannot pick a second tutorial blessing');
+    assert.equal(m.tutorialBlessingPicked, true);
+    assert.equal(m.tutorialBlessingId, 'extra_squad_risk');
+    assert.equal(m.tutorialStep, 'move_gate');
+    assert.equal(m.unitCount, TUTORIAL_LAYOUT.startUnits + 2);
+
+    // Verify the other 2 opening choices also apply real modifiers cleanly
+    const mFast = new ZombieGateModel();
+    mFast.startTutorial({ skipIntro: true });
+    const baseInterval = mFast.weapon.interval;
+    assert.equal(mFast.pickTutorialBlessing(1), true);
+    assert.ok(mFast.weapon.interval < baseInterval, '过载水压 should speed up fire interval');
+
+    const mHeavy = new ZombieGateModel();
+    mHeavy.startTutorial({ skipIntro: true });
+    const baseDmg = mHeavy.weapon.damage;
+    assert.equal(mHeavy.pickTutorialBlessing(2), true);
+    assert.ok(mHeavy.weapon.damage > baseDmg, '重型弹头 should boost weapon damage');
+
+    // Step 2: Staying in middle lane engages soft-pause before the +3/-1 gate
     for (let i = 0; i < 120 && !m.tutorialWaitingAction; i++) m.tick(0.05);
     assert.equal(m.tutorialStep, 'move_gate');
     assert.equal(m.tutorialWaitingAction, true);
-    assert.ok(m.tutorialTimeScale < 0.2, `expected slow-mo on Step 1, got ${m.tutorialTimeScale}`);
+    assert.ok(m.tutorialTimeScale < 0.2, `expected slow-mo on Step 2, got ${m.tutorialTimeScale}`);
     const cue1 = buildTutorialCombatCue(m, 'gesture');
     assert.equal(cue1.step, 'move_gate');
+    assert.equal(cue1.stepIndex, 2);
+    assert.equal(cue1.totalSteps, 5);
     assert.equal(cue1.targetLane, 0);
     assert.equal(cue1.gestureDir, -1);
 
-    // Moving to lane 0 immediately restores normal speed and crosses +3 (+1 hero passive = +4 -> 6 units)
+    // Moving to lane 0 immediately restores normal speed and crosses +3 (+1 hero passive = +4 -> 8 units with 鱼群冲锋)
     m.setLane(0);
     for (let i = 0; i < 160 && m.tutorialStep === 'move_gate'; i++) m.tick(0.05);
     assert.equal(m.tutorialStep, 'break_crate');
-    assert.ok(m.unitCount >= 6, `expected squad growth after +3 gate, got ${m.unitCount}`);
+    assert.ok(m.unitCount >= 8, `expected squad growth after +3 gate with opening +2 blessing, got ${m.unitCount}`);
 
-    // Step 2: Move to lane 2 to shatter the 10-HP dual crate
+    // Step 3: Move to lane 2 to shatter the 10-HP dual crate
     m.setLane(2);
     for (let i = 0; i < 220 && m.tutorialStep === 'break_crate'; i++) m.tick(0.05);
     assert.equal(m.tutorialStep, 'shoot_gate');
     assert.equal(m.weaponTier, 1, 'should evolve weapon to tier 1 after breaking tutorial crate');
 
-    // Step 3: Align on middle lane (lane 1) and shoot the -1 red gate into a green gate
+    // Step 4: Align on middle lane (lane 1) and shoot the -1 red gate into a green gate
     m.setLane(1);
     let sawUpgradedGate = false;
     for (let i = 0; i < 280 && m.tutorialStep === 'shoot_gate'; i++) {
@@ -128,13 +186,14 @@ test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, an
     assert.equal(sawUpgradedGate, true, 'shooting tutorial -1 gate should flip it green');
     assert.equal(m.tutorialStep, 'cast_wave');
 
-    // Step 4: Wait for climax horde spotlight, auto-charged wave ultimate (slot 0 for 1-skill fish), then cast Wave to clear & win
+    // Step 5: Wait for climax horde spotlight, auto-charged wave ultimate (slot 0 for 1-skill fish), then cast Wave to clear & win
     for (let i = 0; i < 200 && !m.tutorialWaitingAction; i++) m.tick(0.05);
     assert.equal(m.tutorialStep, 'cast_wave');
     assert.equal(m.skillCount, 1);
-    assert.equal(m.canUseSkillSlot(0), true, 'tutorial Step 4 should auto-charge hero ultimate');
-    assert.equal(m.canUseSkill('wave'), true, 'tutorial Step 4 should auto-charge Wave ultimate');
+    assert.equal(m.canUseSkillSlot(0), true, 'tutorial Step 5 should auto-charge hero ultimate');
+    assert.equal(m.canUseSkill('wave'), true, 'tutorial Step 5 should auto-charge Wave ultimate');
     const cue4 = buildTutorialCombatCue(m, 'gesture');
+    assert.equal(cue4.stepIndex, 5);
     assert.equal(cue4.highlightSkill, 0);
 
     assert.equal(m.triggerSkillSlot(0), true);
@@ -144,6 +203,7 @@ test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, an
     // Replaying tutorial with a 3-skill hero highlights slot 2 (its charge ultimate)
     const mCatTut = new ZombieGateModel();
     mCatTut.startTutorial({ skipIntro: true, runMods: { heroId: 'cat' } });
+    mCatTut.pickTutorialBlessing(0);
     mCatTut.tutorialStep = 'cast_wave';
     mCatTut.playerY = TUTORIAL_LAYOUT.step4PromptY;
     const cueCat4 = buildTutorialCombatCue(mCatTut, 'gesture');
@@ -156,6 +216,7 @@ test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, an
     // Zero-death guard: even if forced through heavy negative damage in tutorial mode, unitCount floors at 1
     const safeM = new ZombieGateModel();
     safeM.startTutorial({ skipIntro: true });
+    safeM.pickTutorialBlessing(2);
     safeM.unitCount = 1;
     safeM.gates = [gate({ id: 901, row: 1, lane: 1, side: 'left', defId: 'sub10', shootable: false })];
     safeM.playerY = 0.9;
@@ -164,9 +225,49 @@ test('Stage-0 tutorial runs all 4 scripted steps with soft-pause, wave clear, an
     assert.equal(safeM.unitCount, 1);
 });
 
-test('tutorial combat overlay, skip button, and contextual micro-tips render cleanly without collisions', () => {
+test('tutorial combat overlay, opening 3-choose-1 cards, skip button, and contextual micro-tips render cleanly without collisions', () => {
     const m = new ZombieGateModel();
     m.startTutorial({ skipIntro: true });
+    m.tick(0.05);
+
+    // Verify opening 3-choose-1 cards render cleanly and never collide with Skip / Pause / Control across heights & safe areas
+    const safeCases = [
+        { top: 0, bottom: 0, left: 0, right: 0 },
+        { top: 60, bottom: 34, left: 20, right: 20 },
+    ];
+    for (const playH of [960, 1280, 1520]) {
+        for (const safe of safeCases) {
+            const skip = tutorialSkipHit(safe);
+            const ctrl = controlIconHit(safe);
+            const pause = pauseIconHit(safe);
+            const blessHits = [0, 1, 2].map(i => ({ id: `tut-bless-${i}`, ...tutorialBlessingCardHit(i, playH, safe) }));
+            const allCombatHits = [
+                { id: 'skip', ...skip },
+                { id: 'ctrl', ...ctrl },
+                { id: 'pause', ...pause },
+                ...blessHits,
+            ];
+            assertValidHitsAndCommands([], allCombatHits, `tutorial pick_blessing hits h=${playH} top=${safe.top}`, playH);
+        }
+    }
+
+    for (const controlMode of ['gesture', 'buttons']) {
+        const cmds = composeZombieGate(m, null, { open: false, rows: [] }, { left: false, right: false }, {
+            controlMode,
+            controlPopupOpen: false,
+            paused: false,
+        });
+        assertValidHitsAndCommands(cmds, [], `tutorial pick_blessing (${controlMode})`, 1280);
+        assert.ok(cmds.some(c => c.id === 'tut-bless-card-0'));
+        assert.ok(cmds.some(c => c.id === 'tut-bless-card-1'));
+        assert.ok(cmds.some(c => c.id === 'tut-bless-card-2'));
+        assert.ok(cmds.some(c => c.id === 'tut-bless-arrow' && c.kind === 'graphicsBatch'));
+        assert.ok(cmds.some(c => c.id === 'tut-skip-btn'));
+        assert.equal(cmds.some(c => c.id === 'padL'), false, 'move pad should stay hidden during opening 3-choose-1');
+    }
+
+    // Pick opening blessing -> advances to move_gate lane arrows
+    assert.equal(m.pickTutorialBlessing(0), true);
     m.playerY = 3.5;
     m.tick(0.05);
 
@@ -201,9 +302,10 @@ test('tutorial combat overlay, skip button, and contextual micro-tips render cle
     assertValidHitsAndCommands(alignedCmds, [], 'tutorial aligned stream', 1280);
     assert.ok(alignedCmds.some(c => c.id === 'tut-align-stream' && c.kind === 'graphicsBatch'));
 
-    // Step 4 (cast_wave) -> renders skill corner reticles, downward chevron stream, and bouncing arrow
+    // Step 5 (cast_wave) -> renders skill corner reticles, downward chevron stream, and bouncing arrow
     const m4 = new ZombieGateModel();
     m4.startTutorial({ skipIntro: true });
+    m4.pickTutorialBlessing(0);
     m4.playerY = TUTORIAL_LAYOUT.step4PromptY;
     m4.tick(0.05);
     const waveCmds = composeZombieGate(m4, null, { open: false, rows: [] }, { left: false, right: false }, {
@@ -211,7 +313,7 @@ test('tutorial combat overlay, skip button, and contextual micro-tips render cle
         controlPopupOpen: false,
         paused: false,
     });
-    assertValidHitsAndCommands(waveCmds, [], 'tutorial step 4 skill arrow', 1280);
+    assertValidHitsAndCommands(waveCmds, [], 'tutorial step 5 skill arrow', 1280);
     assert.ok(waveCmds.some(c => c.id === 'tut-sk-reticles' && c.kind === 'graphicsBatch'));
     assert.ok(waveCmds.some(c => c.id === 'tut-sk-stream' && c.kind === 'graphicsBatch'));
     assert.ok(waveCmds.some(c => c.id === 'tut-sk-arrow' && c.kind === 'graphicsBatch'));
@@ -301,13 +403,75 @@ test('post-tutorial meta spotlight loop, replay entry, help tabs, and cause-spec
     assert.equal(svc.getState().rice, 25);
     assert.equal(ctrl.metaGuideStep, 'go-lobby');
 
-    // Click 'lobby' -> advances spotlight to 'start-stage1'
+    // Click 'lobby' -> advances spotlight to 'open-settings' (top-right Settings gear)
     ctrl.handleAction('lobby');
     assert.equal(ctrl.page, 'lobby');
+    assert.equal(ctrl.metaGuideStep, 'open-settings');
+    for (const playH of [960, 1280, 1520]) {
+        const stOpenSet = ctrl.toViewState(model, { controlMode: 'gesture' });
+        const cmds = composeOutOfMatchUi(stOpenSet, null, playH);
+        const hits = outOfMatchHitTargets(stOpenSet, playH);
+        assertValidHitsAndCommands(cmds, hits, `meta guide open-settings h=${playH}`, playH);
+        assert.deepEqual(hits.map(h => h.id).sort(), ['settings', 'tutorial-skip-meta']);
+        const skipBtn = hits.find(h => h.id === 'tutorial-skip-meta');
+        assert.ok(skipBtn.x1 < 360, 'skip button should shift to top-left when spotlighting top-right settings');
+    }
+
+    // Click 'settings' -> opens Settings modal with lightweight non-blocking 'settings-inspect' guide
+    ctrl.handleAction('settings');
+    assert.equal(ctrl.settingsOpen, true);
+    assert.equal(ctrl.metaGuideStep, 'settings-inspect');
+    for (const playH of [960, 1280, 1520]) {
+        for (const safeArea of [undefined, { top: 54, bottom: 34, left: 16, right: 16 }]) {
+            const stSet = { ...ctrl.toViewState(model, { controlMode: 'gesture' }), safeArea };
+            const cmds = composeOutOfMatchUi(stSet, null, playH);
+            const hits = outOfMatchHitTargets(stSet, playH);
+            assertValidHitsAndCommands(cmds, hits, `meta guide settings-inspect h=${playH} top=${safeArea?.top ?? 0}`, playH);
+            assert.deepEqual(
+                hits.map(h => h.id).sort(),
+                ['setting-0', 'setting-quality', 'settings-close', 'settings-guide-done', 'tutorial-skip-meta'],
+            );
+            assert.ok(cmds.some(c => c.id === 'mguide-reticles' && c.kind === 'graphicsBatch'));
+            assert.ok(cmds.some(c => c.id === 'mguide-set-done'));
+            assert.ok(cmds.some(c => c.id === 'mguide-set-veil'));
+        }
+    }
+
+    // Player can freely try toggling control mode or pixel quality while inside settings-inspect without getting kicked out
+    let toggledMode = 'gesture';
+    let cycledQuality = '1';
+    ctrl.handleAction('setting-0', {
+        onToggleControlMode: () => {
+            toggledMode = toggledMode === 'gesture' ? 'buttons' : 'gesture';
+            return toggledMode;
+        },
+    });
+    ctrl.handleAction('setting-quality', {
+        onCyclePixelQuality: () => {
+            cycledQuality = cycledQuality === '1' ? '1/2' : '1';
+            return cycledQuality;
+        },
+    });
+    assert.equal(toggledMode, 'buttons');
+    assert.equal(cycledQuality, '1/2');
+    assert.equal(ctrl.settingsOpen, true);
+    assert.equal(ctrl.metaGuideStep, 'settings-inspect');
+
+    // Clicking 'settings-guide-done' (or 'settings-close') closes Settings and advances spotlight to 'start-stage1'
+    ctrl.handleAction('settings-guide-done');
+    assert.equal(ctrl.settingsOpen, false);
+    assert.equal(ctrl.page, 'lobby');
     assert.equal(ctrl.metaGuideStep, 'start-stage1');
-    const stLobby = ctrl.toViewState(model, { controlMode: 'gesture' });
+    const stLobby = ctrl.toViewState(model, { controlMode: 'buttons' });
     const lobbyHits = outOfMatchHitTargets(stLobby, 1280);
     assert.deepEqual(lobbyHits.map(h => h.id).sort(), ['start-flow', 'tutorial-skip-meta']);
+
+    // Verify closing via top-right X ('settings-close') also advances from settings-inspect -> start-stage1
+    ctrl.settingsOpen = true;
+    ctrl.metaGuideStep = 'settings-inspect';
+    ctrl.handleAction('settings-close');
+    assert.equal(ctrl.settingsOpen, false);
+    assert.equal(ctrl.metaGuideStep, 'start-stage1');
 
     // Click 'start-flow' -> completes meta guide and opens BlessingPage with beginner recommendation badge
     ctrl.handleAction('start-flow');

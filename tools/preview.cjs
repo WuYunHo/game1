@@ -82,6 +82,7 @@ const routes = {
             'ui/combat/CombatHudIcons',
             'ui/combat/TutorialOverlay',
             'platform/AudioFeedback',
+            'platform/AdService',
             'render3d/voxel',
             'ui/out/OutOfMatchIcons',
             'ui/combat/ZombieGatePresentation',

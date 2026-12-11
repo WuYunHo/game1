@@ -22,7 +22,13 @@ export type OutOfMatchPage =
 export type HeroTab = 'roster' | 'talents' | 'armory';
 export type ArchiveTab = 'ach' | 'bless';
 export type HelpTab = 'basics' | 'combat' | 'meta';
-export type MetaGuideStep = 'talent-upgrade' | 'go-lobby' | 'start-stage1' | null;
+export type MetaGuideStep =
+    | 'talent-upgrade'
+    | 'go-lobby'
+    | 'open-settings'
+    | 'settings-inspect'
+    | 'start-stage1'
+    | null;
 export type MatchResult = 'won' | 'lost' | null;
 export type HeroModelVersion = 'test' | 'legacy';
 
@@ -64,6 +70,13 @@ export type OutOfMatchFeedbackEvent =
     | { type: 'weapon-unlock'; weaponId: WeaponId }
     | { type: 'talent-awaken'; talentId: string; awakenLevel: number }
     | { type: 'error' };
+
+export type AdSlotRemainingMap = {
+    revive?: number;
+    result_double?: number;
+    blessing_all?: number;
+    weapon_trial?: number;
+};
 
 export type OutOfMatchState = {
     page: OutOfMatchPage;
@@ -119,6 +132,18 @@ export type OutOfMatchState = {
     upgradeFx?: UpgradeCelebrationState | null;
     /** Optional per-frame safe-area override (defaults to global SafeArea insets). */
     safeArea?: Partial<SafeAreaInsets>;
+    /** Armed single-run LV.5 trial weapon from RV ad (consumed on next mainline run). */
+    trialWeaponId?: WeaponId | null;
+    /** Whether post-run RV double-rice or charge-fill has already been claimed for this settlement. */
+    resultAdClaimed?: boolean;
+    /** True when launched from WeChat sidebar/recent entry and daily +120 rice airdrop is unclaimed. */
+    sidebarBonusAvailable?: boolean;
+    /** Optional friend daily challenge score passed via share card query. */
+    dailyChallengerScore?: number | null;
+    /** Remaining daily RV counts per slot for button labels. */
+    adSlotRemaining?: AdSlotRemainingMap;
+    /** Whether rewarded video ad buttons should be shown (auto-false when adUnitId is unconfigured). */
+    rewardedAdsEnabled?: boolean;
 };
 
 export type OutOfMatchHit = {

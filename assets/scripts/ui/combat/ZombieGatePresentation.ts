@@ -30,7 +30,8 @@ import {
 } from '../CyberPixelPrimitives';
 import type { ActiveMicroTip } from '../../core/TutorialFlow';
 import {
-    drawCombatMicroTip, drawOpeningLaneHint, drawTutorialCombatOverlay, tutorialSkipHit,
+    drawCombatMicroTip, drawOpeningLaneHint, drawTutorialCombatOverlay,
+    tutorialBlessingCardHit, tutorialSkipHit,
 } from './TutorialOverlay';
 
 export type { LeaderboardRowView, LeaderboardTab, ControlMode, SafeAreaInsets, ActiveMicroTip };
@@ -38,7 +39,7 @@ export {
     leaderboardButtonHit, leaderboardCloseHit, leaderboardTabHit, leaderboardPagerHit,
     leaderboardViewportRect, hitMovePad, movePadHit,
     controlIconHit, pauseIconHit, controlOptionHit, controlCloseHit,
-    tutorialSkipHit,
+    tutorialSkipHit, tutorialBlessingCardHit,
     getSafeAreaInsets, setSafeAreaInsets,
 };
 
@@ -246,6 +247,43 @@ export function skillButtonHit(
     return { x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh, cx, cy };
 }
 
+export const REVIVE_UI = Object.freeze({
+    panelW: 560,
+    panelH: 386,
+    watchW: 444,
+    watchH: 76,
+    watchOffsetY: 46,
+    declineW: 280,
+    declineH: 48,
+    declineOffsetY: 132,
+});
+
+export function revivePanelRect(playH = H) {
+    const cx = W * 0.5;
+    const cy = Math.round(playH * 0.48);
+    const w = REVIVE_UI.panelW;
+    const h = REVIVE_UI.panelH;
+    return { cx, cy, w, h, x0: cx - w * 0.5, x1: cx + w * 0.5, y0: cy - h * 0.5, y1: cy + h * 0.5 };
+}
+
+export function reviveWatchHit(playH = H) {
+    const panel = revivePanelRect(playH);
+    const cx = panel.cx;
+    const cy = panel.cy + REVIVE_UI.watchOffsetY;
+    const w = REVIVE_UI.watchW;
+    const h = REVIVE_UI.watchH;
+    return { cx, cy, w, h, x0: cx - w * 0.5, x1: cx + w * 0.5, y0: cy - h * 0.5, y1: cy + h * 0.5 };
+}
+
+export function reviveDeclineHit(playH = H) {
+    const panel = revivePanelRect(playH);
+    const cx = panel.cx;
+    const cy = panel.cy + REVIVE_UI.declineOffsetY;
+    const w = REVIVE_UI.declineW;
+    const h = REVIVE_UI.declineH;
+    return { cx, cy, w, h, x0: cx - w * 0.5, x1: cx + w * 0.5, y0: cy - h * 0.5, y1: cy + h * 0.5 };
+}
+
 export type LeaderboardViewState = {
     open: boolean;
     rows: LeaderboardRowView[];
@@ -408,6 +446,9 @@ export function composeZombieGate(
 
     if (combatHud.paused && (model.phase === 'playing' || model.phase === 'intro')) {
         drawPauseOverlay(cmds);
+    }
+    if (model.revivePromptActive && model.phase === 'playing') {
+        drawReviveOverlay(cmds, model, hover);
     }
 
     if (model.phase === 'intro') {
@@ -1531,6 +1572,7 @@ function drawHud(
         && !boardOpen
         && !combatHud.paused
         && !combatHud.controlPopupOpen
+        && !(model.tutorialMode && model.tutorialStep === 'pick_blessing')
         && combatHud.controlMode === 'buttons';
     if (showPads) drawMovePad(cmds, hover, movePad);
 
@@ -1599,6 +1641,7 @@ export function combatHudFrameSignature(
     const wpSig = model.weaponFx ? `${model.weaponFx.burstId}:${Math.round(model.weaponFx.timer * 15)}` : '';
     const fxSig = [
         model.waveFxTimer > 0 ? 1 : 0,
+        model.revivePromptActive ? 1 : 0,
         model.cleaveFxTimer > 0 ? 1 : 0,
         model.beamFxTimer > 0 ? 1 : 0,
         model.novaFxTimer > 0 ? 1 : 0,
@@ -1961,6 +2004,83 @@ function drawCombatUtilityIcons(
         cmds, 'hudPauseIcon', resume ? 'resume' : 'pause',
         pause.cx, pause.cy, pauseHot || resume, 2.3,
     );
+}
+
+function drawReviveOverlay(
+    cmds: DrawCommand[],
+    model: ZombieGateModel,
+    hover: { x: number; y: number } | null,
+) {
+    const panel = revivePanelRect(H);
+    const watch = reviveWatchHit(H);
+    const decline = reviveDeclineHit(H);
+    const watchHot = hitInBox(hover, watch);
+    const declineHot = hitInBox(hover, decline);
+    const pct = Math.min(99, Math.max(1, Math.round((model.elapsed / Math.max(1, model.duration)) * 100)));
+
+    cmds.push({
+        id: 'reviveScrim', kind: 'rect',
+        x: W * 0.5, y: H * 0.5, w: W, h: H, fill: '#07090f', alpha: 0.76, radius: 0,
+    });
+    pushPixelPlaque(
+        cmds, 'revivePanel', panel.cx, panel.cy, panel.w, panel.h,
+        '#191d29', '#f5c451', '#ffe89c',
+        { pixel: 4, lipHeight: 8, pixelDots: true },
+    );
+    pushShadowHudText(cmds, 'reviveTitle', panel.cx, panel.cy - 134, '⚠ 紧急空投 · 濒死复活', 30, '#ffd966');
+    pushHudText(
+        cmds,
+        'reviveSub',
+        panel.cx,
+        panel.cy - 88,
+        `已坚持 ${Math.floor(model.elapsed)}s / ${Math.round(model.duration)}s（完成进度 ${pct}%）`,
+        17,
+        '#9eeaf5',
+    );
+    cmds.push({
+        id: 'revivePerkBg', kind: 'rect',
+        x: panel.cx, y: panel.cy - 30, w: panel.w - 64, h: 64,
+        fill: '#111622', stroke: '#35b8d4', line: 2, radius: 0,
+    });
+    pushShadowHudText(
+        cmds,
+        'revivePerkMain',
+        panel.cx,
+        panel.cy - 42,
+        `空投 +${model.reviveTargetUnits} 鱼 · 3.2s 无敌护盾 · 清空贴脸敌群`,
+        18,
+        '#9dffb0',
+    );
+    pushHudText(
+        cmds,
+        'revivePerkSub',
+        panel.cx,
+        panel.cy - 14,
+        '保住本局进度与首通核心（每局限用 1 次）',
+        14,
+        '#c7d2e4',
+    );
+
+    const wy = watchHot ? watch.cy - 1 : watch.cy;
+    pushPixelPlaque(
+        cmds, 'reviveWatchBtn', watch.cx, wy, watchHot ? watch.w + 4 : watch.w, watch.h,
+        watchHot ? '#c2831a' : '#a86c10',
+        watchHot ? '#fff3cc' : '#f5c451',
+        '#fff3cc',
+        { pixel: 4, lipHeight: 6, pixelDots: true },
+    );
+    pushShadowHudText(cmds, 'reviveWatchTxt', watch.cx, wy - 8, '▶ 观看视频 · 立即空投复活', 23, '#ffffff');
+    pushHudText(cmds, 'reviveWatchSub', watch.cx, wy + 19, '满编重返战场 · 护盾反击', 13, '#fff3cc');
+
+    const dy = declineHot ? decline.cy - 1 : decline.cy;
+    pushPixelPlaque(
+        cmds, 'reviveDeclineBtn', decline.cx, dy, decline.w, decline.h,
+        declineHot ? '#31384a' : '#1e2433',
+        declineHot ? '#9da8bf' : '#4a556e',
+        '#8e9ec2',
+        { pixel: 3, lipHeight: 4 },
+    );
+    pushHudText(cmds, 'reviveDeclineTxt', decline.cx, dy - 1, '放弃复活，直接结算', 16, declineHot ? '#ffffff' : '#aeb9cf');
 }
 
 function drawPauseOverlay(cmds: DrawCommand[]) {

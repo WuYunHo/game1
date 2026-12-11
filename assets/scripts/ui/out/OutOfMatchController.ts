@@ -1,7 +1,7 @@
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import type { MetaProgressService } from '../../meta/MetaProgressService';
 import type {
-    ArchiveTab, HelpTab, HeroModelVersion, HeroTab, MetaGuideStep, OutOfMatchFeedbackEvent,
+    AdSlotRemainingMap, ArchiveTab, HelpTab, HeroModelVersion, HeroTab, MetaGuideStep, OutOfMatchFeedbackEvent,
     OutOfMatchPage, OutOfMatchState, TutorialResultSummary, UpgradeCelebrationKind,
     UpgradeCelebrationState,
 } from './OutOfMatchTypes';
@@ -26,6 +26,7 @@ import {
     shouldAutoLaunchTutorial,
     shouldGuidePostTutorialMeta,
     STAGES_PER_CHAPTER,
+    VISA_CHARGE_MAX,
     type AffixId,
     type BlessingDef,
     type BlessingId,
@@ -35,14 +36,26 @@ import {
     type WeaponId,
 } from '../../meta/index';
 
+export type OutOfMatchRewardedSlot = 'blessing_all' | 'weapon_trial' | 'result_double';
+
 export type OutOfMatchActionHooks = {
     onToggleLeaderboard?: () => void;
-    onStartRun?: (blessingId: BlessingId | null) => void;
+    onStartRun?: (blessingId: BlessingId | null, extraBlessingIds?: BlessingId[]) => void;
+    onStartDailyChallenge?: () => void;
     onStartTutorial?: (isReplay: boolean) => void;
     onResetAccount?: () => void;
     onToggleControlMode?: () => ControlMode;
     onCyclePixelQuality?: () => PixelQuality;
     onToggleHeroModelVersion?: () => HeroModelVersion;
+    onRequestRewardedAd?: (slot: OutOfMatchRewardedSlot, onRewarded: () => void) => void;
+    onShareBattleReport?: (info: {
+        mode: 'stage' | 'daily';
+        stage: number;
+        score: number;
+        peakUnits: number;
+        won: boolean;
+    }) => void;
+    onSidebarBonusClaimed?: () => void;
     onFeedback?: (event: OutOfMatchFeedbackEvent) => void;
 };
 
@@ -51,6 +64,9 @@ export type ActiveRunContext = {
     heroId: HeroId;
     affixes: AffixId[];
     blessingId: BlessingId | null;
+    extraBlessingIds?: BlessingId[];
+    isDailyChallenge?: boolean;
+    trialWeaponId?: WeaponId | null;
 };
 
 /**
@@ -82,6 +98,12 @@ export class OutOfMatchController {
     blessingOffer: BlessingDef[] = [];
     activeRunContext: ActiveRunContext | null = null;
     lastSettlement: RunSettlement | null = null;
+    lastRunScore = 0;
+    lastRunPeakUnits = 0;
+    trialWeaponId: WeaponId | null = null;
+    resultAdClaimed = false;
+    sidebarBonusAvailable = false;
+    dailyChallengerScore: number | null = null;
     toastText = '';
     toastTimer = 0;
     resetConfirmPending = false;
@@ -204,9 +226,12 @@ export class OutOfMatchController {
             pixelQuality?: PixelQuality;
             heroModelVersion?: HeroModelVersion;
             hasLive3dBackdrop?: boolean;
+            adSlotRemaining?: AdSlotRemainingMap;
+            rewardedAdsEnabled?: boolean;
         },
     ): OutOfMatchState {
         const save = this.meta.getState();
+        const dailySpec = this.meta.getDailyChallengeSpec();
         return {
             page: this.page,
             lobbyInfoOpen: this.lobbyInfoOpen,
@@ -244,6 +269,12 @@ export class OutOfMatchController {
             hasLive3dBackdrop: opts.hasLive3dBackdrop,
             clock: this.showcaseClock,
             upgradeFx: this.upgradeFx,
+            trialWeaponId: this.trialWeaponId,
+            resultAdClaimed: this.resultAdClaimed,
+            sidebarBonusAvailable: this.sidebarBonusAvailable && !dailySpec.sidebarBonusClaimed,
+            dailyChallengerScore: this.dailyChallengerScore,
+            adSlotRemaining: opts.adSlotRemaining,
+            rewardedAdsEnabled: opts.rewardedAdsEnabled,
         };
     }
 
@@ -292,15 +323,46 @@ export class OutOfMatchController {
         this.showToast('已跳过新手教学（可在「设置」中随时重温）');
     }
 
-    startRun(model: ZombieGateModel, blessingId: BlessingId | null) {
+    startRun(
+        model: ZombieGateModel,
+        blessingId: BlessingId | null,
+        opts: {
+            extraBlessingIds?: readonly BlessingId[];
+            isDailyChallenge?: boolean;
+            allowRevive?: boolean;
+        } = {},
+    ): boolean {
         const save = this.meta.getState();
-        const cfg = this.meta.buildRunConfig(blessingId);
+        const isDaily = Boolean(opts.isDailyChallenge);
+        if (isDaily) {
+            const check = this.meta.canStartDailyChallenge();
+            if (!check.ok) {
+                this.showToast(check.reason || '今日每日挑战次数已用完');
+                return false;
+            }
+        }
+        const consumedTrial = isDaily ? null : this.trialWeaponId;
+        if (!isDaily) this.trialWeaponId = null;
+
+        const cfg = this.meta.buildRunConfig(isDaily ? null : blessingId, Date.now(), {
+            extraBlessingIds: isDaily ? undefined : opts.extraBlessingIds,
+            isDailyChallenge: isDaily,
+            trialWeaponId: consumedTrial,
+            allowRevive: !isDaily && (opts.allowRevive ?? true),
+        });
+        const activeAffixes = isDaily
+            ? [this.meta.getDailyChallengeSpec().weekdayAffixId]
+            : save.activeAffixes.slice();
         this.activeRunContext = {
             stage: cfg.stage,
             heroId: cfg.heroId,
-            affixes: save.activeAffixes.slice(),
+            affixes: activeAffixes,
             blessingId: cfg.blessingId,
+            extraBlessingIds: cfg.blessingIds && cfg.blessingIds.length > 1 ? cfg.blessingIds.slice(1) : undefined,
+            isDailyChallenge: isDaily,
+            trialWeaponId: cfg.trialWeaponId ?? null,
         };
+        this.resultAdClaimed = false;
         this.tutorialResult = null;
         this.lobbyInfoOpen = false;
         this.settingsOpen = false;
@@ -314,12 +376,14 @@ export class OutOfMatchController {
         this.toastTimer = 0;
         this.upgradeFx = null;
         model.start(cfg.stage, { runMods: cfg.runMods });
+        return true;
     }
 
     recordRunResult(model: ZombieGateModel): {
         settlement: RunSettlement | null;
         highestClearedStage: number;
         isTutorial?: boolean;
+        isDailyChallenge?: boolean;
         tutorialRewardRice?: number;
     } {
         if (model.tutorialMode) {
@@ -328,6 +392,7 @@ export class OutOfMatchController {
                 grantReward: true,
             });
             this.lastSettlement = null;
+            this.resultAdClaimed = false;
             this.tutorialResult = {
                 rewardRice,
                 isFirstCompletion: rewardRice > 0 && shouldGuidePostTutorialMeta(updated),
@@ -340,6 +405,7 @@ export class OutOfMatchController {
                 settlement: null,
                 highestClearedStage: updated.highestClearedStage,
                 isTutorial: true,
+                isDailyChallenge: false,
                 tutorialRewardRice: rewardRice,
             };
         }
@@ -349,6 +415,7 @@ export class OutOfMatchController {
             heroId: this.meta.getState().selectedHero,
             affixes: this.meta.getState().activeAffixes.slice(),
             blessingId: null,
+            isDailyChallenge: model.isDailyChallenge,
         };
         const settlement = this.meta.recordRun({
             won: model.phase === 'won',
@@ -360,12 +427,22 @@ export class OutOfMatchController {
             elapsed: model.elapsed,
             affixes: ctx.affixes,
             blessingId: ctx.blessingId,
+            extraBlessingIds: ctx.extraBlessingIds,
+            isDailyChallenge: Boolean(ctx.isDailyChallenge),
         });
         this.lastSettlement = settlement;
+        this.lastRunScore = Math.floor(model.score);
+        this.lastRunPeakUnits = Math.floor(model.peakUnits);
+        this.resultAdClaimed = false;
         const updated = this.meta.getState();
         this.stagePage = Math.floor((updated.selectedStage - 1) / STAGES_PER_CHAPTER);
         this.page = 'results';
-        return { settlement, highestClearedStage: updated.highestClearedStage, isTutorial: false };
+        return {
+            settlement,
+            highestClearedStage: updated.highestClearedStage,
+            isTutorial: false,
+            isDailyChallenge: Boolean(ctx.isDailyChallenge),
+        };
     }
 
     private executeHeroPrimary(heroId: HeroId, hooks: OutOfMatchActionHooks) {
@@ -525,6 +602,133 @@ export class OutOfMatchController {
         }
         if (this.page === 'lobby') this.lobbyInfoOpen = false;
 
+        if (id === 'start-daily-challenge') {
+            const check = this.meta.canStartDailyChallenge();
+            if (!check.ok) {
+                this.showToast(check.reason || '今日每日挑战次数已用完');
+                hooks.onFeedback?.({ type: 'error' });
+                return false;
+            }
+            if (hooks.onStartDailyChallenge) {
+                hooks.onStartDailyChallenge();
+                return true;
+            }
+            this.showToast('即将进入每日同图挑战');
+            return false;
+        }
+        if (id === 'claim-sidebar-bonus') {
+            const res = this.meta.claimSidebarBonus();
+            this.showToast(res.message);
+            if (res.ok) {
+                this.sidebarBonusAvailable = false;
+                hooks.onSidebarBonusClaimed?.();
+            } else {
+                hooks.onFeedback?.({ type: 'error' });
+            }
+            return false;
+        }
+        if (id === 'ad-blessing-all') {
+            if (this.blessingOffer.length === 0) return false;
+            if (!hooks.onRequestRewardedAd) {
+                this.showToast('当前环境未接入视频广告服务');
+                return false;
+            }
+            hooks.onRequestRewardedAd('blessing_all', () => {
+                this.meta.markTutorialTipSeen('blessing_intro');
+                const ids = this.blessingOffer.map(b => b.id);
+                hooks.onStartRun?.(ids[0] ?? null, ids.slice(1));
+            });
+            return true;
+        }
+        if (id === 'ad-weapon-trial') {
+            const wId = this.previewWeaponId;
+            const save = this.meta.getState();
+            const def = getArmoryDef(wId);
+            if (isWeaponUnlocked(save, wId)) {
+                this.showToast(`「${def.name}」已解锁，可直接装备！`);
+                return false;
+            }
+            if (this.trialWeaponId === wId) {
+                this.showToast(`「${def.name}」本局满阶试用已就绪，去大厅开战即可体验！`);
+                return false;
+            }
+            if (!hooks.onRequestRewardedAd) {
+                this.showToast('当前环境未接入视频广告服务');
+                return false;
+            }
+            hooks.onRequestRewardedAd('weapon_trial', () => {
+                this.trialWeaponId = wId;
+                this.showToast(`已激活「${def.name}」LV.5 满阶试用（下一场主线生效）！`);
+                hooks.onFeedback?.({ type: 'weapon-unlock', weaponId: wId });
+            });
+            return true;
+        }
+        if (id === 'ad-result-double-rice') {
+            if (this.resultAdClaimed) {
+                this.showToast('本局视频翻倍奖励已领取');
+                return false;
+            }
+            const settlement = this.lastSettlement;
+            const riceGain = (settlement?.riceEarned ?? 0) + (settlement?.riceFromAchievements ?? 0);
+            if (riceGain <= 0) {
+                this.showToast('本局无可翻倍米饭');
+                return false;
+            }
+            if (!hooks.onRequestRewardedAd) {
+                this.showToast('当前环境未接入视频广告服务');
+                return false;
+            }
+            hooks.onRequestRewardedAd('result_double', () => {
+                if (this.resultAdClaimed) return;
+                const res = this.meta.applyDoubleRice(riceGain);
+                if (res.ok) {
+                    this.resultAdClaimed = true;
+                    this.showToast(res.message);
+                } else {
+                    this.showToast(res.message);
+                }
+            });
+            return true;
+        }
+        if (id === 'ad-result-fill-charge') {
+            if (this.resultAdClaimed) {
+                this.showToast('本局视频奖励已领取');
+                return false;
+            }
+            if (this.meta.getState().visaCharge < VISA_CHARGE_MAX - 1) {
+                this.showToast(`保底充能需满 ${VISA_CHARGE_MAX - 1}/${VISA_CHARGE_MAX} 才可补核`);
+                return false;
+            }
+            if (!hooks.onRequestRewardedAd) {
+                this.showToast('当前环境未接入视频广告服务');
+                return false;
+            }
+            hooks.onRequestRewardedAd('result_double', () => {
+                if (this.resultAdClaimed) return;
+                const res = this.meta.applyFillVisaCharge();
+                if (res.ok) {
+                    this.resultAdClaimed = true;
+                    this.showToast(res.message);
+                } else {
+                    this.showToast(res.message);
+                }
+            });
+            return true;
+        }
+        if (id === 'result-share') {
+            const settlement = this.lastSettlement;
+            const isDaily = Boolean(settlement?.isDailyChallenge);
+            hooks.onShareBattleReport?.({
+                mode: isDaily ? 'daily' : 'stage',
+                stage: settlement?.stage ?? this.meta.getState().selectedStage,
+                score: this.lastRunScore,
+                peakUnits: Math.max(1, this.lastRunPeakUnits),
+                won: Boolean(settlement?.won),
+            });
+            this.showToast(isDaily ? '已生成每日同图单挑卡（无奖纯比拼）' : '已生成深海战绩炫耀卡（无奖纯比拼）');
+            return false;
+        }
+
         if (id === 'settings') {
             this.settingsOpen = !this.settingsOpen;
             this.devDebugOpen = false;
@@ -533,12 +737,23 @@ export class OutOfMatchController {
                 this.archiveOpen = false;
                 this.heroDetailOpen = false;
                 this.weaponDetailOpen = false;
+                if (this.metaGuideStep === 'open-settings') {
+                    this.metaGuideStep = 'settings-inspect';
+                }
+            } else if (this.metaGuideStep === 'settings-inspect') {
+                this.metaGuideStep = 'start-stage1';
             }
             this.resetConfirmPending = false;
             return false;
         }
-        if (id === 'settings-close' || id.indexOf('settings-close-mask-') === 0) {
+        if (id === 'settings-guide-done' || id === 'settings-close' || id.indexOf('settings-close-mask-') === 0) {
             this.devDebugOpen = false;
+            if (this.metaGuideStep === 'settings-inspect') {
+                this.settingsOpen = false;
+                this.resetConfirmPending = false;
+                this.metaGuideStep = 'start-stage1';
+                return false;
+            }
             if (this.settingsOpen) {
                 this.settingsOpen = false;
                 this.resetConfirmPending = false;
@@ -667,7 +882,7 @@ export class OutOfMatchController {
                 this.metaGuideStep = 'talent-upgrade';
             } else {
                 this.page = 'lobby';
-                this.metaGuideStep = 'start-stage1';
+                this.metaGuideStep = 'open-settings';
             }
             return false;
         }
@@ -675,6 +890,7 @@ export class OutOfMatchController {
             this.meta.completeTutorialGuide();
             this.metaGuideStep = null;
             this.tutorialResult = null;
+            this.settingsOpen = false;
             this.page = 'lobby';
             this.showToast('新手引导已完成，自由探索深海吧！');
             return false;
@@ -701,7 +917,7 @@ export class OutOfMatchController {
 
         if (id === 'lobby' || id === 'help') {
             if (id === 'lobby' && this.metaGuideStep === 'go-lobby') {
-                this.metaGuideStep = 'start-stage1';
+                this.metaGuideStep = 'open-settings';
             }
             this.page = id;
             this.settingsOpen = false;
@@ -891,6 +1107,16 @@ export class OutOfMatchController {
             this.upgradeFx = null;
             this.resetConfirmPending = false;
         } else if (id === 'start-flow' || id === 'result-retry') {
+            if (id === 'result-retry' && this.lastSettlement?.isDailyChallenge) {
+                const check = this.meta.canStartDailyChallenge();
+                if (check.ok && hooks.onStartDailyChallenge) {
+                    hooks.onStartDailyChallenge();
+                    return true;
+                }
+                if (!check.ok) {
+                    this.showToast('今日每日挑战次数已用完，已切回主线出战');
+                }
+            }
             if (this.metaGuideStep === 'start-stage1') {
                 this.meta.completeTutorialGuide();
                 this.metaGuideStep = null;
