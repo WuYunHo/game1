@@ -76,6 +76,8 @@ const routes = {
             'meta',
             'meta/MetaProgressService',
             'ui/SafeArea',
+            'ui/UiTheme',
+            'ui/UiPixelArt',
             'ui/combat/LeaderboardUi',
             'ui/combat/MovePadUi',
             'ui/combat/CombatHudUi',

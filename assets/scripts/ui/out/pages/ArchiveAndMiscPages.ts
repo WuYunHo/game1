@@ -60,15 +60,16 @@ export function archiveModal(
     const claimedList = meta.claimedAchievementMilestones ?? [];
 
     // Header
-    shadowText(cmds, 'arc-modal-title', cx, my0 + 36, '深海成就与祝福池', 26, CYBER.gold);
+    cmds.push({ id: 'arc-modal-ribbon', kind: 'image', asset: 'ui-ribbon', x: cx, y: my0 + 36, w: 356, h: 46 });
+    shadowText(cmds, 'arc-modal-title', cx, my0 + 36, '深海成就与祝福池', 24, CYBER.gold);
     text(
         cmds,
         'arc-modal-sub',
         cx,
-        my0 + 64,
+        my0 + 68,
         `生涯：出战 ${meta.stats.runs} · 胜 ${meta.stats.wins} · 击破 ${meta.stats.totalKills} · 峰值 ${meta.stats.bestPeakUnits} 人`,
         13,
-        '#9dd9e6',
+        COLORS.cyanBright,
     );
 
     // Sub-tabs row
@@ -113,7 +114,7 @@ export function archiveModal(
         msY,
         innerW,
         msH,
-        '#33343a',
+        COLORS.readoutFill,
         CYBER.gold,
         CYBER.cyan,
         { raised: false, soulFlames: true },
@@ -124,13 +125,13 @@ export function archiveModal(
         shadowText(cmds, 'arc-ms-title', cx - innerW * 0.5 + 84, msTop + 18, '◆ 阶段性奖励', 16, CYBER.gold);
         text(cmds, 'arc-ms-prog', cx + innerW * 0.5 - 86, msTop + 18, `成就进度 ${doneCount} / ${ACHIEVEMENT_DEFS.length}`, 13, CYBER.cyan);
 
-        // Electric-cyan progress rail
+        // Capsule progress rail
         const barW = innerW - 36;
         const barY = msTop + 40;
-        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 8, fill: '#24252a', stroke: '#686a73', line: 1, radius: 0 });
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 8, fill: COLORS.well, stroke: COLORS.readoutBorder, line: 1, radius: 4 });
         if (msRatio > 0) {
             const fillW = Math.max(8, Math.round(barW * msRatio));
-            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 4, fill: CYBER.cyan, radius: 0 });
+            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 4, fill: CYBER.cyan, radius: 2 });
         }
 
         // 4 Claimable Milestone Reward Cards
@@ -148,18 +149,17 @@ export function archiveModal(
             const claimable = reached && !claimed;
             const hot = isHot(hover, mx, cardY, cardW, cardH);
 
-            // Milestone tick dot on the progress rail above card
+            // Milestone gemstone pip on progress rail above card
             cmds.push({
                 id: `arc-ms-pip-${ms.needCount}`,
-                kind: 'rect',
+                kind: 'ellipse',
                 x: mx,
                 y: barY,
-                w: reached ? 10 : 7,
-                h: reached ? 10 : 7,
-                fill: claimed ? COLORS.goodBorder : claimable ? CYBER.gold : '#1c263b',
-                stroke: reached ? '#ffffff' : '#3f537a',
+                w: reached ? 11 : 8,
+                h: reached ? 11 : 8,
+                fill: claimed ? COLORS.goodBorder : claimable ? CYBER.gold : COLORS.readoutFill,
+                stroke: reached ? '#ffffff' : COLORS.readoutBorder,
                 line: 1.5,
-                radius: 0,
             });
 
             framePlaque(
@@ -169,7 +169,7 @@ export function archiveModal(
                 hot ? cardY - 1 : cardY,
                 cardW,
                 cardH,
-                claimed ? '#112922' : claimable ? COLORS.ctaFill : hot ? COLORS.btnHover : COLORS.btnFill,
+                claimed ? COLORS.goodFill : claimable ? COLORS.ctaFill : hot ? COLORS.btnHover : COLORS.btnFill,
                 claimed ? COLORS.goodBorder : claimable ? CYBER.gold : hot ? CYBER.cyan : COLORS.readoutBorder,
                 claimed ? COLORS.goodHi : claimable ? COLORS.ctaHi : CYBER.cyan,
                 { raised: claimable || hot, pixelDots: claimable, lipHeight: 4 },
@@ -211,10 +211,10 @@ export function archiveModal(
         text(cmds, 'arc-ms-prog', cx + innerW * 0.5 - 88, msTop + 26, `已解锁 ${uCount} / ${BLESSING_DEFS.length}`, 14, CYBER.cyan);
         const barW = innerW - 36;
         const barY = msTop + 62;
-        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 10, fill: '#24252a', stroke: '#686a73', line: 1, radius: 0 });
+        cmds.push({ id: 'arc-ms-rail-bg', kind: 'rect', x: cx, y: barY, w: barW, h: 10, fill: COLORS.well, stroke: COLORS.readoutBorder, line: 1, radius: 5 });
         if (uRatio > 0) {
             const fillW = Math.max(8, Math.round(barW * uRatio));
-            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 6, fill: CYBER.cyan, radius: 0 });
+            cmds.push({ id: 'arc-ms-rail-fill', kind: 'rect', x: cx - barW * 0.5 + fillW * 0.5, y: barY, w: fillW, h: 6, fill: CYBER.cyan, radius: 3 });
         }
         text(cmds, 'arc-ms-tip', cx, msTop + 104, '花费 VISA 核心解锁稀有祝福后，开局三选一即可刷新出强力高收益词条', 14, COLORS.muted);
     }
@@ -246,7 +246,7 @@ export function archiveModal(
                 y,
                 innerW,
                 rowH,
-                done ? '#264a3c' : COLORS.readoutFill,
+                done ? COLORS.goodFill : COLORS.readoutFill,
                 done ? COLORS.goodBorder : CYBER.steel,
                 done ? COLORS.goodHi : CYBER.cyanMid,
                 { raised: false },
@@ -260,8 +260,7 @@ export function archiveModal(
             text(cmds, `arc-ach-desc-${a.id}`, infoX, y + 16, a.desc, 14, COLORS.muted);
 
             const rightX = cx + innerW * 0.5 - 102;
-            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x: rightX, y: y - 15, w: 172, h: 26, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.84, radius: 0 });
-            cmds.push({ id: `arc-ach-rewbar-${a.id}`, kind: 'rect', x: rightX - 84, y: y - 15, w: 3, h: 22, fill: done ? COLORS.goodBorder : CYBER.gold, radius: 0 });
+            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'image', asset: done ? 'ui-pill' : 'ui-pill-gold', x: rightX, y: y - 15, w: 172, h: 26, alpha: 0.90 });
             text(cmds, `arc-ach-rew-${a.id}`, rightX + 2, y - 15, `+${a.rewardRice}米饭 +${a.rewardVisa}核心`, 13, CYBER.gold);
             text(cmds, `arc-ach-st-${a.id}`, rightX, y + 18, done ? '已达成 ✓' : '未达成', 14, done ? COLORS.goodBright : COLORS.dim);
         }
@@ -298,15 +297,12 @@ export function archiveModal(
             const rightX = cx + innerW * 0.5 - 92;
             cmds.push({
                 id: `arc-bls-bbg-${b.id}`,
-                kind: 'rect',
+                kind: 'image',
+                asset: unlocked ? 'ui-pill-cyan' : canBuy ? 'ui-pill-gold' : 'ui-pill',
                 x: rightX,
                 y,
                 w: 152,
-                h: 36,
-                fill: unlocked ? '#0d2633' : canBuy ? '#4a3108' : COLORS.well,
-                stroke: unlocked ? CYBER.cyan : canBuy ? CYBER.gold : '#24304a',
-                line: 1.5,
-                radius: 0,
+                h: 34,
             });
             text(
                 cmds,
@@ -333,7 +329,7 @@ export function archiveModal(
         canPrev ? COLORS.btnBorder : COLORS.disabledBorder,
         15, { pad: 2, rivets: false, disabled: !canPrev },
     );
-    cmds.push({ id: 'arc-page-pill', kind: 'rect', x: cx, y: pagerY, w: 140, h: 32, fill: COLORS.well, stroke: CYBER.steel, line: 1.5, radius: 0 });
+    cmds.push({ id: 'arc-page-pill', kind: 'image', asset: 'ui-pill', x: cx, y: pagerY, w: 140, h: 32 });
     text(cmds, 'arc-page-txt', cx, pagerY, `${pageIdx + 1} / ${totalPages} 页`, 14, COLORS.muted);
     button(
         cmds, hits, hover, 'archive-page-next',
@@ -384,7 +380,7 @@ export function archivePage(
                 y,
                 312,
                 cardH,
-                done ? '#172c26' : COLORS.readoutFill,
+                done ? COLORS.goodFill : COLORS.readoutFill,
                 done ? COLORS.goodBorder : COLORS.readoutBorder,
                 done ? COLORS.goodHi : COLORS.readoutHi,
                 { raised: false, rivets: true, rivetColor: done ? COLORS.goodBorder : COLORS.readoutBorder },
@@ -396,8 +392,7 @@ export function archivePage(
             text(cmds, `arc-ach-st-${a.id}`, x + 104, topY, done ? '已完成' : '未达成', 14, done ? COLORS.goodBright : COLORS.muted);
             text(cmds, `arc-ach-desc-${a.id}`, x, y + 4, a.desc, 14, COLORS.muted);
             const rewY = y + Math.round(cardH * 0.30);
-            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'rect', x, y: rewY, w: 276, h: 28, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.78, radius: 0 });
-            cmds.push({ id: `arc-ach-rewbar-${a.id}`, kind: 'rect', x: x - 136, y: rewY, w: 3, h: 24, fill: done ? COLORS.goodBorder : COLORS.gold, radius: 0 });
+            cmds.push({ id: `arc-ach-rewbg-${a.id}`, kind: 'image', asset: done ? 'ui-pill' : 'ui-pill-gold', x, y: rewY, w: 276, h: 28, alpha: 0.90 });
             text(cmds, `arc-ach-rew-${a.id}`, x, rewY, `+${a.rewardRice}米饭  +${a.rewardVisa}核心`, 15, COLORS.brightGold);
         }
     } else {
@@ -430,8 +425,7 @@ export function archivePage(
             text(cmds, `arc-bls-st-${b.id}`, x + 104, topY, unlocked ? '已解锁' : `${b.unlockVisa}核心`, 14, unlocked ? COLORS.cyanBright : COLORS.brightGold);
             text(cmds, `arc-bls-g-${b.id}`, x, y + 4, `▲ ${b.benefitText}`, 14, COLORS.goodBright);
             const botY = y + Math.round(cardH * 0.30);
-            cmds.push({ id: `arc-bls-bbg-${b.id}`, kind: 'rect', x, y: botY, w: 276, h: 28, fill: COLORS.well, stroke: '#202c44', line: 1, alpha: 0.78, radius: 0 });
-            cmds.push({ id: `arc-bls-bbar-${b.id}`, kind: 'rect', x: x - 136, y: botY, w: 3, h: 24, fill: unlocked ? COLORS.badBorder : COLORS.gold, radius: 0 });
+            cmds.push({ id: `arc-bls-bbg-${b.id}`, kind: 'image', asset: unlocked ? 'ui-pill' : 'ui-pill-gold', x, y: botY, w: 276, h: 28, alpha: 0.90 });
             text(cmds, `arc-bls-b-${b.id}`, x, botY, unlocked ? `▼ ${b.costText}` : `点此解锁 (${b.unlockVisa}核心)`, 14, unlocked ? COLORS.badBright : COLORS.brightGold);
             if (!unlocked) {
                 hits.push({ id: `unlock-blessing-${b.id}`, x0: x - 159, x1: x + 159, y0: y - cardH * 0.5 - 3, y1: y + cardH * 0.5 + 3 });
@@ -486,7 +480,7 @@ export function resultsPage(
             statY,
             648,
             statH,
-            '#161b26',
+            COLORS.navy,
             COLORS.brightGold,
             COLORS.ctaHi,
             { raised: false, rivets: true, rivetColor: COLORS.brightGold, soulFlames: true, flameTone: 'gold' },
@@ -643,7 +637,7 @@ export function resultsPage(
         combatY,
         648,
         combatH,
-        won ? '#161b26' : '#2e1620',
+        won ? COLORS.navy : COLORS.badFill,
         won ? COLORS.brightGold : COLORS.badBorder,
         won ? COLORS.ctaHi : COLORS.badHi,
         {
@@ -902,8 +896,9 @@ export function settingsModal(
     const valW = Math.min(184, Math.round(rowW * 0.34));
     const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
 
-    shadowText(cmds, 'set-modal-title', cx, my0 + 36, '系统设置', 28, CYBER.gold);
-    text(cmds, 'set-modal-sub', cx, my0 + 66, '调整画质、操作模式、新手教程或开发者调试', 14, '#9dd9e6');
+    cmds.push({ id: 'set-modal-ribbon', kind: 'image', asset: 'ui-ribbon', x: cx, y: my0 + 36, w: 280, h: 46 });
+    shadowText(cmds, 'set-modal-title', cx, my0 + 36, '系统设置', 25, CYBER.gold);
+    text(cmds, 'set-modal-sub', cx, my0 + 68, '调整画质、操作模式、新手教程或开发者调试', 14, COLORS.cyanBright);
 
     const rows: Array<{
         id: string;
@@ -1032,8 +1027,9 @@ export function devDebugModal(
     const valW = Math.min(148, Math.round(rowW * 0.27));
     const valX = cx + rowW * 0.5 - valW * 0.5 - 14;
 
-    shadowText(cmds, 'dev-modal-title', cx, my0 + 38, '开发者调试面板', 27, COLORS.awakenBright);
-    text(cmds, 'dev-modal-sub', cx, my0 + 68, '快捷发放测试资源，或重置账号直接体验新手教程', 14, '#9dd9e6');
+    cmds.push({ id: 'dev-modal-ribbon', kind: 'image', asset: 'ui-ribbon', x: cx, y: my0 + 38, w: 320, h: 46 });
+    shadowText(cmds, 'dev-modal-title', cx, my0 + 38, '开发者调试面板', 24, COLORS.awakenBright);
+    text(cmds, 'dev-modal-sub', cx, my0 + 70, '快捷发放测试资源，或重置账号直接体验新手教程', 14, COLORS.cyanBright);
 
     // Live resource readout strip
     const statusY = my0 + 114;

@@ -54,8 +54,9 @@ export function stagesModal(
     const my0 = m.y0;
 
     // Header
-    shadowText(cmds, 'stg-modal-title', cx, my0 + 36, `深海推图 · 第 ${pageIdx + 1} 区`, 26, CYBER.gold);
-    text(cmds, 'stg-modal-sub', cx, my0 + 64, '通关当前关自动解锁下一关 · 每关全服固定同图', 13, '#9dd9e6');
+    cmds.push({ id: 'stg-modal-ribbon', kind: 'image', asset: 'ui-ribbon', x: cx, y: my0 + 36, w: 344, h: 46 });
+    shadowText(cmds, 'stg-modal-title', cx, my0 + 36, `深海推图 · 第 ${pageIdx + 1} 区`, 24, CYBER.gold);
+    text(cmds, 'stg-modal-sub', cx, my0 + 68, '通关当前关自动解锁下一关 · 每关全服固定同图', 13, COLORS.cyanBright);
 
     // Chapter pager bar
     const chapY = my0 + 104;
@@ -122,8 +123,8 @@ export function stagesModal(
     const nodeGap = 10;
     const nodeW = Math.floor((innerW - nodeGap * 4) / 5);
     const firstNodeX = cx - innerW * 0.5 + nodeW * 0.5;
-    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: cx, y: nodeY, w: innerW - 40, h: 6, fill: '#0b1220', radius: 0 });
-    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: cx, y: nodeY, w: innerW - 44, h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
+    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: cx, y: nodeY, w: innerW - 40, h: 6, fill: COLORS.well, radius: 3 });
+    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: cx, y: nodeY, w: innerW - 44, h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 1 });
 
     for (let i = 0; i < chapterStages.length; i++) {
         const s = chapterStages[i];
@@ -136,7 +137,7 @@ export function stagesModal(
         const fill = selected
             ? COLORS.activeFill
             : cleared
-                ? '#172c26'
+                ? COLORS.goodFill
                 : unlocked
                     ? COLORS.btnFill
                     : COLORS.disabledFill;
@@ -241,7 +242,7 @@ export function stagesModal(
     }
 
     const specY = detailY + 3;
-    cmds.push({ id: 'stg-det-well', kind: 'rect', x: cx, y: specY, w: innerW - 28, h: 28, fill: COLORS.well, stroke: '#1f2c45', line: 1, alpha: 0.78, radius: 0 });
+    cmds.push({ id: 'stg-det-well', kind: 'image', asset: 'ui-pill', x: cx, y: specY, w: innerW - 28, h: 28, alpha: 0.90 });
     text(
         cmds,
         'stg-det-spec',
@@ -405,8 +406,8 @@ export function stagesPage(
     const nodeH = Math.round(lerp(82, 108, t));
     const nodeY = safe.top + Math.round(lerp(274, 294, t));
     const nodeW = 120;
-    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: 360, y: nodeY, w: 540, h: 8, fill: '#0b1220', radius: 0 });
-    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: 360, y: nodeY, w: 536, h: 2, fill: '#00f0ff', alpha: 0.72, radius: 0 });
+    cmds.push({ id: 'stg-rail-bg', kind: 'rect', x: 360, y: nodeY, w: 540, h: 8, fill: COLORS.well, radius: 4 });
+    cmds.push({ id: 'stg-rail-core', kind: 'rect', x: 360, y: nodeY, w: 536, h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 1 });
 
     for (let i = 0; i < chapterStages.length; i++) {
         const s = chapterStages[i];
@@ -419,7 +420,7 @@ export function stagesPage(
         const fill = selected
             ? COLORS.activeFill
             : cleared
-                ? '#172c26'
+                ? COLORS.goodFill
                 : unlocked
                     ? COLORS.btnFill
                     : COLORS.disabledFill;
@@ -546,7 +547,7 @@ export function stagesPage(
     }
 
     const specY = detailY + Math.round(detailH * 0.03);
-    cmds.push({ id: 'stg-det-well', kind: 'rect', x: 360, y: specY, w: 608, h: 30, fill: COLORS.well, stroke: '#1f2c45', line: 2, alpha: 0.80, radius: 0 });
+    cmds.push({ id: 'stg-det-well', kind: 'image', asset: 'ui-pill', x: 360, y: specY, w: 608, h: 30, alpha: 0.90 });
     text(
         cmds,
         'stg-det-spec',

@@ -2,7 +2,7 @@ import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { createDefaultMetaSave } from '../../meta/index';
 import { resolveSafeArea } from '../SafeArea';
 import {
-    OUT_UI, type ArchiveTab, type HelpTab, type HeroModelVersion, type HeroTab, type HeroViewportRect,
+    OUT_UI, type ArchiveTab, type HelpTab, type HeroTab, type HeroViewportRect,
     type MatchResult, type MetaGuideStep, type OutOfMatchFeedbackEvent, type OutOfMatchHit,
     type OutOfMatchPage, type OutOfMatchState, type TutorialResultSummary,
     type UpgradeCelebrationKind, type UpgradeCelebrationState,
@@ -23,7 +23,7 @@ import { archiveModal, devDebugModal, helpPage, resultsPage, settingsModal, sett
 
 export { OUT_UI, detailShowcaseViewport, heroShowcaseViewport, weaponShowcaseViewport };
 export type {
-    ArchiveTab, HelpTab, HeroModelVersion, HeroTab, HeroViewportRect, MatchResult, MetaGuideStep,
+    ArchiveTab, HelpTab, HeroTab, HeroViewportRect, MatchResult, MetaGuideStep,
     OutOfMatchFeedbackEvent, OutOfMatchHit, OutOfMatchPage, OutOfMatchState, TutorialResultSummary,
     UpgradeCelebrationKind, UpgradeCelebrationState,
 };
@@ -141,9 +141,9 @@ export function composeOutOfMatchUi(
     if (state.toast && !state.upgradeFx) {
         const toastY = (state.settingsOpen && state.metaGuideStep === 'settings-inspect')
             ? safe.top + 38
-            : 104 + safe.top;
-        framePlaque(cmds, 'out-toast', 360, toastY, 580, 40, COLORS.navy, COLORS.brightGold, COLORS.ctaHi, { raised: false, rivets: true, rivetColor: COLORS.brightGold });
-        shadowText(cmds, 'out-toast-txt', 360, toastY, state.toast, 16, COLORS.brightGold);
+            : 94 + safe.top;
+        cmds.push({ id: 'out-toast-body', kind: 'image', asset: 'ui-pill-gold', x: 360, y: toastY, w: 580, h: 34, alpha: 0.96 });
+        shadowText(cmds, 'out-toast-txt', 360, toastY, state.toast, 15, COLORS.brightGold);
     }
 
     return cmds;

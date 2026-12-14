@@ -1,6 +1,6 @@
 {
-  "style": "Soul Knight in-game pixel treatment on ORIGINAL character silhouettes only. Do not redesign shapes.",
-  "pipeline": "tools/art-hd/*-hd.png → crop → 64px grid → flatten color steps → 1px outline → nearest upscale 256",
+  "style": "V6 My Heroes: Dungeon Raid Hi-Bit pixel art — slim big-head/cinched-waist chibi doll proportions, unified Grok-style spirited inward-sloping eyebrows + zero-sclera vertical two-tone jewel pill eyes, weaponless hero base sprites, bold #120d22 dark-indigo outlines, cool-purple hue-shifted shadows.",
+  "pipeline": "V6 multi-character synchronized chroma-green Hi-Bit pixel lineup sheets -> border-only surgical flood-fill & anti-halo transparent PNG cutout -> scale-locked centered 256x256 (heroes/enemy/weapons) & 720x404 (banner) in assets/resources/art/",
   "fish": {
     "file": "assets/resources/art/deepseek-fish.png",
     "source": "tools/art-hd/deepseek-fish-hd.png",

@@ -936,7 +936,7 @@ test('lobby settings modal cycles 1 / 1/2 / 1/4 pixel quality and toggles gestur
     assert.equal(ctrl.page, 'lobby');
 });
 
-test('hero roster exposes test button to switch between high-detail new model and legacy model', () => {
+test('hero roster shows only the 5 hero cards without legacy model toggle button', () => {
     const { MetaProgressService, createMemoryStorageAdapter } = require('../assets/scripts/meta/MetaProgressService.ts');
     const { OutOfMatchController } = require('../assets/scripts/ui/out/OutOfMatchController.ts');
     const { composeOutOfMatchUi, outOfMatchHitTargets } = require('../assets/scripts/ui/out/OutOfMatchUi.ts');
@@ -945,40 +945,17 @@ test('hero roster exposes test button to switch between high-detail new model an
     const svc = new MetaProgressService(createMemoryStorageAdapter());
     const ctrl = new OutOfMatchController(svc);
     const model = new ZombieGateModel();
-    let heroModelVersion = 'test';
 
     ctrl.handleAction('heroes');
-    const hooks = {
-        onToggleHeroModelVersion: () => {
-            heroModelVersion = heroModelVersion === 'legacy' ? 'test' : 'legacy';
-            return heroModelVersion;
-        },
-    };
-
-    const stateTest = ctrl.toViewState(model, {
+    const state = ctrl.toViewState(model, {
         controlMode: DEFAULT_CONTROL_MODE,
         pixelQuality: DEFAULT_PIXEL_QUALITY,
-        heroModelVersion,
     });
-    const hits = outOfMatchHitTargets(stateTest, 1280);
-    assert.ok(hits.some(h => h.id === 'toggle-hero-model'), 'hero roster should include toggle-hero-model test button');
-    const cmdsTest = composeOutOfMatchUi(stateTest, null, 1280);
-    assert.ok(cmdsTest.some(c => c.id === 'hero-model-test-title' && c.text === '切回原版'));
-    assert.ok(cmdsTest.some(c => c.id === 'hero-model-test-stat' && c.text === '当前：新版高精'));
-
-    ctrl.handleAction('toggle-hero-model', hooks);
-    assert.equal(heroModelVersion, 'legacy');
-    const stateLegacy = ctrl.toViewState(model, {
-        controlMode: DEFAULT_CONTROL_MODE,
-        pixelQuality: DEFAULT_PIXEL_QUALITY,
-        heroModelVersion,
-    });
-    const cmdsLegacy = composeOutOfMatchUi(stateLegacy, null, 1280);
-    assert.ok(cmdsLegacy.some(c => c.id === 'hero-model-test-title' && c.text === '切回新版'));
-    assert.ok(cmdsLegacy.some(c => c.id === 'hero-model-test-stat' && c.text === '当前：原版模型'));
-
-    ctrl.handleAction('toggle-hero-model', hooks);
-    assert.equal(heroModelVersion, 'test');
+    const hits = outOfMatchHitTargets(state, 1280);
+    assert.equal(hits.some(h => h.id === 'toggle-hero-model'), false, 'hero roster must not include legacy toggle-hero-model button');
+    assert.equal(hits.filter(h => h.id.startsWith('preview-hero-')).length, 5, 'hero roster should expose all 5 hero cards');
+    const cmds = composeOutOfMatchUi(state, null, 1280);
+    assert.equal(cmds.some(c => c.id.startsWith('hero-model-test-')), false, 'hero roster must not render legacy model toggle card');
 });
 
 test('hero and weapon detail pages host detailed stats, upgrade/awaken VFX, and layered AudioFeedback fanfares', () => {
@@ -1357,6 +1334,76 @@ test('settings developer debug panel grants 99999 rice, 99 cores, and refreshes 
     assert.equal(tutRes.isTutorial, true);
     assert.equal(tutRes.tutorialRewardRice, TUTORIAL_REWARD_RICE);
     assert.equal(ctrl.tutorialResult?.isFirstCompletion, true);
+});
+
+test('UiTheme and UiPixelArt atlas provide valid 9-slice sprites, 12 skill icons, system icons, and circular HUD cooldown arcs', () => {
+    const { UI_THEME } = require('../assets/scripts/ui/UiTheme.ts');
+    const { getUiPixelAtlas, getUiSkillAssetKey, getUiIconAssetKey } = require('../assets/scripts/ui/UiPixelArt.ts');
+    const { HERO_SKILL_DEFS } = require('../assets/scripts/core/ZombieGateConfig.ts');
+    const { OUT_MATCH_ICONS } = require('../assets/scripts/ui/out/OutOfMatchIcons.ts');
+    const { COMBAT_HUD_ICONS } = require('../assets/scripts/ui/combat/CombatHudIcons.ts');
+
+    // 1. Unified My Heroes Twilight Dungeon palette tokens are valid 6-digit hex strings
+    for (const [key, val] of Object.entries(UI_THEME)) {
+        assert.match(val, /^#[0-9a-f]{6}$/i, `UI_THEME.${key} must be valid hex color, got ${val}`);
+    }
+
+    // 2. Every sprite in getUiPixelAtlas() has valid RGBA8888 pixel data, non-empty alpha, and valid 9-slice insets
+    const atlas = getUiPixelAtlas();
+    const keys = Object.keys(atlas);
+    assert.ok(keys.length >= 65, `expected rich procedural UI atlas (>=65 sprites), got ${keys.length}`);
+    for (const key of keys) {
+        const entry = atlas[key];
+        const { width, height, data } = entry.bitmap;
+        assert.ok(width >= 16 && height >= 16, `sprite ${key} dimensions too small: ${width}x${height}`);
+        assert.equal(data.length, width * height * 4, `sprite ${key} RGBA byte length mismatch`);
+        let opaquePixels = 0;
+        for (let i = 3; i < data.length; i += 4) {
+            if (data[i] > 0) opaquePixels++;
+        }
+        assert.ok(opaquePixels > 0, `sprite ${key} must contain visible pixels`);
+        if (entry.slice9) {
+            const [top, right, bottom, left] = entry.slice9;
+            assert.ok(top > 0 && right > 0 && bottom > 0 && left > 0, `sprite ${key} slice9 insets must be positive`);
+            assert.ok(left + right < width && top + bottom < height, `sprite ${key} slice9 exceeds bitmap size`);
+        }
+    }
+
+    // 3. All 12 hero skills have bespoke pixel icon bitmaps
+    const skillIds = Object.keys(HERO_SKILL_DEFS);
+    assert.equal(skillIds.length, 12);
+    for (const sid of skillIds) {
+        const assetKey = getUiSkillAssetKey(sid);
+        assert.equal(assetKey, `ui-skill-${sid}`, `missing dedicated skill icon for ${sid}`);
+        assert.ok(atlas[assetKey], `atlas missing ${assetKey}`);
+    }
+
+    // 4. All out-of-match and combat HUD icons have multi-color shaded pixel bitmaps
+    for (const kind of Object.keys(OUT_MATCH_ICONS)) {
+        const assetKey = getUiIconAssetKey(kind);
+        assert.equal(assetKey, `ui-ico-${kind}`, `missing shaded pixel icon for out-of-match kind ${kind}`);
+        assert.ok(atlas[assetKey], `atlas missing ${assetKey}`);
+    }
+    for (const kind of Object.keys(COMBAT_HUD_ICONS)) {
+        const assetKey = getUiIconAssetKey(kind);
+        assert.equal(assetKey, `ui-ico-${kind}`, `missing shaded pixel icon for combat HUD kind ${kind}`);
+        assert.ok(atlas[assetKey], `atlas missing ${assetKey}`);
+    }
+
+    // 5. Combat HUD renders circular skill orbs, bespoke icons, circular pie/ring cooldown arcs, and outlined HUD text
+    const { createDefaultMetaSave, unlockMetaHero, buildRunConfigFromMeta } = require('../assets/scripts/meta/index.ts');
+    const catSave = unlockMetaHero({ ...createDefaultMetaSave(), visaCores: 50 }, 'cat').save;
+    const catCfg = buildRunConfigFromMeta(catSave, null);
+    const model = new ZombieGateModel();
+    model.start(catCfg.stage, { skipIntro: true, runMods: catCfg.runMods });
+    model.skillStates[0].cooldown = 8;
+    model.skillStates[0].maxCooldown = 22;
+    const cmds = composeZombieGate(model);
+    assert.ok(cmds.some(c => c.id === 'hudSkillOrb0' && c.kind === 'image' && c.asset === 'ui-orb-dim'), 'cooling skill must use dim circular orb');
+    assert.ok(cmds.some(c => c.id === 'hudSkillIcon0' && c.kind === 'image' && c.asset === 'ui-skill-cat_prism'), 'skill orb must render bespoke skill icon');
+    assert.ok(cmds.some(c => c.id === 'hudSkillPie0' && c.kind === 'arc' && c.pie === true), 'cooling skill must draw circular pie sweep');
+    assert.ok(cmds.some(c => c.id === 'hudSkillArc0' && c.kind === 'arc' && c.pie === false), 'cooling skill must draw circular progress ring');
+    assert.ok(cmds.some(c => c.id === 'hudUnitsText' && c.outline === UI_THEME.inkBlack), 'floating HUD counters must use native full outline');
 });
 
 

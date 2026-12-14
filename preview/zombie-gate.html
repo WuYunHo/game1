@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>深海地铁 · 轻度肉鸽预览</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#242428;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#110d21;display:grid;place-items:center;height:100dvh;overflow:hidden;font-family:'Arial Black',Impact,'Microsoft YaHei',sans-serif}
 canvas{width:min(100vw,56.25dvh);height:min(177.778vw,100dvh);touch-action:none;display:block;image-rendering:pixelated;image-rendering:crisp-edges;box-shadow:0 0 60px rgba(255,255,255,0.08),0 0 90px rgba(0,0,0,0.45)}
 #status{position:fixed;bottom:8px;left:12px;color:#9da8bf;font:12px sans-serif;pointer-events:none}
 @media(max-width:1100px){#status{display:none}}
@@ -25,7 +25,6 @@ const {
   heroShowcaseViewport,
   weaponShowcaseViewport,
   buildHeroVoxelGeometry,
-  buildTestHeroVoxelGeometry,
   buildWeaponVoxelGeometry,
   buildFallbackClearedBoard,
   buildFallbackDailyBoard,
@@ -66,6 +65,7 @@ const {
   leaderboardPagerHit,
   computeMobileSafeAreaInsets,
   setSafeAreaInsets,
+  getUiPixelAtlas,
 } = ZombieGate;
 
 const PLAY_H = 1280;
@@ -96,7 +96,6 @@ function syncPreviewSafeArea() {
 window.addEventListener('resize', syncPreviewSafeArea);
 const CONTROL_KEY = CONTROL_MODE_KEY || 'deepsea_control_mode';
 const QUALITY_KEY = PIXEL_QUALITY_KEY || 'deepsea_pixel_quality';
-const HERO_MODEL_KEY = 'deepsea_hero_model_version';
 const model = new ZombieGateModel();
 const meta = new MetaProgressService();
 (() => {
@@ -124,7 +123,75 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 syncPreviewSafeArea();
 const images = {};
+const uiSlice9Map = {};
+const uiLinearSet = new Set();
+const tintedSpriteCache = new Map();
 const voxelCache = new Map();
+
+// Synchronously rasterize procedural My Heroes pixel UI atlas into offscreen canvases
+if (typeof getUiPixelAtlas === 'function') {
+  const atlas = getUiPixelAtlas();
+  for (const [key, entry] of Object.entries(atlas)) {
+    const bmp = entry.bitmap;
+    const oc = document.createElement('canvas');
+    oc.width = bmp.width;
+    oc.height = bmp.height;
+    const octx = oc.getContext('2d');
+    const imgData = octx.createImageData(bmp.width, bmp.height);
+    imgData.data.set(bmp.data);
+    octx.putImageData(imgData, 0, 0);
+    images[key] = oc;
+    if (entry.slice9) uiSlice9Map[key] = entry.slice9;
+    if (entry.linear) uiLinearSet.add(key);
+  }
+}
+
+function getTintedImage(assetKey, src, tintHex) {
+  const k = `${assetKey}|${tintHex}`;
+  let cached = tintedSpriteCache.get(k);
+  if (cached) return cached;
+  const sw = src.width || src.naturalWidth;
+  const sh = src.height || src.naturalHeight;
+  const oc = document.createElement('canvas');
+  oc.width = sw;
+  oc.height = sh;
+  const octx = oc.getContext('2d');
+  octx.drawImage(src, 0, 0);
+  octx.globalCompositeOperation = 'source-atop';
+  octx.fillStyle = tintHex;
+  octx.fillRect(0, 0, sw, sh);
+  tintedSpriteCache.set(k, oc);
+  return oc;
+}
+
+function drawImage9Slice(ctx, img, dx, dy, dw, dh, insets) {
+  const sw = img.width || img.naturalWidth;
+  const sh = img.height || img.naturalHeight;
+  const [st, sr, sb, sl] = insets;
+  const scaleX = dw < sl + sr ? dw / Math.max(1, sl + sr) : 1;
+  const scaleY = dh < st + sb ? dh / Math.max(1, st + sb) : 1;
+  const dl = Math.round(sl * scaleX);
+  const dr = Math.round(sr * scaleX);
+  const dt = Math.round(st * scaleY);
+  const db = Math.round(sb * scaleY);
+  const dmw = Math.max(0, dw - dl - dr);
+  const dmh = Math.max(0, dh - dt - db);
+  const smw = Math.max(1, sw - sl - sr);
+  const smh = Math.max(1, sh - st - sb);
+
+  // 4 corners
+  if (dl > 0 && dt > 0) ctx.drawImage(img, 0, 0, sl, st, dx, dy, dl, dt);
+  if (dr > 0 && dt > 0) ctx.drawImage(img, sw - sr, 0, sr, st, dx + dw - dr, dy, dr, dt);
+  if (dl > 0 && db > 0) ctx.drawImage(img, 0, sh - sb, sl, sb, dx, dy + dh - db, dl, db);
+  if (dr > 0 && db > 0) ctx.drawImage(img, sw - sr, sh - sb, sr, sb, dx + dw - dr, dy + dh - db, dr, db);
+  // 4 edges
+  if (dmw > 0 && dt > 0) ctx.drawImage(img, sl, 0, smw, st, dx + dl, dy, dmw, dt);
+  if (dmw > 0 && db > 0) ctx.drawImage(img, sl, sh - sb, smw, sb, dx + dl, dy + dh - db, dmw, db);
+  if (dl > 0 && dmh > 0) ctx.drawImage(img, 0, st, sl, smh, dx, dy + dt, dl, dmh);
+  if (dr > 0 && dmh > 0) ctx.drawImage(img, sw - sr, st, sr, smh, dx + dw - dr, dy + dt, dr, dmh);
+  // center
+  if (dmw > 0 && dmh > 0) ctx.drawImage(img, sl, st, smw, smh, dx + dl, dy + dt, dmw, dmh);
+}
 const keys = new Set();
 
 let ready = false;
@@ -149,7 +216,6 @@ let controlMode = (() => {
   return saved === 'buttons' || saved === 'gesture' ? saved : DEFAULT_CONTROL_MODE;
 })();
 let pixelQuality = normalizePixelQuality(localStorage.getItem(QUALITY_KEY));
-let heroModelVersion = localStorage.getItem(HERO_MODEL_KEY) === 'legacy' ? 'legacy' : 'test';
 
 Promise.all([
   'fish', 'chatgpt-dragon', 'claude-book', 'gemini-cat', 'grok-axe',
@@ -188,7 +254,6 @@ function outOfMatchState() {
   return outCtrl.toViewState(model, {
     controlMode,
     pixelQuality,
-    heroModelVersion,
     adSlotRemaining: currentAdSlotRemaining(),
     rewardedAdsEnabled: ads.isRewardedVideoAvailable(),
   });
@@ -342,11 +407,6 @@ function handleOutOfMatchAction(id) {
       localStorage.setItem(QUALITY_KEY, pixelQuality);
       return pixelQuality;
     },
-    onToggleHeroModelVersion: () => {
-      heroModelVersion = heroModelVersion === 'legacy' ? 'test' : 'legacy';
-      localStorage.setItem(HERO_MODEL_KEY, heroModelVersion);
-      return heroModelVersion;
-    },
     onFeedback: (ev) => {
       feedbackPlayed = true;
       playOutOfMatchFeedback(ev);
@@ -359,17 +419,32 @@ function draw(c) {
   ctx.save();
   ctx.globalAlpha = c.alpha == null ? 1 : Math.max(0, Math.min(1, c.alpha));
   ctx.fillStyle = c.fill || '#ffffff';
-  ctx.strokeStyle = c.stroke || '#153d59';
+  ctx.strokeStyle = c.stroke || '#4f467a';
   ctx.lineWidth = c.line || 1;
   const x = c.x || 0, y = c.y || 0, w = c.w || 1, h = c.h || 1;
   if (c.kind === 'text') {
     ctx.textAlign = c.align || 'center'; ctx.textBaseline = 'middle';
     ctx.font = `${c.bold ? '700' : '400'} ${c.size}px Arial,"Microsoft YaHei",sans-serif`;
+    if (c.outline) {
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      ctx.lineWidth = (c.outlineWidth || 2) * 2;
+      ctx.strokeStyle = c.outline;
+      ctx.strokeText(c.text, x, y);
+    }
     ctx.fillText(c.text, x, y);
   } else if (c.kind === 'image') {
-    ctx.imageSmoothingEnabled = false;
-    if (images[c.asset]) ctx.drawImage(images[c.asset], Math.round(x - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h));
-    else {
+    const smooth = uiLinearSet.has(c.asset);
+    ctx.imageSmoothingEnabled = smooth;
+    const rawImg = images[c.asset];
+    if (rawImg) {
+      const img = c.tint ? getTintedImage(c.asset, rawImg, c.tint) : rawImg;
+      const dx = Math.round(x - w / 2), dy = Math.round(y - h / 2);
+      const dw = Math.round(w), dh = Math.round(h);
+      const s9 = c.slice9 || uiSlice9Map[c.asset];
+      if (s9) drawImage9Slice(ctx, img, dx, dy, dw, dh, s9);
+      else ctx.drawImage(img, dx, dy, dw, dh);
+    } else {
       ctx.beginPath();
       ctx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -379,6 +454,21 @@ function draw(c) {
     ctx.moveTo(x, y);
     ctx.lineTo(c.x2, c.y2);
     ctx.stroke();
+  } else if (c.kind === 'arc') {
+    const r = Math.max(1, c.radius || Math.min(w, h) * 0.5);
+    const sa = c.startAngle == null ? -Math.PI * 0.5 : c.startAngle;
+    const ea = c.endAngle == null ? Math.PI * 1.5 : c.endAngle;
+    ctx.beginPath();
+    if (c.pie) {
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, r, sa, ea, false);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.lineCap = 'round';
+      ctx.arc(x, y, r, sa, ea, false);
+      ctx.stroke();
+    }
   } else if (c.kind === 'graphicsBatch' && c.graphicsCommands) {
     if (c.id === 'floor') ctx.translate(0, c.scrollY || 0);
     for (const sub of c.graphicsCommands) draw(sub);
@@ -504,9 +594,8 @@ function buildCachedVoxelQuads(cacheKey, geo) {
 
 function getHeroVoxelMesh(heroId) {
   const scale = pixelQualityScale(pixelQuality);
-  const key = 'hero:' + heroModelVersion + ':' + heroId + '@' + scale;
-  const builder = heroModelVersion === 'legacy' ? buildHeroVoxelGeometry : buildTestHeroVoxelGeometry;
-  return voxelCache.get(key) || buildCachedVoxelQuads(key, builder(heroId, scale));
+  const key = 'hero:' + heroId + '@' + scale;
+  return voxelCache.get(key) || buildCachedVoxelQuads(key, buildHeroVoxelGeometry(heroId, scale));
 }
 
 function getWeaponVoxelMesh(weaponId) {

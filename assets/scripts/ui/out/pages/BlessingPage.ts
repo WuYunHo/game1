@@ -96,11 +96,11 @@ export function blessingPage(
         const cx = 390;
         shadowText(cmds, `bless-name-${i}`, cx, y - Math.round(cardH * 0.28), b.name, 26, rare ? COLORS.brightGold : COLORS.ink);
         const stripH = Math.round(lerp(36, 44, t));
-        cmds.push({ id: `bless-good-bg-${i}`, kind: 'rect', x: cx, y: y + 2, w: 380, h: stripH, fill: '#184237', alpha: 0.88, radius: 0 });
-        cmds.push({ id: `bless-good-bar-${i}`, kind: 'rect', x: cx - 188, y: y + 2, w: 4, h: stripH, fill: COLORS.goodBorder, radius: 0 });
+        cmds.push({ id: `bless-good-bg-${i}`, kind: 'rect', x: cx, y: y + 2, w: 380, h: stripH, fill: '#133d2e', stroke: COLORS.goodBorder, line: 1.5, alpha: 0.90, radius: 6 });
+        cmds.push({ id: `bless-good-bar-${i}`, kind: 'rect', x: cx - 184, y: y + 2, w: 4, h: stripH - 8, fill: COLORS.goodBorder, radius: 2 });
         text(cmds, `bless-good-${i}`, cx, y + 2, `▲ ${b.benefitText}`, 19, COLORS.goodBright);
-        cmds.push({ id: `bless-bad-bg-${i}`, kind: 'rect', x: cx, y: y + stripH + 10, w: 380, h: stripH - 2, fill: '#472133', alpha: 0.88, radius: 0 });
-        cmds.push({ id: `bless-bad-bar-${i}`, kind: 'rect', x: cx - 188, y: y + stripH + 10, w: 4, h: stripH - 2, fill: COLORS.badBorder, radius: 0 });
+        cmds.push({ id: `bless-bad-bg-${i}`, kind: 'rect', x: cx, y: y + stripH + 10, w: 380, h: stripH - 2, fill: '#451829', stroke: COLORS.badBorder, line: 1.5, alpha: 0.90, radius: 6 });
+        cmds.push({ id: `bless-bad-bar-${i}`, kind: 'rect', x: cx - 184, y: y + stripH + 10, w: 4, h: stripH - 10, fill: COLORS.badBorder, radius: 2 });
         text(cmds, `bless-bad-${i}`, cx, y + stripH + 10, `▼ ${b.costText}`, 17, COLORS.badBright);
 
         framePlaque(cmds, `bless-go-${i}`, 632, y + 18, 86, 42, rare ? COLORS.ctaFill : COLORS.activeFill, accent, COLORS.ink, { raised: true, pixelDots: true });

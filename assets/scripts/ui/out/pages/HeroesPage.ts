@@ -12,11 +12,12 @@ import {
 import type { OutOfMatchIconKind } from '../OutOfMatchIcons';
 import { OUT_UI, type OutOfMatchHit, type OutOfMatchState } from '../OutOfMatchTypes';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
+import { UI_THEME } from '../../UiTheme';
 import {
-    COLORS, GUN_ICONS, TALENT_ICON_MAP, button, extraH, framePlaque,
-    hasAffordableGoal, heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
-    lerp, lobbyDeckMetrics, pushIcon, raritySlot, segmentedBar, shadowText,
-    stationHeader, text, usableHeight, weaponShowcaseViewport,
+    COLORS, TALENT_ICON_MAP, button, framePlaque,
+    heroDeckMetrics, heroShowcaseViewport, isHot, layoutT,
+    lerp, pushIcon, raritySlot, segmentedBar, shadowText,
+    stationHeader, text, usableHeight,
 } from '../OutOfMatchWidgets';
 export function heroSubTabs(
     cmds: DrawCommand[],
@@ -118,7 +119,7 @@ export function heroRosterPage(
         !unlocked ? COLORS.muted : heroAw > 0 ? COLORS.awakenBright : previewHero.accent,
     );
 
-    const activePillFill = isDeployed ? '#143828' : !unlocked && canUnlock ? '#423110' : COLORS.readoutFill;
+    const activePillFill = isDeployed ? COLORS.goodFill : !unlocked && canUnlock ? COLORS.ctaFill : COLORS.readoutFill;
     const activePillBorder = isDeployed
         ? COLORS.goodBorder
         : !unlocked
@@ -144,23 +145,37 @@ export function heroRosterPage(
         activePillFill,
         activePillBorder,
         activePillBorder,
-        { alpha: 0.90, raised: false },
+        { alpha: 0.92, raised: false },
     );
     shadowText(cmds, 'hero-active-txt', 594, badgeY - 10, activePillTitle, 15, activePillColor);
     text(cmds, 'hero-vp-hint', 594, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
-    // Crisp stepped-pixel pedestal glow pad in 2D preview behind the centered 3D voxel model
+    // Circular arcane magic rune pedestal in 2D preview behind the centered hero model
     if (!live3d) {
+        const pedY = vp.y1 - Math.round(lerp(24, 38, t));
+        const pedW = Math.round(lerp(196, 256, t));
+        const pedH = Math.round(lerp(72, 96, t));
         cmds.push({
             id: 'hero-port-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
-            y: vp.y1 - Math.round(lerp(22, 34, t)),
-            w: Math.round(lerp(184, 240, t)),
-            h: Math.round(lerp(24, 32, t)),
-            fill: previewHero.accent,
-            alpha: unlocked ? 0.24 : 0.14,
-            radius: 0,
+            y: pedY,
+            w: pedW + 44,
+            h: pedH + 26,
+            tint: previewHero.accent,
+            alpha: unlocked ? 0.40 : 0.20,
+        });
+        cmds.push({
+            id: 'hero-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: pedY,
+            w: pedW,
+            h: pedH,
+            tint: previewHero.accent,
+            alpha: unlocked ? 0.72 : 0.34,
         });
     }
 
@@ -315,7 +330,7 @@ export function heroRosterPage(
         const fill = previewing
             ? COLORS.activeFill
             : deployed
-                ? '#172c26'
+                ? COLORS.goodFill
                 : !itemUnlocked
                     ? (hot ? COLORS.btnFill : COLORS.disabledFill)
                     : hot
@@ -437,83 +452,6 @@ export function heroRosterPage(
             y1: y + cardH * 0.5 + 3,
         });
     }
-
-    // 6th Grid Slot (Row 1, Col 2): Test Button to toggle between High-Detail New Model & Legacy Original Model
-    const isLegacyModel = state.heroModelVersion === 'legacy';
-    const testX = 136 + 2 * 224;
-    const testY = m.row1Y;
-    const testHot = isHot(hover, testX, testY, cardW, cardH);
-    const testFill = isLegacyModel ? COLORS.awakenFill : testHot ? COLORS.btnHover : '#3c3e45';
-    const testBorder = testHot ? COLORS.brightGold : isLegacyModel ? COLORS.awakenBorder : COLORS.cyanBright;
-    const testHi = testHot ? COLORS.ctaHi : isLegacyModel ? COLORS.awakenHi : COLORS.btnHi;
-    const testLip = isLegacyModel ? COLORS.awakenLip : COLORS.btnLip;
-    framePlaque(
-        cmds,
-        'hero-model-test-card',
-        testX,
-        testHot ? testY - 1 : testY,
-        cardW,
-        cardH,
-        testFill,
-        testBorder,
-        testHi,
-        { raised: true, lip: testLip, lipHeight: 5, rivets: true, rivetColor: testBorder },
-    );
-
-    const testWellS = Math.round(lerp(52, 68, t));
-    const testIcoX = Math.round(testX - cardW * 0.5 + 14 + testWellS * 0.5);
-    raritySlot(cmds, 'hero-model-test-well', testIcoX, testY, testWellS + 2, testWellS + 2, isLegacyModel ? COLORS.awakenBorder : COLORS.cyan, COLORS.well);
-    pushIcon(
-        cmds,
-        'hero-model-test-ico',
-        'dice',
-        testIcoX,
-        testY,
-        isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
-        cardH >= 132 ? 2.8 : 2.3,
-    );
-
-    const testTxtLeft = Math.round(testIcoX + testWellS * 0.5 + 12);
-    shadowText(
-        cmds,
-        'hero-model-test-title',
-        testTxtLeft,
-        testY - Math.round(cardH * 0.22),
-        isLegacyModel ? '切回新版' : '切回原版',
-        Math.round(lerp(18, 20, t)),
-        testHot ? COLORS.brightGold : COLORS.ink,
-        undefined,
-        'left',
-    );
-    text(
-        cmds,
-        'hero-model-test-sub',
-        testTxtLeft,
-        testY + Math.round(cardH * 0.04),
-        '模型对比',
-        13,
-        isLegacyModel ? COLORS.awakenHi : COLORS.cyanBright,
-        undefined,
-        'left',
-    );
-    text(
-        cmds,
-        'hero-model-test-stat',
-        testTxtLeft,
-        testY + Math.round(cardH * 0.27),
-        isLegacyModel ? '当前：原版模型' : '当前：新版高精',
-        12,
-        isLegacyModel ? COLORS.awakenBright : COLORS.brightGold,
-        undefined,
-        'left',
-    );
-    hits.push({
-        id: 'toggle-hero-model',
-        x0: testX - cardW * 0.5 - 2,
-        x1: testX + cardW * 0.5 + 2,
-        y0: testY - cardH * 0.5 - 3,
-        y1: testY + cardH * 0.5 + 3,
-    });
 }
 
 export function talentsPage(
@@ -618,11 +556,11 @@ export function talentsPage(
             x,
             pillY,
             274,
-            32,
+            30,
             maxed
-                ? (awCost === null ? '#103624' : canAwaken ? '#3a1659' : COLORS.well)
+                ? (awCost === null ? COLORS.goodFill : canAwaken ? COLORS.awakenFill : COLORS.well)
                 : affordable
-                    ? '#6e4910'
+                    ? UI_THEME.goldDeep
                     : COLORS.well,
             maxed
                 ? (awCost === null ? COLORS.goodBorder : canAwaken ? COLORS.awakenBorder : COLORS.disabledBorder)

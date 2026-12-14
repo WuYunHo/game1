@@ -5,9 +5,9 @@
  */
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../SafeArea';
+import { UI_THEME } from '../UiTheme';
 import {
     pushAnimatedCornerReticles,
-    pushCyberPixelPlate,
     pushDynamicPixelArrow,
     pushFlowingArrowStream,
     type PixelArrowDir,
@@ -107,34 +107,29 @@ function drawSettingsInspectGuide(
             y: Math.round((dy0 + dy1) * 0.5),
             w: Math.round(dx1 - dx0),
             h: Math.round(dy1 - dy0),
-            fill: '#14161e',
-            alpha: 0.48,
-            radius: 0,
+            fill: UI_THEME.scrim,
+            alpha: 0.52,
+            radius: 8,
         });
     }
 
-    // 3. Slim top instruction ribbon cleanly above the Settings modal
+    // 3. Slim top instruction capsule ribbon cleanly above the Settings modal
     const boxW = Math.min(600, W - safe.left - safe.right - 24);
-    const boxH = 58;
+    const boxH = 60;
     const rawRibY = modalY0 - 46;
     const boxY = Math.max(safe.top + 36, Math.min(modalY0 - 38, rawRibY));
     cmds.push({
         id: 'mguide-ribbon',
-        kind: 'rect',
+        kind: 'image',
+        asset: 'ui-pill-gold',
         x: W * 0.5,
         y: boxY,
         w: boxW,
         h: boxH,
-        fill: '#141720',
-        alpha: 0.88,
-        radius: 0,
+        alpha: 0.96,
     });
-    cmds.push(
-        { id: 'mguide-rib-t', kind: 'rect', x: W * 0.5, y: boxY - boxH * 0.5, w: boxW, h: 3, fill: CYBER.gold, radius: 0 },
-        { id: 'mguide-rib-b', kind: 'rect', x: W * 0.5, y: boxY + boxH * 0.5, w: Math.round(boxW * 0.72), h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 0 },
-    );
-    shadowText(cmds, 'mguide-title', W * 0.5, boxY - 11, '画质 / 操作模式 / 重温教程 都在这里', 18, CYBER.gold);
-    text(cmds, 'mguide-sub', W * 0.5, boxY + 14, '可点下方按需试用 · 调好后点「继续」即可开战', 13, COLORS.cyanBright);
+    shadowText(cmds, 'mguide-title', W * 0.5, boxY - 11, '画质 / 操作模式 / 重温教程 都在这里', 18, UI_THEME.brightGold);
+    text(cmds, 'mguide-sub', W * 0.5, boxY + 14, '可点下方按需试用 · 调好后点「继续」即可开战', 13, UI_THEME.cyanBright);
 
     // 4. Clean single-row CTA + Skip cleanly below the modal (zero overlap with modal hits)
     const btnH = 50;
@@ -152,41 +147,28 @@ function drawSettingsInspectGuide(
     const skipX = Math.round(W * 0.5 + rowHalf - skipW * 0.5);
 
     const doneHot = isHot(hover, doneX, btnY, doneW, btnH);
-    pushCyberPixelPlate(cmds, 'mguide-set-done', {
+    cmds.push({
+        id: 'mguide-set-done',
+        kind: 'image',
+        asset: doneHot ? 'ui-btn-cta-hot' : 'ui-btn-cta',
         x: doneX,
         y: doneHot ? btnY - 1 : btnY,
         w: doneHot ? doneW + 4 : doneW,
         h: btnH,
-        fill: doneHot ? '#b88228' : '#a1701e',
-        rimTL: CYBER.gold,
-        rimBR: CYBER.cyan,
-        hiColor: COLORS.ctaHi,
-        bezelColor: '#5c4114',
-        lipColor: COLORS.ctaLip,
-        lipHeight: 4,
-        pixel: 3,
-        steps: 2,
-        shadow: true,
     });
     shadowText(cmds, 'mguide-set-done-txt', doneX, doneHot ? btnY - 1 : btnY, '知道了 · 继续 ▸', 19, COLORS.ink);
 
     const skipHot = isHot(hover, skipX, btnY, skipW, btnH);
-    pushCyberPixelPlate(cmds, 'mguide-skip', {
+    cmds.push({
+        id: 'mguide-skip',
+        kind: 'image',
+        asset: skipHot ? 'ui-btn-blue-hot' : 'ui-btn-blue',
         x: skipX,
         y: skipHot ? btnY - 1 : btnY,
         w: skipW,
         h: btnH,
-        fill: skipHot ? COLORS.btnHover : '#30323a',
-        rimTL: skipHot ? CYBER.gold : CYBER.tick,
-        rimBR: CYBER.cyanMid,
-        bezelColor: '#42444c',
-        lipColor: '#1a1b21',
-        lipHeight: 3,
-        pixel: 3,
-        steps: 2,
-        shadow: true,
     });
-    shadowText(cmds, 'mguide-skip-txt', skipX, skipHot ? btnY - 1 : btnY, '跳过引导 ▸', 15, skipHot ? CYBER.gold : COLORS.cream);
+    shadowText(cmds, 'mguide-skip-txt', skipX, skipHot ? btnY - 1 : btnY, '跳过引导 ▸', 15, skipHot ? UI_THEME.brightGold : COLORS.cream);
 
     // Subtle bouncing arrow pointing right at the Continue button
     const bounce = Math.round(Math.abs(Math.sin(clock * 6.2)) * 10);
@@ -195,9 +177,9 @@ function drawSettingsInspectGuide(
         tipY: btnY,
         dir: 'right',
         pixel: 4,
-        fill: '#ffd84d',
+        fill: UI_THEME.brightGold,
         hiColor: '#ffffff',
-        accentColor: CYBER.cyan,
+        accentColor: UI_THEME.cyan,
         headRadius: 4,
         shaftLen: 4,
         shaftWidth: 1,
@@ -259,21 +241,21 @@ export function drawMetaTutorialSpotlight(
     const tw = hx1 - hx0;
     const th = hy1 - hy0;
 
-    // 1. Soft, breathable dark scrim around target (lighter so underlying UI stays clear)
-    const maskAlpha = 0.46;
+    // 1. Soft twilight scrim around target
+    const maskAlpha = 0.50;
     if (hy0 > 0) {
-        cmds.push({ id: 'mguide-mt', kind: 'rect', x: W * 0.5, y: hy0 * 0.5, w: W, h: hy0, fill: '#080a10', alpha: maskAlpha, radius: 0 });
+        cmds.push({ id: 'mguide-mt', kind: 'rect', x: W * 0.5, y: hy0 * 0.5, w: W, h: hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
     }
     if (hy1 < h) {
         const bh = h - hy1;
-        cmds.push({ id: 'mguide-mb', kind: 'rect', x: W * 0.5, y: hy1 + bh * 0.5, w: W, h: bh, fill: '#080a10', alpha: maskAlpha, radius: 0 });
+        cmds.push({ id: 'mguide-mb', kind: 'rect', x: W * 0.5, y: hy1 + bh * 0.5, w: W, h: bh, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
     }
     if (hx0 > 0 && hy1 > hy0) {
-        cmds.push({ id: 'mguide-ml', kind: 'rect', x: hx0 * 0.5, y: (hy0 + hy1) * 0.5, w: hx0, h: hy1 - hy0, fill: '#080a10', alpha: maskAlpha, radius: 0 });
+        cmds.push({ id: 'mguide-ml', kind: 'rect', x: hx0 * 0.5, y: (hy0 + hy1) * 0.5, w: hx0, h: hy1 - hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
     }
     if (hx1 < W && hy1 > hy0) {
         const rw = W - hx1;
-        cmds.push({ id: 'mguide-mr', kind: 'rect', x: hx1 + rw * 0.5, y: (hy0 + hy1) * 0.5, w: rw, h: hy1 - hy0, fill: '#080a10', alpha: maskAlpha, radius: 0 });
+        cmds.push({ id: 'mguide-mr', kind: 'rect', x: hx1 + rw * 0.5, y: (hy0 + hy1) * 0.5, w: rw, h: hy1 - hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
     }
 
     // 2. Animated pixel corner reticles breathing around the target
@@ -296,9 +278,9 @@ export function drawMetaTutorialSpotlight(
         steps: 3,
         pixel: 4,
         clock,
-        baseColor: CYBER.gold,
+        baseColor: UI_THEME.brightGold,
         litColor: '#ffffff',
-        dimColor: '#9e751c',
+        dimColor: UI_THEME.goldMid,
     });
 
     pushDynamicPixelArrow(cmds, 'mguide-arrow', {
@@ -306,36 +288,31 @@ export function drawMetaTutorialSpotlight(
         tipY,
         dir: arrowDir,
         pixel: 5,
-        fill: '#ffd84d',
+        fill: UI_THEME.brightGold,
         hiColor: '#ffffff',
-        accentColor: CYBER.cyan,
+        accentColor: UI_THEME.cyan,
         headRadius: 4,
         shaftLen: 4,
         shaftWidth: 1,
     });
 
-    // 4. Slim, airy translucent instruction ribbon behind the arrow tail
+    // 4. Sleek translucent capsule instruction ribbon behind the arrow tail
     const boxW = 504;
-    const boxH = 60;
+    const boxH = 62;
     const rawBoxY = placeBelow ? hy1 + 198 : hy0 - 178;
     const boxY = Math.max(safe.top + 168, Math.min(h - safe.bottom - 136, rawBoxY));
     cmds.push({
         id: 'mguide-ribbon',
-        kind: 'rect',
+        kind: 'image',
+        asset: 'ui-pill-gold',
         x: W * 0.5,
         y: boxY,
         w: boxW,
         h: boxH,
-        fill: '#141720',
-        alpha: 0.86,
-        radius: 0,
+        alpha: 0.95,
     });
-    cmds.push(
-        { id: 'mguide-rib-t', kind: 'rect', x: W * 0.5, y: boxY - boxH * 0.5, w: boxW, h: 3, fill: CYBER.gold, radius: 0 },
-        { id: 'mguide-rib-b', kind: 'rect', x: W * 0.5, y: boxY + boxH * 0.5, w: Math.round(boxW * 0.7), h: 2, fill: CYBER.cyan, alpha: 0.72, radius: 0 },
-    );
-    shadowText(cmds, 'mguide-title', W * 0.5, boxY - 11, spec.title, 19, CYBER.gold);
-    text(cmds, 'mguide-sub', W * 0.5, boxY + 15, spec.sub, 14, COLORS.cyanBright);
+    shadowText(cmds, 'mguide-title', W * 0.5, boxY - 11, spec.title, 19, UI_THEME.brightGold);
+    text(cmds, 'mguide-sub', W * 0.5, boxY + 15, spec.sub, 14, UI_THEME.cyanBright);
 
     // 5. Skip Meta Guide button — automatically shifts to top-left when target is in top-right (e.g. Settings)
     const skipW = 126;
@@ -346,22 +323,17 @@ export function drawMetaTutorialSpotlight(
         : W - safe.right - skipW * 0.5 - 24;
     const skipY = safe.top + 116;
     const skipHot = isHot(hover, skipX, skipY, skipW, skipH);
-    pushCyberPixelPlate(cmds, 'mguide-skip', {
+    cmds.push({
+        id: 'mguide-skip',
+        kind: 'image',
+        asset: skipHot ? 'ui-btn-blue-hot' : 'ui-pill',
         x: skipX,
         y: skipHot ? skipY - 1 : skipY,
         w: skipW,
         h: skipH,
-        fill: skipHot ? COLORS.btnHover : '#30323a',
-        rimTL: skipHot ? CYBER.gold : CYBER.tick,
-        rimBR: CYBER.cyanMid,
-        bezelColor: '#42444c',
-        lipColor: '#1a1b21',
-        lipHeight: 3,
-        pixel: 3,
-        steps: 2,
-        shadow: true,
+        alpha: 0.94,
     });
-    shadowText(cmds, 'mguide-skip-txt', skipX, skipHot ? skipY - 1 : skipY, '跳过引导 ▸', 14, skipHot ? CYBER.gold : COLORS.cream);
+    shadowText(cmds, 'mguide-skip-txt', skipX, skipHot ? skipY - 1 : skipY, '跳过引导 ▸', 14, skipHot ? UI_THEME.brightGold : COLORS.cream);
 
     const skipHit: OutOfMatchHit = {
         id: 'tutorial-skip-meta',

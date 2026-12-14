@@ -11,10 +11,10 @@ import {
 } from '../../../meta/index';
 import type { OutOfMatchHit, OutOfMatchState } from '../OutOfMatchTypes';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../../SafeArea';
-import { pushCyberPixelOctagon } from '../../CyberPixelPrimitives';
+import { UI_THEME } from '../../UiTheme';
 import {
     COLORS, CYBER, button, detailDeckMetrics, detailShowcaseViewport,
-    framePlaque, lerp, pushCyberModalShell, sectionDivider, segmentedBar,
+    framePlaque, lerp, pushCyberModalShell, resolveOrbAssetForColor, sectionDivider, segmentedBar,
     shadowText, text,
 } from '../OutOfMatchWidgets';
 
@@ -66,19 +66,27 @@ function drawDetailModalHeader(
     );
 
     const titleX = cx - 18;
-    cmds.push({ id: 'det-title-glc', kind: 'text', x: titleX + 2, y: y0 + 24, text: title, size: 24, bold: true, fill: CYBER.cyanMid, alpha: 0.45 });
-    shadowText(cmds, 'det-title', titleX, y0 + 24, title, 24, CYBER.gold);
-    text(cmds, 'det-sub', titleX, y0 + 48, sub, 13, '#a6dce8');
+    cmds.push({
+        id: 'det-title-ribbon',
+        kind: 'image',
+        asset: 'ui-ribbon',
+        x: titleX,
+        y: y0 + 26,
+        w: Math.min(340, Math.max(220, title.length * 28 + 110)),
+        h: 42,
+    });
+    shadowText(cmds, 'det-title', titleX, y0 + 25, title, 23, UI_THEME.brightGold);
+    text(cmds, 'det-sub', titleX, y0 + 54, sub, 13, UI_THEME.cyanBright);
     cmds.push({
         id: 'det-hdr-line',
         kind: 'rect',
         x: Math.round((x0 + 66 + x1 - 110) * 0.5),
-        y: y0 + 63,
+        y: y0 + 68,
         w: Math.max(40, (x1 - 110) - (x0 + 66)),
-        h: 3,
+        h: 2,
         fill: accent,
-        alpha: 0.80,
-        radius: 0,
+        alpha: 0.72,
+        radius: 1,
     });
 }
 
@@ -203,59 +211,77 @@ export function heroDetailPage(
         vp.y,
         vp.w,
         vp.h,
-        '#292b32',
+        COLORS.readoutFill,
         accent,
         CYBER.cyan,
         { alpha: 0.95, raised: false },
     );
     if (live3d) {
-        const octS = Math.min(324, vp.w - 22, vp.h - 40);
-        const artS = Math.max(120, octS - 20);
+        const orbS = Math.min(284, vp.w - 28, vp.h - 44);
+        const artS = Math.max(120, Math.round(orbS * 0.84));
         cmds.push({
             id: 'hdet-port-aura',
-            kind: 'rect',
-            x: vp.x,
-            y: vp.y + Math.round(octS * 0.5) + 10,
-            w: Math.round(octS * 0.68),
-            h: 10,
-            fill: accent,
-            alpha: 0.28,
-            radius: 0,
-        });
-        pushCyberPixelOctagon(cmds, 'hdet-port-ring', {
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
             y: vp.y - 2,
-            w: octS,
-            h: octS,
-            fill: '#353740',
-            rim: accent,
-            rimBR: CYBER.gold,
-            hiColor: COLORS.ink,
-            pixel: 4,
-            steps: 3,
-            glowColor: accent,
-            glowAlpha: 0.18,
+            w: orbS + 64,
+            h: orbS + 64,
+            tint: accent,
+            alpha: 0.44,
+        });
+        cmds.push({
+            id: 'hdet-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: vp.y + Math.round(orbS * 0.38),
+            w: Math.round(orbS * 0.92),
+            h: Math.round(orbS * 0.42),
+            tint: accent,
+            alpha: 0.72,
+        });
+        cmds.push({
+            id: 'hdet-port-ring',
+            kind: 'image',
+            asset: resolveOrbAssetForColor(accent),
+            x: vp.x,
+            y: vp.y - 4,
+            w: orbS,
+            h: orbS,
         });
         cmds.push({
             id: 'hdet-port-art',
             kind: 'image',
             x: vp.x,
-            y: vp.y - 4,
+            y: vp.y - 6,
             w: artS,
             h: artS,
             asset: hero.asset,
         });
     } else {
+        const pedW = Math.min(248, vp.w - 36);
         cmds.push({
             id: 'hdet-port-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
-            y: vp.y1 - 40,
-            w: Math.min(240, vp.w - 48),
-            h: 24,
-            fill: accent,
-            alpha: 0.24,
-            radius: 0,
+            y: vp.y1 - 44,
+            w: pedW + 44,
+            h: 110,
+            tint: accent,
+            alpha: 0.38,
+        });
+        cmds.push({
+            id: 'hdet-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: vp.y1 - 44,
+            w: pedW,
+            h: 92,
+            tint: accent,
+            alpha: 0.72,
         });
         text(cmds, 'hdet-vp-hint', vp.x, vp.y1 - 18, '拖动旋转', 12, COLORS.dim);
     }
@@ -614,14 +640,14 @@ export function heroDetailPage(
     if (canUp || canAw) {
         cmds.push({
             id: 'hdet-up-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: rightBtnX,
             y: m.actionY + 2,
-            w: rightBtnW + 18,
-            h: m.actionH + 14,
-            fill: canAw ? COLORS.awakenBorder : CYBER.gold,
-            alpha: 0.14 + pulse * 0.12,
-            radius: 0,
+            w: rightBtnW + 56,
+            h: m.actionH + 44,
+            tint: canAw ? COLORS.awakenBorder : UI_THEME.brightGold,
+            alpha: 0.26 + pulse * 0.16,
         });
     }
 
@@ -777,60 +803,78 @@ export function weaponDetailPage(
         vp.y,
         vp.w,
         vp.h,
-        '#292b32',
+        COLORS.readoutFill,
         accent,
         CYBER.cyan,
         { alpha: 0.95, raised: false },
     );
     if (live3d) {
-        const octS = Math.min(324, vp.w - 22, vp.h - 40);
-        const artS = Math.max(120, octS - 20);
+        const orbS = Math.min(284, vp.w - 28, vp.h - 44);
+        const artS = Math.max(120, Math.round(orbS * 0.84));
         cmds.push({
             id: 'wdet-port-aura',
-            kind: 'rect',
-            x: vp.x,
-            y: vp.y + Math.round(octS * 0.5) + 10,
-            w: Math.round(octS * 0.68),
-            h: 10,
-            fill: accent,
-            alpha: 0.28,
-            radius: 0,
-        });
-        pushCyberPixelOctagon(cmds, 'wdet-port-ring', {
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
             y: vp.y - 2,
-            w: octS,
-            h: octS,
-            fill: '#353740',
-            rim: accent,
-            rimBR: CYBER.gold,
-            hiColor: COLORS.ink,
-            pixel: 4,
-            steps: 3,
-            glowColor: accent,
-            glowAlpha: 0.18,
+            w: orbS + 64,
+            h: orbS + 64,
+            tint: accent,
+            alpha: 0.44,
+        });
+        cmds.push({
+            id: 'wdet-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: vp.y + Math.round(orbS * 0.38),
+            w: Math.round(orbS * 0.92),
+            h: Math.round(orbS * 0.42),
+            tint: accent,
+            alpha: 0.72,
+        });
+        cmds.push({
+            id: 'wdet-port-ring',
+            kind: 'image',
+            asset: resolveOrbAssetForColor(accent),
+            x: vp.x,
+            y: vp.y - 4,
+            w: orbS,
+            h: orbS,
         });
         cmds.push({
             id: 'wdet-port-art',
             kind: 'image',
             x: vp.x,
-            y: vp.y - 4,
+            y: vp.y - 6,
             w: artS,
             h: artS,
             asset: weapon.asset,
             alpha: unlocked ? 1 : 0.78,
         });
     } else {
+        const pedW = Math.min(248, vp.w - 36);
         cmds.push({
             id: 'wdet-port-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
-            y: vp.y1 - 40,
-            w: Math.min(240, vp.w - 48),
-            h: 24,
-            fill: accent,
-            alpha: 0.24,
-            radius: 0,
+            y: vp.y1 - 44,
+            w: pedW + 44,
+            h: 110,
+            tint: accent,
+            alpha: 0.38,
+        });
+        cmds.push({
+            id: 'wdet-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: vp.y1 - 44,
+            w: pedW,
+            h: 92,
+            tint: accent,
+            alpha: 0.72,
         });
         text(cmds, 'wdet-vp-hint', vp.x, vp.y1 - 18, '拖动旋转', 12, COLORS.dim);
     }
@@ -1138,14 +1182,14 @@ export function weaponDetailPage(
     if (showRightBtn && (canUp || canAw)) {
         cmds.push({
             id: 'wdet-up-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: rightBtnX,
             y: m.actionY + 2,
-            w: rightBtnW + 18,
-            h: m.actionH + 14,
-            fill: canAw ? COLORS.awakenBorder : weapon.color,
-            alpha: 0.14 + pulse * 0.12,
-            radius: 0,
+            w: rightBtnW + 56,
+            h: m.actionH + 44,
+            tint: canAw ? COLORS.awakenBorder : weapon.color,
+            alpha: 0.26 + pulse * 0.16,
         });
     }
 

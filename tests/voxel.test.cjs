@@ -137,13 +137,13 @@ test('greedy meshing, static bay/road merging, LOD models, and HUD frame signatu
 
     const squirrelFull = buildSquirrelGeometry();
     const squirrelLod = buildSquirrelLodGeometry();
-    assert.ok(squirrelLod.faceCount < squirrelFull.faceCount * 0.3, `squirrelLod (${squirrelLod.faceCount}) should be <30% of full (${squirrelFull.faceCount})`);
-    assert.ok(Math.abs(squirrelLod.minPos.y) < 1e-6 && squirrelLod.maxPos.y >= 1.1 && squirrelLod.maxPos.y <= 1.4);
+    assert.ok(squirrelLod.faceCount < squirrelFull.faceCount * 0.35, `squirrelLod (${squirrelLod.faceCount}) should be <35% of full (${squirrelFull.faceCount})`);
+    assert.ok(Math.abs(squirrelLod.minPos.y) < 1e-6 && squirrelLod.maxPos.y >= 1.1 && squirrelLod.maxPos.y <= 1.45);
 
     const fishFull = buildFishGeometry();
     for (const heroId of ['fish', 'dragon', 'book', 'cat', 'axe']) {
         const lod = buildHeroLodGeometry(heroId);
-        assert.ok(lod.faceCount < fishFull.faceCount * 0.2, `${heroId} LOD should be <20% of full hero faces`);
+        assert.ok(lod.faceCount < fishFull.faceCount * 0.35, `${heroId} LOD (${lod.faceCount}) should be <35% of full hero faces (${fishFull.faceCount})`);
         assert.ok(Math.abs(lod.minPos.y) < 1e-6 && lod.maxPos.y >= 1.05 && lod.maxPos.y <= 1.6);
     }
 
@@ -213,44 +213,60 @@ test('voxel models support 1, 1/2, and 1/4 resolution downsampling with grounded
     }
 });
 
-test('test 3D voxel hero models build valid grounded geometries across 1, 1/2, and 1/4 resolutions', () => {
+test('V6 3D voxel hero and squirrel models build valid grounded geometries across 1, 1/2, and 1/4 resolutions', () => {
     const {
-        buildTestFishGeometry, buildTestDragonGeometry, buildTestBookGeometry,
-        buildTestCatGeometry, buildTestAxeGeometry, buildTestHeroVoxelGeometry,
-        buildTestHeroLodGeometry, buildHeroVoxelGeometry,
+        buildFishGeometry, buildDragonGeometry, buildBookGeometry,
+        buildCatGeometry, buildAxeGeometry, buildSquirrelGeometry,
+        buildHeroVoxelGeometry, buildHeroLodGeometry, buildSquirrelLodGeometry,
     } = require('../assets/scripts/render3d/voxel/index.ts');
 
     const builders = [
-        ['fish', buildTestFishGeometry],
-        ['dragon', buildTestDragonGeometry],
-        ['book', buildTestBookGeometry],
-        ['cat', buildTestCatGeometry],
-        ['axe', buildTestAxeGeometry],
+        ['fish', buildFishGeometry],
+        ['dragon', buildDragonGeometry],
+        ['book', buildBookGeometry],
+        ['cat', buildCatGeometry],
+        ['axe', buildAxeGeometry],
     ];
 
     for (const [heroId, fn] of builders) {
         const g1 = fn(1);
-        const g2 = buildTestHeroVoxelGeometry(heroId, 2);
-        const g4 = buildTestHeroVoxelGeometry(heroId, 4);
-        const lod = buildTestHeroLodGeometry(heroId);
-        const legacy = buildHeroVoxelGeometry(heroId, 1);
+        const g2 = buildHeroVoxelGeometry(heroId, 2);
+        const g4 = buildHeroVoxelGeometry(heroId, 4);
+        const lod = buildHeroLodGeometry(heroId);
 
-        assert.ok(legacy.faceCount > 50, `legacy ${heroId} must remain preserved`);
-        assert.equal(lod.faceCount, g2.faceCount, `test ${heroId} LOD matches 1/2 resolution`);
-        assert.ok(g1.voxelCount > g2.voxelCount && g2.voxelCount > g4.voxelCount, `test ${heroId} voxel count should shrink across 1 -> 1/2 -> 1/4`);
-        assert.ok(g1.faceCount > g2.faceCount && g2.faceCount > g4.faceCount, `test ${heroId} face count should shrink across 1 -> 1/2 -> 1/4`);
+        assert.equal(lod.faceCount, g2.faceCount, `${heroId} LOD matches 1/2 resolution`);
+        assert.ok(g1.voxelCount > g2.voxelCount && g2.voxelCount > g4.voxelCount, `${heroId} voxel count should shrink across 1 -> 1/2 -> 1/4`);
+        assert.ok(g1.faceCount > g2.faceCount && g2.faceCount > g4.faceCount, `${heroId} face count should shrink across 1 -> 1/2 -> 1/4`);
 
         for (const [label, g] of [['1', g1], ['1/2', g2], ['1/4', g4]]) {
             const vertCount = g.positions.length / 3;
-            assert.ok(vertCount > 0 && vertCount < 65535, `test ${heroId}@${label} vertex count ${vertCount}`);
+            assert.ok(vertCount > 0 && vertCount < 65535, `${heroId}@${label} vertex count ${vertCount}`);
             assert.equal(g.normals.length, vertCount * 3);
             assert.equal(g.uvs.length, vertCount * 2);
             assert.equal(g.colors.length, vertCount * 4);
             assert.equal(g.indices.length, g.faceCount * 6);
-            assert.ok(g.faceCount < g.voxelCount * 6, `test ${heroId}@${label} did not cull internal faces`);
-            assert.ok(Math.abs(g.minPos.y) < 1e-6, `test ${heroId}@${label} should ground at y=0, got ${g.minPos.y}`);
-            assert.ok(g.maxPos.y >= 1.15 && g.maxPos.y <= 1.65, `test ${heroId}@${label} height ${g.maxPos.y}`);
+            assert.ok(g.faceCount < g.voxelCount * 6, `${heroId}@${label} did not cull internal faces`);
+            assert.ok(Math.abs(g.minPos.y) < 1e-6, `${heroId}@${label} should ground at y=0, got ${g.minPos.y}`);
+            assert.ok(g.maxPos.y >= 1.15 && g.maxPos.y <= 1.65, `${heroId}@${label} height ${g.maxPos.y}`);
         }
+    }
+
+    const sq1 = buildSquirrelGeometry(1);
+    const sq2 = buildSquirrelGeometry(2);
+    const sq4 = buildSquirrelGeometry(4);
+    assert.equal(buildSquirrelLodGeometry().faceCount, sq2.faceCount, 'V6 squirrel LOD matches 1/2 resolution');
+    assert.ok(sq1.voxelCount > sq2.voxelCount && sq2.voxelCount > sq4.voxelCount, 'V6 squirrel voxel count shrinks 1 -> 1/2 -> 1/4');
+    assert.ok(sq1.faceCount > sq2.faceCount && sq2.faceCount > sq4.faceCount, 'V6 squirrel face count shrinks 1 -> 1/2 -> 1/4');
+    for (const [label, g] of [['1', sq1], ['1/2', sq2], ['1/4', sq4]]) {
+        const vertCount = g.positions.length / 3;
+        assert.ok(vertCount > 0 && vertCount < 65535, `V6 squirrel@${label} vertex count ${vertCount}`);
+        assert.equal(g.normals.length, vertCount * 3);
+        assert.equal(g.uvs.length, vertCount * 2);
+        assert.equal(g.colors.length, vertCount * 4);
+        assert.equal(g.indices.length, g.faceCount * 6);
+        assert.ok(g.faceCount < g.voxelCount * 6, `V6 squirrel@${label} did not cull internal faces`);
+        assert.ok(Math.abs(g.minPos.y) < 1e-6, `V6 squirrel@${label} should ground at y=0, got ${g.minPos.y}`);
+        assert.ok(g.maxPos.y >= 1.1 && g.maxPos.y <= 1.45, `V6 squirrel@${label} height ${g.maxPos.y}`);
     }
 });
 

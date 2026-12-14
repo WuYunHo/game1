@@ -1,5 +1,5 @@
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
-import { OUT_ICON_GRID, outOfMatchIconPixels, type OutOfMatchIconKind } from './OutOfMatchIcons';
+import { OUT_ICON_GRID, type OutOfMatchIconKind } from './OutOfMatchIcons';
 import {
     ARMORY_DEFS, BLESSING_DEFS, HERO_DEFS, TALENT_DEFS, computeMetaOverview, getArmoryDef,
     getHeroAwakenCost, getHeroDef, getHeroLevel, getHeroUpgradeCost, getStageDef,
@@ -11,87 +11,85 @@ import {
     type OutOfMatchPage, type OutOfMatchState,
 } from './OutOfMatchTypes';
 import { getSafeAreaInsets, resolveSafeArea, type SafeAreaInsets } from '../SafeArea';
-import {
-    PX_OUTLINE, pushCyberPixelOctagon, pushCyberPixelPlate,
-    pushCyberPixelReadoutFrame, pushPixelSteppedRail,
-} from '../CyberPixelPrimitives';
+import { UI_THEME } from '../UiTheme';
+import { getUiIconAssetKey, type UiArtKey } from '../UiPixelArt';
 
 export const CYBER = Object.freeze({
-    deckBg: '#26262a',
-    deckInner: '#323338',
-    plateBg: '#303136',
-    plateRaised: '#3c3d43',
-    activeBg: '#3b4247',
-    activeBand: '#495157',
-    cyan: '#5ce6f0',
-    cyanMid: '#49cad6',
-    cyanDim: '#3a464a',
-    gold: '#f5d882',
-    goldMid: '#deb657',
-    goldDeep: '#4f4328',
-    crimson: '#ff668c',
-    crimsonDim: '#5c303e',
-    steel: '#686a73',
-    tick: '#989ba3',
-    divider: '#52545c',
+    deckBg: UI_THEME.deckBg,
+    deckInner: UI_THEME.deckInner,
+    plateBg: UI_THEME.panelBg,
+    plateRaised: UI_THEME.panelRaised,
+    activeBg: UI_THEME.activeFill,
+    activeBand: UI_THEME.activeHover,
+    cyan: UI_THEME.cyan,
+    cyanMid: UI_THEME.cyanMid,
+    cyanDim: UI_THEME.cyanDim,
+    gold: UI_THEME.brightGold,
+    goldMid: UI_THEME.gold,
+    goldDeep: UI_THEME.goldDeep,
+    crimson: UI_THEME.crimson,
+    crimsonDim: UI_THEME.crimsonDim,
+    steel: UI_THEME.steel,
+    tick: UI_THEME.tick,
+    divider: UI_THEME.divider,
 });
 
 export const COLORS = Object.freeze({
-    black: '#1b1b1e',
-    shadow: '#141417',
-    abyss: '#2d2e32',
-    dungeonDark: '#303136',
-    dungeonBrick: '#3c3d43',
-    dungeonBrickHi: '#4d4f57',
-    well: '#28292e',
-    readoutFill: '#33343a',
-    readoutBorder: '#6e7078',
-    readoutHi: '#a0a3ab',
-    navy: '#36373d',
-    btnFill: '#3f4148',
-    btnHover: '#4e5059',
-    btnBorder: '#8a8d96',
-    btnHi: '#e2e4e9',
-    btnLip: '#232429',
-    activeFill: '#344c54',
-    activeLip: '#203036',
-    ctaFill: '#c9922e',
-    ctaHover: '#dba33b',
-    ctaBorder: '#f7de92',
-    ctaHi: '#fff6d6',
-    ctaLip: '#664612',
-    goodFill: '#2b6e52',
-    goodBorder: '#64e3ad',
-    goodHi: '#ccffe8',
-    goodLip: '#184231',
-    badFill: '#87324a',
-    badBorder: '#ff7094',
-    badHi: '#ffbfd0',
-    badLip: '#4f1b2a',
-    disabledFill: '#303136',
-    disabledBorder: '#585a63',
-    disabledHi: '#7a7d87',
-    disabledLip: '#202125',
-    cyan: '#5ce6f0',
-    cyanBright: '#91f2f7',
-    soulBlue: '#49cad6',
-    arcane: '#8c909c',
-    arcaneBright: '#cfd2db',
-    ink: '#ffffff',
-    cream: '#f2f3f5',
-    muted: '#c8cbd2',
-    dim: '#9598a1',
-    gold: '#e0b85a',
-    brightGold: '#f5d882',
-    flameOrange: '#db9c3d',
-    goodBright: '#7af0bc',
-    badBright: '#ff8fab',
-    awakenFill: '#5e3f8c',
-    awakenHover: '#704da6',
-    awakenBorder: '#d4b3ff',
-    awakenHi: '#f2e6ff',
-    awakenLip: '#342152',
-    awakenBright: '#e3ccff',
+    black: UI_THEME.inkBlack,
+    shadow: UI_THEME.shadow,
+    abyss: UI_THEME.abyss,
+    dungeonDark: UI_THEME.dungeonDark,
+    dungeonBrick: UI_THEME.dungeonBrick,
+    dungeonBrickHi: UI_THEME.dungeonBrickHi,
+    well: UI_THEME.well,
+    readoutFill: UI_THEME.readoutFill,
+    readoutBorder: UI_THEME.readoutBorder,
+    readoutHi: UI_THEME.readoutHi,
+    navy: UI_THEME.navy,
+    btnFill: UI_THEME.btnFill,
+    btnHover: UI_THEME.btnHover,
+    btnBorder: UI_THEME.btnBorder,
+    btnHi: UI_THEME.btnHi,
+    btnLip: UI_THEME.btnLip,
+    activeFill: UI_THEME.activeFill,
+    activeLip: UI_THEME.activeLip,
+    ctaFill: UI_THEME.ctaFill,
+    ctaHover: UI_THEME.ctaHover,
+    ctaBorder: UI_THEME.ctaBorder,
+    ctaHi: UI_THEME.ctaHi,
+    ctaLip: UI_THEME.ctaLip,
+    goodFill: UI_THEME.goodFill,
+    goodBorder: UI_THEME.goodBorder,
+    goodHi: UI_THEME.goodHi,
+    goodLip: UI_THEME.goodLip,
+    badFill: UI_THEME.badFill,
+    badBorder: UI_THEME.badBorder,
+    badHi: UI_THEME.badHi,
+    badLip: UI_THEME.badLip,
+    disabledFill: UI_THEME.disabledFill,
+    disabledBorder: UI_THEME.disabledBorder,
+    disabledHi: UI_THEME.disabledHi,
+    disabledLip: UI_THEME.disabledLip,
+    cyan: UI_THEME.cyan,
+    cyanBright: UI_THEME.cyanBright,
+    soulBlue: UI_THEME.soulBlue,
+    arcane: UI_THEME.arcane,
+    arcaneBright: UI_THEME.arcaneBright,
+    ink: UI_THEME.ink,
+    cream: UI_THEME.cream,
+    muted: UI_THEME.muted,
+    dim: UI_THEME.dim,
+    gold: UI_THEME.gold,
+    brightGold: UI_THEME.brightGold,
+    flameOrange: UI_THEME.flameOrange,
+    goodBright: UI_THEME.goodBright,
+    badBright: UI_THEME.badBright,
+    awakenFill: UI_THEME.awakenFill,
+    awakenHover: UI_THEME.awakenHover,
+    awakenBorder: UI_THEME.awakenBorder,
+    awakenHi: UI_THEME.awakenHi,
+    awakenLip: UI_THEME.awakenLip,
+    awakenBright: UI_THEME.awakenBright,
 });
 
 export const LIP_FOR_FILL: Record<string, string> = {
@@ -105,16 +103,7 @@ export const LIP_FOR_FILL: Record<string, string> = {
     [COLORS.disabledFill]: COLORS.disabledLip,
     [COLORS.awakenFill]: COLORS.awakenLip,
     [COLORS.awakenHover]: COLORS.awakenLip,
-    [COLORS.navy]: '#222328',
-    '#163845': '#1d292e',
-    '#381e26': '#29171d',
-    '#1f3654': '#25272d',
-    '#1c2230': '#222328',
-    '#1a2130': '#222328',
-    '#172c26': '#1a2924',
-    '#204539': '#18332a',
-    '#2e1620': '#24141b',
-    '#241836': '#1f182b',
+    [COLORS.navy]: UI_THEME.shadow,
 };
 
 export const TALENT_ICON_MAP: Record<TalentId, OutOfMatchIconKind> = {
@@ -169,7 +158,10 @@ export function text(
     alpha?: number,
     align?: 'left' | 'center' | 'right',
 ) {
-    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align });
+    cmds.push({
+        id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align,
+        outline: UI_THEME.inkBlack, outlineWidth: size >= 20 ? 2 : 1.5,
+    });
 }
 
 export function shadowText(
@@ -183,8 +175,10 @@ export function shadowText(
     alpha?: number,
     align?: 'left' | 'center' | 'right',
 ) {
-    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text: value, size, bold: true, fill: COLORS.black, alpha, align });
-    cmds.push({ id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align });
+    cmds.push({
+        id, kind: 'text', x, y, text: value, size, bold: true, fill, alpha, align,
+        outline: UI_THEME.inkBlack, outlineWidth: size >= 24 ? 3 : 2.2,
+    });
 }
 
 export type FrameOptions = {
@@ -246,9 +240,26 @@ export function soulFlame(
     });
 }
 
+/** Maps an accent hex color to the closest circular gemstone orb sprite. */
+export function resolveOrbAssetForColor(color: string): UiArtKey {
+    const low = color.toLowerCase();
+    if (low === UI_THEME.disabledBorder || low === UI_THEME.dim || low === UI_THEME.steel) return 'ui-orb-dim';
+    if (low === UI_THEME.readoutBorder || low === UI_THEME.arcane) return 'ui-orb-neutral';
+    const r = parseInt(low.slice(1, 3), 16) || 0;
+    const g = parseInt(low.slice(3, 5), 16) || 0;
+    const b = parseInt(low.slice(5, 7), 16) || 0;
+    if (r >= 195 && g >= 145 && b < 150) return 'ui-orb-gold';
+    if (r >= 195 && g < 135 && b < 175) return 'ui-orb-bad';
+    if (g >= 180 && b >= 185 && r < 165) return 'ui-orb-cyan';
+    if (g >= 175 && r < 160 && b < 195) return 'ui-orb-good';
+    if (b >= 175 && r >= 135) return 'ui-orb-awaken';
+    if (r >= 190 && g >= 130) return 'ui-orb-gold';
+    return 'ui-orb-cyan';
+}
+
 /**
- * Cyberpunk Pixel-Art octagonal medallion slot (for square portraits/icons)
- * or pixel-bracketed cyber-well (for wide metric cards). Zero smooth circles or hairlines.
+ * My Heroes circular gemstone medallion slot (for square portraits/icons)
+ * or recessed 9-slice readout well (for wide metric cards).
  */
 export function raritySlot(
     cmds: DrawCommand[],
@@ -258,48 +269,50 @@ export function raritySlot(
     w: number,
     h: number,
     rarityColor: string = CYBER.cyan,
-    wellFill: string = COLORS.well,
+    _wellFill: string = COLORS.well,
 ) {
     const rx = Math.round(x);
     const ry = Math.round(y);
     const rw = Math.round(w);
     const rh = Math.round(h);
-    const isSquare = Math.abs(rw - rh) <= 6;
+    const isSquare = Math.abs(rw - rh) <= 8;
     if (isSquare) {
-        pushCyberPixelOctagon(cmds, id, {
+        const d = Math.max(rw, rh) + 6;
+        cmds.push({
+            id: `${id}-glow`,
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: rx,
             y: ry,
-            w: rw + 4,
-            h: rh + 4,
-            fill: wellFill,
-            rim: rarityColor,
-            hiColor: COLORS.ink,
-            pixel: rw >= 60 ? 4 : 3,
-            steps: 2,
-            glowColor: rarityColor,
-            glowAlpha: 0.14,
+            w: d + 20,
+            h: d + 20,
+            tint: rarityColor,
+            alpha: 0.26,
+        });
+        cmds.push({
+            id,
+            kind: 'image',
+            asset: resolveOrbAssetForColor(rarityColor),
+            x: rx,
+            y: ry,
+            w: d,
+            h: d,
         });
     } else {
         cmds.push({
             id,
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-panel-readout',
             x: rx,
             y: ry,
             w: rw,
             h: rh,
-            fill: wellFill,
-            stroke: CYBER.steel,
-            line: 2,
-            radius: 0,
-            alpha: 0.86,
-        });
-        pushCyberPixelReadoutFrame(cmds, `${id}-px`, rx, ry, rw, rh, rarityColor, rarityColor, {
-            pixel: 3,
+            alpha: 0.95,
         });
     }
 }
 
-/** Chunky Cyberpunk Pixel-Art telemetry divider (`■■ ■ // TITLE // ■ ■■`). */
+/** Elegant My Heroes gold/violet section divider with circular gemstone stops. */
 export function sectionDivider(
     cmds: DrawCommand[],
     id: string,
@@ -308,7 +321,7 @@ export function sectionDivider(
     w: number,
     label: string,
     color: string = CYBER.gold,
-    lineColor: string = CYBER.cyanMid,
+    lineColor: string = UI_THEME.readoutBorder,
 ) {
     const rx = Math.round(x);
     const ry = Math.round(y);
@@ -318,14 +331,14 @@ export function sectionDivider(
     const leftX = rx - labelGap - Math.round(segW * 0.5);
     const rightX = rx + labelGap + Math.round(segW * 0.5);
     const sub: DrawCommand[] = [
-        { id: `${id}-lls`, kind: 'rect', x: leftX, y: ry + 3, w: segW, h: 3, fill: PX_OUTLINE, radius: 0 },
-        { id: `${id}-rls`, kind: 'rect', x: rightX, y: ry + 3, w: segW, h: 3, fill: PX_OUTLINE, radius: 0 },
-        { id: `${id}-ll`, kind: 'rect', x: leftX, y: ry, w: segW, h: 3, fill: lineColor, radius: 0 },
-        { id: `${id}-rl`, kind: 'rect', x: rightX, y: ry, w: segW, h: 3, fill: lineColor, radius: 0 },
-        { id: `${id}-ldo`, kind: 'rect', x: rx - labelGap + 4, y: ry, w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
-        { id: `${id}-rdo`, kind: 'rect', x: rx + labelGap - 4, y: ry, w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
-        { id: `${id}-ld`, kind: 'rect', x: rx - labelGap + 4, y: ry, w: 6, h: 6, fill: CYBER.cyan, radius: 0 },
-        { id: `${id}-rd`, kind: 'rect', x: rx + labelGap - 4, y: ry, w: 6, h: 6, fill: color, radius: 0 },
+        { id: `${id}-lls`, kind: 'rect', x: leftX, y: ry + 2, w: segW, h: 2, fill: UI_THEME.inkBlack, radius: 1 },
+        { id: `${id}-rls`, kind: 'rect', x: rightX, y: ry + 2, w: segW, h: 2, fill: UI_THEME.inkBlack, radius: 1 },
+        { id: `${id}-ll`, kind: 'rect', x: leftX, y: ry, w: segW, h: 2, fill: lineColor, radius: 1 },
+        { id: `${id}-rl`, kind: 'rect', x: rightX, y: ry, w: segW, h: 2, fill: lineColor, radius: 1 },
+        { id: `${id}-ldo`, kind: 'ellipse', x: rx - labelGap + 4, y: ry, w: 10, h: 10, fill: UI_THEME.inkBlack },
+        { id: `${id}-rdo`, kind: 'ellipse', x: rx + labelGap - 4, y: ry, w: 10, h: 10, fill: UI_THEME.inkBlack },
+        { id: `${id}-ld`, kind: 'ellipse', x: rx - labelGap + 4, y: ry, w: 6, h: 6, fill: color },
+        { id: `${id}-rd`, kind: 'ellipse', x: rx + labelGap - 4, y: ry, w: 6, h: 6, fill: color },
     ];
     cmds.push({
         id: `${id}-bar`,
@@ -336,13 +349,55 @@ export function sectionDivider(
     shadowText(cmds, `${id}-txt`, rx, ry, label, 14, color);
 }
 
+function resolvePlaqueAsset(
+    fill: string,
+    borderColor: string,
+    raised: boolean,
+    isButton: boolean,
+    rh: number,
+): UiArtKey {
+    const low = fill.toLowerCase();
+    const bLow = borderColor.toLowerCase();
+    const isGoldBorder = bLow === UI_THEME.gold || bLow === UI_THEME.brightGold || bLow === UI_THEME.ctaBorder;
+    const isCyanBorder = bLow === UI_THEME.cyan || bLow === UI_THEME.cyanBright || bLow === UI_THEME.cyanMid || bLow === UI_THEME.activeBorder;
+    const isGoodBorder = bLow === UI_THEME.goodBorder || bLow === UI_THEME.goodBright;
+
+    // 1. Quiet readout cards & compact status pills
+    if (!raised && !isButton) {
+        if (rh <= 32) {
+            if (isGoldBorder || low === UI_THEME.goldDeep) return 'ui-pill-gold';
+            if (isCyanBorder || low === UI_THEME.activeFill || low === UI_THEME.cyanDim) return 'ui-pill-cyan';
+            return 'ui-pill';
+        }
+        if (low === UI_THEME.goodFill || isGoodBorder) return 'ui-panel-card-good';
+        if (low === UI_THEME.activeFill || isCyanBorder || isGoldBorder) return 'ui-panel-card-active';
+        if (low === UI_THEME.readoutFill || low === UI_THEME.well || low === UI_THEME.abyss) return 'ui-panel-readout';
+        return 'ui-panel-card';
+    }
+
+    // 2. Tactile interactive buttons & raised selectable cards
+    if (low === UI_THEME.ctaHover) return 'ui-btn-cta-hot';
+    if (low === UI_THEME.ctaFill) return 'ui-btn-cta';
+    if (low === UI_THEME.activeFill || low === UI_THEME.activeHover) return 'ui-btn-active';
+    if (low === UI_THEME.goodFill || low === UI_THEME.goodHover) return 'ui-btn-good';
+    if (low === UI_THEME.badFill || low === UI_THEME.badHover) return 'ui-btn-bad';
+    if (low === UI_THEME.awakenHover) return 'ui-btn-awaken-hot';
+    if (low === UI_THEME.awakenFill) return 'ui-btn-awaken';
+    if (low === UI_THEME.disabledFill) return 'ui-btn-disabled';
+    if (low === UI_THEME.btnHover) return 'ui-btn-blue-hot';
+    if (low === UI_THEME.btnFill) return 'ui-btn-blue';
+    // Raised cards (e.g. list cards, stage nodes, fold bars)
+    if (!isButton) {
+        if (isGoodBorder) return 'ui-panel-card-good';
+        if (isGoldBorder || isCyanBorder) return 'ui-panel-card-active';
+        return 'ui-panel-card';
+    }
+    return isGoldBorder ? 'ui-btn-cta' : isCyanBorder ? 'ui-btn-active' : 'ui-btn-blue';
+}
+
 /**
- * Cyberpunk Pixel-Art ("Neo-Pixel Cyberdeck") tactical frame & button renderer:
- * - Raised / Interactive (`raised: true` or `pixelDots: true`): coarse stepped-pixel chamfered armor plate
- *   with hard black pixel outline (#05070c), 3D arcade pixel bottom lip, dual-tone stepped neon pixel rim,
- *   pixel bevel specular highlight, rivets, and micro cyber LEDs — zero smooth diagonals or anti-aliased hairlines.
- * - Quiet Cards / Status Readouts (`raised: false` && `!pixelDots`): dark translucent carbon plate
- *   wrapped in notched pixel black outline + chunky pixel L-reticles & stepped left telemetry bar.
+ * My Heroes 9-slice tactile rounded-pixel card, pill & button renderer.
+ * Replaces heavy stacked rectangles with true 9-slice pixel-art sprites and soft radial glows.
  */
 export function framePlaque(
     cmds: DrawCommand[],
@@ -353,7 +408,7 @@ export function framePlaque(
     h: number,
     fill: string = COLORS.readoutFill,
     borderColor: string = COLORS.readoutBorder,
-    hiColor: string = COLORS.readoutHi,
+    _hiColor: string = COLORS.readoutHi,
     opts: FrameOptions = {},
 ) {
     const raised = opts.raised === true;
@@ -362,176 +417,66 @@ export function framePlaque(
     const ry = Math.round(y);
     const rw = Math.round(w);
     const rh = Math.round(h);
+    const asset = resolvePlaqueAsset(fill, borderColor, raised, isButton, rh);
 
-    // 1. Quiet translucent cyberpunk pixel readout panels & inline status strips
-    if (!raised && !isButton) {
-        const isTinyPill = rh <= 28;
-        const accent = borderColor === COLORS.readoutBorder ? CYBER.cyanMid : borderColor;
-        const counterAccent = accent === CYBER.cyan || accent === CYBER.cyanMid || accent === COLORS.cyanBright
-            ? CYBER.gold
-            : accent;
-        cmds.push({
-            id: `${id}-body`,
-            kind: 'rect',
-            x: rx,
-            y: ry,
-            w: rw,
-            h: rh,
-            fill,
-            stroke: isTinyPill ? borderColor : CYBER.steel,
-            line: 2,
-            alpha: opts.alpha ?? 0.88,
-            radius: 0,
-        });
-        pushCyberPixelReadoutFrame(cmds, `${id}-px`, rx, ry, rw, rh, accent, counterAccent, {
-            pixel: isTinyPill ? 3 : (opts.pixel ?? 3),
-            tinyPill: isTinyPill,
-            cornerPips: Boolean(opts.soulFlames),
-            pipColorTL: opts.flameTone === 'gold' ? CYBER.gold : opts.flameTone === 'violet' ? COLORS.awakenBorder : CYBER.crimson,
-            pipColorBR: opts.flameTone === 'crimson' ? CYBER.gold : CYBER.cyan,
-        });
-        return;
-    }
-
-    // 2. Raised / Interactive Stepped-Pixel Cyberpunk Chamfered Plate
-    const isGoldCta = fill === COLORS.ctaFill || fill === COLORS.ctaHover;
-    const isActiveTeal = fill === COLORS.activeFill;
-    const isDisabled = fill === COLORS.disabledFill;
-    const isGood = fill === COLORS.goodFill || fill === '#172c26';
-    const isBad = fill === COLORS.badFill;
-    const isAwaken = fill === COLORS.awakenFill || fill === COLORS.awakenHover;
-
-    const rimTL = isDisabled
-        ? COLORS.disabledBorder
-        : isGoldCta
-            ? CYBER.gold
-            : isActiveTeal
-                ? CYBER.cyan
-                : isGood
-                    ? COLORS.goodBorder
-                    : isBad
-                        ? CYBER.crimson
-                        : isAwaken
-                            ? COLORS.awakenBorder
-                            : borderColor === COLORS.brightGold
-                                ? CYBER.cyan
-                                : borderColor;
-    const rimBR = isDisabled
-        ? COLORS.disabledBorder
-        : isGoldCta
-            ? CYBER.cyan
-            : isActiveTeal || borderColor === COLORS.brightGold
-                ? CYBER.gold
-                : isGood
-                    ? CYBER.cyanMid
-                    : isBad
-                        ? CYBER.gold
-                        : isAwaken
-                            ? CYBER.cyan
-                            : borderColor === COLORS.btnBorder
-                                ? CYBER.tick
-                                : borderColor;
-
-    // Crisp pixel-block neon halo behind major CTA & active buttons (zero rounded blur)
-    if (isButton && !isDisabled && (isGoldCta || isActiveTeal || isAwaken)) {
+    // Soft radial aura behind hero CTAs, active tabs & awaken buttons (zero harsh square halos)
+    if (
+        isButton
+        && (asset === 'ui-btn-cta' || asset === 'ui-btn-cta-hot' || asset === 'ui-btn-active' || asset === 'ui-btn-awaken' || asset === 'ui-btn-awaken-hot')
+    ) {
+        const glowTint = asset === 'ui-btn-cta' || asset === 'ui-btn-cta-hot'
+            ? UI_THEME.brightGold
+            : asset === 'ui-btn-awaken' || asset === 'ui-btn-awaken-hot'
+                ? UI_THEME.awakenBorder
+                : UI_THEME.cyan;
         cmds.push({
             id: `${id}-aura`,
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: rx,
             y: ry + 2,
-            w: rw + 12,
-            h: rh + 12,
-            fill: isGoldCta ? CYBER.gold : isAwaken ? COLORS.awakenBorder : CYBER.cyan,
-            alpha: isGoldCta ? 0.16 : 0.13,
-            radius: 0,
+            w: rw + 48,
+            h: rh + 40,
+            tint: glowTint,
+            alpha: asset === 'ui-btn-cta-hot' ? 0.34 : 0.22,
         });
     }
 
-    const coreFill = isGoldCta
-        ? (fill === COLORS.ctaHover ? '#b88228' : '#a1701e')
-        : fill;
-    const innerBezel = isDisabled
-        ? '#2a2b30'
-        : isGoldCta
-            ? '#5c4114'
-            : isActiveTeal
-                ? CYBER.cyanDim
-                : isGood
-                    ? '#1f4f3c'
-                    : isBad
-                        ? '#572233'
-                        : isAwaken
-                            ? '#3d285e'
-                            : '#32343b';
-    const lipCol = opts.lip ?? LIP_FOR_FILL[fill] ?? COLORS.btnLip;
-    const pixel = opts.pixel ?? (Math.min(rw, rh) <= 44 ? 3 : 4);
-    const steps = Math.min(rw, rh) >= 72 ? 3 : 2;
-    const lipH = raised ? Math.max(3, Math.round(opts.lipHeight ?? (isButton ? 5 : 4))) : 0;
-    const ledCol = !isDisabled && rw >= 56 && rh >= 38
-        ? (isGoldCta || isBad ? CYBER.crimson : isActiveTeal ? CYBER.cyan : isGood ? COLORS.goodBright : rimTL)
-        : undefined;
-
-    pushCyberPixelPlate(cmds, `${id}-body`, {
+    cmds.push({
+        id: `${id}-body`,
+        kind: 'image',
+        asset,
         x: rx,
         y: ry,
         w: rw,
         h: rh,
-        fill: coreFill,
-        rimTL,
-        rimBR,
-        hiColor: !isDisabled ? (isGoldCta ? COLORS.ctaHi : hiColor) : undefined,
-        laserColor: !isDisabled && rh >= 34 ? (isGoldCta ? COLORS.ctaHi : rimTL) : undefined,
-        bezelColor: innerBezel,
-        lipColor: lipCol,
-        lipHeight: lipH,
-        pixel,
-        steps,
-        shadow: raised,
-        rivets: opts.rivets,
-        rivetColor: opts.rivetColor ?? rimTL,
-        ledColor: ledCol,
-        telemetryColors: isButton && !isDisabled && rw >= 260 && rh >= 56
-            ? [CYBER.crimson, CYBER.cyan, CYBER.gold]
-            : undefined,
+        alpha: opts.alpha ?? (raised || isButton ? 1 : 0.95),
     });
 }
 
-/** Chunky 12×12 pixel icon with black outline shell (exact CombatHudIcons craft). */
+/** Crisp multi-color shaded 16×16→32×32 pixel-art system & currency icon. */
 export function pushIcon(
     cmds: DrawCommand[],
     id: string,
     kind: OutOfMatchIconKind,
     cx: number,
     cy: number,
-    bodyColor: string = COLORS.ink,
+    _bodyColor: string = COLORS.ink,
     cell = 2.5,
 ) {
-    const pixels = outOfMatchIconPixels(kind);
-    const ox = cx - (OUT_ICON_GRID * cell) * 0.5 + cell * 0.5;
-    const oy = cy - (OUT_ICON_GRID * cell) * 0.5 + cell * 0.5;
-    const graphicsCommands: DrawCommand[] = [];
-    for (let i = 0; i < pixels.length; i++) {
-        const p = pixels[i];
-        graphicsCommands.push({
-            id: `${id}-${i}`,
-            kind: 'rect',
-            x: ox + p.col * cell,
-            y: oy + p.row * cell,
-            w: cell,
-            h: cell,
-            fill: p.body ? bodyColor : COLORS.black,
-            radius: 0,
-        });
-    }
+    const px = Math.max(16, Math.round(OUT_ICON_GRID * cell));
     cmds.push({
         id,
-        kind: 'graphicsBatch',
-        fill: `${kind}:${bodyColor}:${cell}:${Math.round(cx)}:${Math.round(cy)}`,
-        graphicsCommands,
+        kind: 'image',
+        asset: getUiIconAssetKey(kind),
+        x: Math.round(cx),
+        y: Math.round(cy),
+        w: px,
+        h: px,
     });
 }
 
-/** Chunky segmented pixel progress bar (all subcommands opaque for Cocos batching). */
+/** Sleek rounded segmented pixel progress bar. */
 export function segmentedBar(
     cmds: DrawCommand[],
     id: string,
@@ -542,17 +487,19 @@ export function segmentedBar(
     current: number,
     max: number,
     litColor: string = COLORS.cyanBright,
-    dimColor: string = '#1b2130',
+    dimColor: string = UI_THEME.well,
 ) {
     const count = Math.max(1, max);
     const gap = 3;
     const segW = Math.max(4, (w - (count + 1) * gap) / count);
     const segH = Math.max(4, h - 6);
     const startX = x - w * 0.5 + gap + segW * 0.5;
+    const rOuter = Math.min(8, Math.round((h + 6) * 0.5));
+    const rInner = Math.max(2, rOuter - 2);
     const graphicsCommands: DrawCommand[] = [
-        { id: `${id}-ol`, kind: 'rect', x, y, w: w + 8, h: h + 8, fill: PX_OUTLINE, radius: 0 },
-        { id: `${id}-bdr`, kind: 'rect', x, y, w: w + 4, h: h + 4, fill: COLORS.readoutBorder, radius: 0 },
-        { id: `${id}-bg`, kind: 'rect', x, y, w, h, fill: COLORS.black, radius: 0 },
+        { id: `${id}-ol`, kind: 'rect', x, y, w: w + 6, h: h + 6, fill: UI_THEME.inkBlack, radius: rOuter },
+        { id: `${id}-bdr`, kind: 'rect', x, y, w: w + 2, h: h + 2, fill: UI_THEME.readoutBorder, radius: rInner },
+        { id: `${id}-bg`, kind: 'rect', x, y, w, h, fill: UI_THEME.well, radius: Math.max(2, rInner - 1) },
     ];
     for (let i = 0; i < count; i++) {
         const on = i < current;
@@ -565,7 +512,7 @@ export function segmentedBar(
             w: segW,
             h: segH,
             fill: on ? litColor : dimColor,
-            radius: 0,
+            radius: 2,
         });
         if (on && segH >= 8) {
             graphicsCommands.push({
@@ -576,7 +523,7 @@ export function segmentedBar(
                 w: Math.max(2, segW - 2),
                 h: 2,
                 fill: COLORS.ink,
-                radius: 0,
+                radius: 1,
             });
         }
     }
@@ -923,7 +870,7 @@ export function resolveHeroTab(page: OutOfMatchPage, heroTab?: HeroTab): 'roster
     return null;
 }
 
-/** Open floating Cyberpunk Pixel-Art tactical page header — stepped cyan/gold pixel horizon rail. */
+/** My Heroes ornate swallowtail ribbon page header with crisp outlined gold title. */
 export function stationHeader(
     cmds: DrawCommand[],
     heading: string,
@@ -933,38 +880,29 @@ export function stationHeader(
     safe: Readonly<SafeAreaInsets> = getSafeAreaInsets(),
 ) {
     const cy = Math.round(y + safe.top);
-    const hw = 256;
-    const lineY = cy + Math.round(h * 0.05);
+    const ribbonY = cy - Math.round(h * 0.22);
+    const ribbonW = Math.min(548, Math.max(368, heading.length * 30 + 132));
+    const ribbonH = Math.max(40, Math.min(48, h - 18));
     cmds.push({
-        id: 'out-hdr-mist', kind: 'rect',
-        x: 360, y: cy, w: 536, h: h - 10,
-        fill: CYBER.deckBg, alpha: 0.56, radius: 0,
+        id: 'out-hdr-ribbon',
+        kind: 'image',
+        asset: 'ui-ribbon',
+        x: 360,
+        y: ribbonY,
+        w: ribbonW,
+        h: ribbonH,
     });
-    // Stepped dual-tone Cyberpunk Pixel horizon rail beneath title
-    pushPixelSteppedRail(cmds, 'out-hdr-rail', 360 - hw, 360 + hw, 56, lineY - 4, lineY + 2, CYBER.gold, CYBER.cyan, 3);
-    // Chunky pixel optical lock pips flanking title
-    cmds.push({
-        id: 'out-hdr-pips',
-        kind: 'graphicsBatch',
-        fill: `hpips:${cy}:${h}`,
-        graphicsCommands: [
-            { id: 'out-hdr-pl-o', kind: 'rect', x: 360 - hw + 10, y: cy - Math.round(h * 0.18), w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
-            { id: 'out-hdr-pl-i', kind: 'rect', x: 360 - hw + 10, y: cy - Math.round(h * 0.18), w: 6, h: 6, fill: CYBER.crimson, radius: 0 },
-            { id: 'out-hdr-pr-o', kind: 'rect', x: 360 + hw - 10, y: cy - Math.round(h * 0.18), w: 12, h: 12, fill: PX_OUTLINE, radius: 0 },
-            { id: 'out-hdr-pr-i', kind: 'rect', x: 360 + hw - 10, y: cy - Math.round(h * 0.18), w: 6, h: 6, fill: CYBER.cyan, radius: 0 },
-        ],
-    });
-    cmds.push({ id: 'out-title-glc', kind: 'text', x: 363, y: cy - Math.round(h * 0.20), text: heading, size: h >= 64 ? 28 : 25, bold: true, fill: CYBER.cyanMid, alpha: 0.45 });
-    shadowText(cmds, 'out-title', 360, cy - Math.round(h * 0.20), heading, h >= 64 ? 28 : 25, CYBER.gold);
-    shadowText(cmds, 'out-sub', 360, cy + Math.round(h * 0.29), sub, 14, '#d8dbe2');
+    shadowText(cmds, 'out-title', 360, ribbonY, heading, h >= 64 ? 25 : 22, UI_THEME.brightGold);
+    shadowText(cmds, 'out-sub', 360, cy + Math.round(h * 0.36), sub, 14, UI_THEME.cream);
 }
 
 /**
  * Dual-mode My Heroes twilight pixel-dungeon backdrop:
  * - Cocos (`hasLive3dBackdrop: true`): keeps center 3D hero/weapon showcase crystal-clear
- *   while framing the viewport with dark-purple dungeon brick pilasters & glowing arcane deck rails.
- * - Canvas Preview (`!hasLive3dBackdrop`): renders a rich 2D My Heroes purple stone dungeon
- *   corridor with glowing violet-cyan boss portal, flickering wall soul-flames, and fiery lobby aura.
+ *   while framing the viewport with twilight indigo scrims & subtle glowing deck rails.
+ * - Canvas Preview (`!hasLive3dBackdrop`): renders a lush 2D My Heroes twilight indigo-violet
+ *   dungeon sanctuary matching loading-banner.png with moonlit archway, radial torch halos,
+ *   and a circular arcane magic rune pedestal beneath the hero squad.
  */
 export function drawBackdrop(
     cmds: DrawCommand[],
@@ -990,100 +928,100 @@ export function drawBackdrop(
         if (page === 'lobby') {
             const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
             const topH = 110 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.28 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.32 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.50 : 0.24,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: state.lobbyInfoOpen ? 0.56 : 0.28,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 4, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 3, fill: UI_THEME.gold, alpha: 0.72, radius: 2 });
         } else if (heroTab === 'roster') {
             const { deckTop } = heroDeckMetrics(h, safe);
             const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
             const topH = 226 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.38 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.58,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewHero.accent, alpha: 0.72, radius: 0 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 3, fill: previewHero.accent, alpha: 0.76, radius: 2 });
         } else if (weaponScreen) {
             const { deckTop } = heroDeckMetrics(h, safe);
             const topH = 180 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.38 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.58,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewW.color, alpha: 0.72, radius: 0 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 3, fill: previewW.color, alpha: 0.76, radius: 2 });
         } else if (page === 'hero-detail' || page === 'weapon-detail') {
             const { deckTop } = detailDeckMetrics(h, safe);
             const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
             const railColor = page === 'hero-detail' ? previewHero.accent : previewW.color;
             const topH = 158 + topOff;
-            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.38 });
+            cmds.push({ id: 'live3d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.40 });
             const deckH = Math.max(120, h - deckTop);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.56,
+                x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.60,
             });
-            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 4, fill: railColor, alpha: 0.76, radius: 0 });
+            cmds.push({ id: 'live3d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 3, fill: railColor, alpha: 0.78, radius: 2 });
         } else if (page === 'results') {
             const winBot = topOff + Math.round(lerp(340, 536, t) + eh * 0.35);
             const won = state.lastSettlement ? state.lastSettlement.won : state.result === 'won';
             const topH = 188 + topOff;
             cmds.push({
                 id: 'live3d-top-scrim', kind: 'rect',
-                x: 360, y: topH * 0.5, w: 720, h: topH, fill: won ? '#2d2e33' : '#3b242c', alpha: 0.40,
+                x: 360, y: topH * 0.5, w: 720, h: topH, fill: won ? UI_THEME.deckBg : '#2e1424', alpha: 0.44,
             });
             const deckH = Math.max(120, h - winBot);
             cmds.push({
                 id: 'live3d-deck-scrim', kind: 'rect',
-                x: 360, y: winBot + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.52,
+                x: 360, y: winBot + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.56,
             });
         } else {
-            cmds.push({ id: 'live3d-full-scrim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.44 });
+            cmds.push({ id: 'live3d-full-scrim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: UI_THEME.abyss, alpha: 0.48 });
         }
         return;
     }
 
-    // 2D Illustrated Neutral Monochrome Concrete-Steel Cyber-Pixel Corridor Backdrop
-    cmds.push({ id: 'out-bg', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss });
+    // 2D Illustrated My Heroes Twilight Indigo-Plum Pixel Dungeon Hall (matches loading-banner.png)
+    cmds.push({ id: 'out-bg', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: UI_THEME.abyss });
 
     const vx = 360;
     const vy = Math.round(h * 0.25);
     const botY = h;
-    const trackCols = ['#44454a', '#4e5056', '#585a61', '#62646c'];
+    const trackCols = ['#201a3b', '#261f47', '#2d2554', '#352c63'];
     const batch: DrawCommand[] = [];
 
-    // Stepped neutral concrete-gray architectural arches receding toward luminous silver-white portal
+    // Twilight indigo stone dungeon arches receding toward moonlit cyan sanctuary portal
     const ribs = [
-        { scale: 1.0, wall: '#323338', arch: '#424348', hi: '#787a82' },
-        { scale: 0.76, wall: '#3a3b40', arch: '#4c4d54', hi: '#8a8c94' },
-        { scale: 0.56, wall: '#43444a', arch: '#575860', hi: '#9c9ea6' },
-        { scale: 0.38, wall: '#4e4f56', arch: '#64666e', hi: '#b2b4bc' },
-        { scale: 0.23, wall: '#5a5c64', arch: '#73757e', hi: '#c9cbd2' },
+        { scale: 1.0, wall: '#181330', arch: '#251e47', hi: '#4e4382' },
+        { scale: 0.76, wall: '#1d1738', arch: '#2d2457', hi: '#5e5199' },
+        { scale: 0.56, wall: '#231c45', arch: '#352b66', hi: '#7163b3' },
+        { scale: 0.38, wall: '#2a2252', arch: '#3f3378', hi: '#8577cc' },
+        { scale: 0.23, wall: '#322961', arch: '#4a3c8c', hi: '#9e91e3' },
     ];
     for (let i = 0; i < ribs.length; i++) {
         const r = ribs[i];
         const rw = Math.round(720 * r.scale);
         const rh = Math.round(h * 0.68 * r.scale);
         const ry = Math.round(vy + rh * 0.18);
-        batch.push({ id: `bg-arch-o-${i}`, kind: 'rect', x: vx, y: ry, w: rw, h: rh, fill: COLORS.black, radius: 0 });
-        batch.push({ id: `bg-arch-b-${i}`, kind: 'rect', x: vx, y: ry, w: Math.max(12, rw - 24), h: Math.max(12, rh - 18), fill: r.arch, radius: 0 });
-        batch.push({ id: `bg-arch-v-${i}`, kind: 'rect', x: vx, y: ry + 8, w: Math.max(10, rw - 52), h: Math.max(10, rh - 36), fill: r.wall, radius: 0 });
-        batch.push({ id: `bg-arch-hi-${i}`, kind: 'rect', x: vx, y: ry - rh * 0.5 + 12, w: Math.max(8, rw - 34), h: 4, fill: r.hi, radius: 0 });
+        batch.push({ id: `bg-arch-o-${i}`, kind: 'rect', x: vx, y: ry, w: rw, h: rh, fill: UI_THEME.inkBlack, radius: 10 });
+        batch.push({ id: `bg-arch-b-${i}`, kind: 'rect', x: vx, y: ry, w: Math.max(12, rw - 24), h: Math.max(12, rh - 18), fill: r.arch, radius: 8 });
+        batch.push({ id: `bg-arch-v-${i}`, kind: 'rect', x: vx, y: ry + 8, w: Math.max(10, rw - 52), h: Math.max(10, rh - 36), fill: r.wall, radius: 6 });
+        batch.push({ id: `bg-arch-hi-${i}`, kind: 'rect', x: vx, y: ry - rh * 0.5 + 12, w: Math.max(8, rw - 42), h: 4, fill: r.hi, radius: 2 });
     }
 
-    // Luminous monochrome silver-white sanctuary gate at vanishing point
-    batch.push({ id: 'bg-portal-o', kind: 'rect', x: vx, y: vy + 18, w: 112, h: 116, fill: COLORS.black, radius: 0 });
-    batch.push({ id: 'bg-portal-r', kind: 'rect', x: vx, y: vy + 18, w: 100, h: 104, fill: '#757780', radius: 0 });
-    batch.push({ id: 'bg-portal-c', kind: 'rect', x: vx, y: vy + 18, w: 80, h: 84, fill: '#b5b8c0', radius: 0 });
-    batch.push({ id: 'bg-portal-g', kind: 'rect', x: vx, y: vy + 18, w: 50, h: 56, fill: '#eceef2', radius: 0 });
+    // Luminous moonlit cyan-indigo sanctuary portal at vanishing point
+    batch.push({ id: 'bg-portal-o', kind: 'rect', x: vx, y: vy + 18, w: 114, h: 118, fill: UI_THEME.inkBlack, radius: 22 });
+    batch.push({ id: 'bg-portal-r', kind: 'rect', x: vx, y: vy + 18, w: 102, h: 106, fill: '#27688a', radius: 18 });
+    batch.push({ id: 'bg-portal-c', kind: 'rect', x: vx, y: vy + 18, w: 80, h: 86, fill: UI_THEME.cyan, radius: 14 });
+    batch.push({ id: 'bg-portal-g', kind: 'rect', x: vx, y: vy + 18, w: 50, h: 58, fill: '#dffcff', radius: 10 });
 
-    // Perspective neutral concrete slate floor with warm gold & charcoal curbs
+    // Perspective twilight dungeon cobblestone floor with antique-gold curbs
     const steps = 16;
     const roadTop = vy + 68;
     const roadSpan = Math.max(120, botY - roadTop);
@@ -1099,56 +1037,69 @@ export function drawBackdrop(
         const roadW = lerp(112, 620, (p0 + p1) * 0.5);
         const platW = lerp(146, 720, (p0 + p1) * 0.5);
         const col = trackCols[Math.min(trackCols.length - 1, Math.floor((s / steps) * trackCols.length))];
-        batch.push({ id: `bg-plat-${s}`, kind: 'rect', x: vx, y: ym, w: platW, h: sh, fill: '#35363b', radius: 0 });
+        batch.push({ id: `bg-plat-${s}`, kind: 'rect', x: vx, y: ym, w: platW, h: sh, fill: '#191430', radius: 0 });
         batch.push({ id: `bg-road-${s}`, kind: 'rect', x: vx, y: ym, w: roadW, h: sh, fill: col, radius: 0 });
 
-        const curbW = Math.max(5, Math.round(roadW * 0.028));
-        const curbCol = s % 2 === 0 ? COLORS.gold : '#47484f';
+        const curbW = Math.max(5, Math.round(roadW * 0.026));
+        const curbCol = s % 2 === 0 ? UI_THEME.gold : '#3a3066';
         batch.push({ id: `bg-cl-${s}`, kind: 'rect', x: vx - roadW * 0.5, y: ym, w: curbW, h: sh, fill: curbCol, radius: 0 });
         batch.push({ id: `bg-cr-${s}`, kind: 'rect', x: vx + roadW * 0.5, y: ym, w: curbW, h: sh, fill: curbCol, radius: 0 });
 
         const laneOff = roadW * 0.167;
-        batch.push({ id: `bg-dl-${s}`, kind: 'rect', x: vx - laneOff, y: ym, w: 2, h: sh, fill: '#7a7c85', radius: 0 });
-        batch.push({ id: `bg-dr-${s}`, kind: 'rect', x: vx + laneOff, y: ym, w: 2, h: sh, fill: '#7a7c85', radius: 0 });
+        batch.push({ id: `bg-dl-${s}`, kind: 'rect', x: vx - laneOff, y: ym, w: 2, h: sh, fill: '#4f4582', radius: 0 });
+        batch.push({ id: `bg-dr-${s}`, kind: 'rect', x: vx + laneOff, y: ym, w: 2, h: sh, fill: '#4f4582', radius: 0 });
         if (s % 2 === 0) {
-            batch.push({ id: `bg-rail-${s}`, kind: 'rect', x: vx, y: ym, w: Math.max(3, Math.round(roadW * 0.016)), h: sh * 0.68, fill: '#e0e2e8', radius: 0 });
+            batch.push({ id: `bg-rail-${s}`, kind: 'rect', x: vx, y: ym, w: Math.max(3, Math.round(roadW * 0.015)), h: sh * 0.65, fill: '#6b5da8', radius: 1 });
         }
     }
 
     cmds.push({
         id: 'out-2d-tunnel',
         kind: 'graphicsBatch',
-        fill: `tunnel2d-go:${h}`,
+        fill: `tunnel2d-twilight:${h}`,
         graphicsCommands: batch,
     });
 
-    // Subtle champagne-gold hairline frame glow at left & right edges
-    cmds.push({ id: 'out-2d-edge-l', kind: 'rect', x: 2, y: h * 0.5, w: 3, h, fill: COLORS.gold, alpha: 0.22 });
-    cmds.push({ id: 'out-2d-edge-r', kind: 'rect', x: 718, y: h * 0.5, w: 3, h, fill: COLORS.gold, alpha: 0.22 });
+    // Soft moonlit portal bloom radiating out of the archway
+    cmds.push({
+        id: 'out-2d-portal-glow',
+        kind: 'image',
+        asset: 'ui-glow-radial',
+        x: vx,
+        y: vy + 20,
+        w: 260,
+        h: 220,
+        tint: UI_THEME.cyan,
+        alpha: 0.30,
+    });
 
-    // 4 Glowing cyan soul-fire wall torches on the dungeon pillars
+    // Subtle antique-gold edge trim
+    cmds.push({ id: 'out-2d-edge-l', kind: 'rect', x: 2, y: h * 0.5, w: 3, h, fill: UI_THEME.gold, alpha: 0.24 });
+    cmds.push({ id: 'out-2d-edge-r', kind: 'rect', x: 718, y: h * 0.5, w: 3, h, fill: UI_THEME.gold, alpha: 0.24 });
+
+    // 4 Glowing soul-fire dungeon wall sconces with soft circular radial glow
     const lampSpots = [
-        { x: 66, y: Math.round(h * 0.34), s: 1.15 },
-        { x: 654, y: Math.round(h * 0.34), s: 1.15 },
-        { x: 148, y: Math.round(h * 0.30), s: 0.9 },
-        { x: 572, y: Math.round(h * 0.30), s: 0.9 },
+        { x: 66, y: Math.round(h * 0.34), s: 1.15, tone: 'cyan' as const },
+        { x: 654, y: Math.round(h * 0.34), s: 1.15, tone: 'cyan' as const },
+        { x: 148, y: Math.round(h * 0.30), s: 0.9, tone: 'gold' as const },
+        { x: 572, y: Math.round(h * 0.30), s: 0.9, tone: 'gold' as const },
     ];
     for (let i = 0; i < lampSpots.length; i++) {
         const l = lampSpots[i];
         const pulse = 1 + Math.sin(clock * 3.1 + i * 1.1) * 0.12;
-        const haloS = Math.round(52 * l.s * pulse / 4) * 4;
+        const haloS = Math.round(86 * l.s * pulse);
         cmds.push({
             id: `out-lmp-halo-${i}`,
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: l.x,
             y: l.y,
             w: haloS,
             h: haloS,
-            fill: COLORS.cyan,
-            alpha: 0.16,
-            radius: 0,
+            tint: l.tone === 'gold' ? UI_THEME.brightGold : UI_THEME.cyan,
+            alpha: 0.36,
         });
-        soulFlame(cmds, `out-lmp-flame-${i}`, l.x, l.y, l.s, 'cyan');
+        soulFlame(cmds, `out-lmp-flame-${i}`, l.x, l.y, l.s, l.tone);
     }
 
     const coralY = Math.round(lerp(420, 560, t) + eh * 0.45);
@@ -1166,34 +1117,54 @@ export function drawBackdrop(
         shadowText(cmds, 'out-2d-gate-rt', 498, gateY - 26, '×2', 18, COLORS.cyanBright);
 
         const heroY = Math.round(stageCenterY + 38 + Math.sin(clock * 2.4) * 4);
-        // Chunky stepped-pixel floor energy pad beneath hero squad
-        cmds.push({ id: 'out-2d-hero-flame', kind: 'rect', x: 360, y: heroY + 48, w: 204, h: 36, fill: COLORS.flameOrange, alpha: 0.22, radius: 0 });
-        cmds.push({ id: 'out-2d-hero-pad', kind: 'rect', x: 360, y: heroY + 48, w: 148, h: 24, fill: COLORS.brightGold, alpha: 0.30, radius: 0 });
-        cmds.push({ id: 'out-2d-hero-sh', kind: 'rect', x: 360, y: heroY + 48, w: 96, h: 14, fill: COLORS.black, alpha: 0.72, radius: 0 });
-        cmds.push({ id: 'out-2d-hero-fl', kind: 'image', x: 292, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.92 });
-        cmds.push({ id: 'out-2d-hero-fr', kind: 'image', x: 428, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.92 });
+        // Circular arcane floor magic circle + soft warm pedestal glow (replaces stacked rectangles!)
+        cmds.push({
+            id: 'out-2d-hero-flame', kind: 'image', asset: 'ui-glow-radial',
+            x: 360, y: heroY + 46, w: 264, h: 112, tint: UI_THEME.brightGold, alpha: 0.34,
+        });
+        cmds.push({
+            id: 'out-2d-hero-pad', kind: 'image', asset: 'ui-floor-rune',
+            x: 360, y: heroY + 46, w: 228, h: 106, tint: UI_THEME.cyanBright, alpha: 0.78,
+        });
+        cmds.push({
+            id: 'out-2d-hero-sh', kind: 'ellipse',
+            x: 360, y: heroY + 48, w: 104, h: 20, fill: UI_THEME.inkBlack, alpha: 0.62,
+        });
+        cmds.push({ id: 'out-2d-hero-fl', kind: 'image', x: 292, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.94 });
+        cmds.push({ id: 'out-2d-hero-fr', kind: 'image', x: 428, y: heroY + 28, w: 66, h: 66, asset: heroAsset, alpha: 0.94 });
         cmds.push({ id: 'out-2d-hero-fish', kind: 'image', x: 360, y: heroY, w: 108, h: 108, asset: heroAsset });
         cmds.push({ id: 'out-2d-hero-wp', kind: 'image', x: 404, y: heroY + 10, w: 58, h: 58, asset: equippedW.asset });
 
         const wpColor = equippedW.color;
         const cx = 198;
         const cy = Math.round(heroY + 14 + Math.sin(clock * 2.8) * 5);
-        cmds.push({ id: 'out-2d-crate-glow', kind: 'rect', x: cx, y: cy + 28, w: 72, h: 16, fill: wpColor, alpha: 0.34, radius: 0 });
-        raritySlot(cmds, 'out-2d-crate', cx, cy, 52, 52, wpColor, '#121621');
+        cmds.push({ id: 'out-2d-crate-floor', kind: 'image', asset: 'ui-glow-radial', x: cx, y: cy + 22, w: 88, h: 40, tint: wpColor, alpha: 0.42 });
+        raritySlot(cmds, 'out-2d-crate', cx, cy, 54, 54, wpColor);
         cmds.push({ id: 'out-2d-crate-wp', kind: 'image', x: cx, y: cy, w: 44, h: 44, asset: equippedW.asset });
     } else if (page === 'results') {
         const won = state.lastSettlement ? state.lastSettlement.won : state.result === 'won';
         const resY = Math.round(lerp(250, 340, t) + eh * 0.2);
         cmds.push({
             id: 'out-2d-res-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: 360,
             y: resY,
-            w: 228,
-            h: 104,
-            fill: won ? COLORS.brightGold : COLORS.badBright,
-            alpha: 0.22,
-            radius: 0,
+            w: 310,
+            h: 190,
+            tint: won ? UI_THEME.brightGold : UI_THEME.crimson,
+            alpha: 0.42,
+        });
+        cmds.push({
+            id: 'out-2d-res-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: 360,
+            y: resY + 40,
+            w: 240,
+            h: 108,
+            tint: won ? UI_THEME.brightGold : UI_THEME.badBright,
+            alpha: 0.62,
         });
         if (won) {
             cmds.push({ id: 'out-2d-res-f1', kind: 'image', x: 268, y: resY + 12, w: 68, h: 68, asset: heroAsset });
@@ -1205,57 +1176,56 @@ export function drawBackdrop(
         }
     }
 
-    // Floating pixel arcane & soul-fire embers
+    // Floating circular arcane & soul-fire fireflies
     for (let i = 0; i < 8; i++) {
         const phase = (clock * (0.18 + (i % 3) * 0.06) + i * 0.29) % 1;
         const mx = 100 + ((i * 83) % 520) + Math.sin(clock * 1.4 + i) * 16;
         const my = Math.round(lerp(180, h - 180, 1 - phase));
-        const ms = 5 + (i % 3) * 3;
+        const ms = 5 + (i % 3) * 2;
         cmds.push({
             id: `out-mote-${i}`,
-            kind: 'rect',
+            kind: 'ellipse',
             x: mx,
             y: my,
             w: ms,
             h: ms,
-            fill: i % 3 === 0 ? COLORS.cyanBright : i % 3 === 1 ? COLORS.arcaneBright : COLORS.brightGold,
-            alpha: 0.40 + (i % 2) * 0.20,
-            radius: 0,
+            fill: i % 3 === 0 ? UI_THEME.cyanBright : i % 3 === 1 ? UI_THEME.arcaneBright : UI_THEME.brightGold,
+            alpha: 0.44 + (i % 2) * 0.22,
         });
     }
 
     if (page !== 'lobby' && heroTab !== 'roster' && !weaponScreen && page !== 'hero-detail' && page !== 'weapon-detail' && page !== 'results') {
-        cmds.push({ id: 'out-dim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: COLORS.abyss, alpha: 0.36 });
+        cmds.push({ id: 'out-dim', kind: 'rect', x: 360, y: h * 0.5, w: 720, h, fill: UI_THEME.abyss, alpha: 0.42 });
     }
     if (page === 'lobby') {
         const { deckTop } = lobbyDeckMetrics(h, Boolean(state.lobbyInfoOpen), safe);
         const deckH = Math.max(120, h - deckTop);
-        cmds.push({ id: 'lobby-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: state.lobbyInfoOpen ? 0.52 : 0.24 });
-        cmds.push({ id: 'lobby-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 4, fill: CYBER.cyan, alpha: 0.72, radius: 0 });
+        cmds.push({ id: 'lobby-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: state.lobbyInfoOpen ? 0.58 : 0.28 });
+        cmds.push({ id: 'lobby-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 540, h: 3, fill: UI_THEME.gold, alpha: 0.70, radius: 2 });
     } else if (page === 'hero-detail' || page === 'weapon-detail') {
         const { deckTop } = detailDeckMetrics(h, safe);
         const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
         const railColor = page === 'hero-detail' ? previewHero.accent : previewW.color;
         const deckH = Math.max(120, h - deckTop);
         const topH = 158 + topOff;
-        cmds.push({ id: 'det-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.36 });
-        cmds.push({ id: 'det-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.54 });
-        cmds.push({ id: 'det-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 4, fill: railColor, alpha: 0.76, radius: 0 });
+        cmds.push({ id: 'det-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.40 });
+        cmds.push({ id: 'det-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.58 });
+        cmds.push({ id: 'det-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 640, h: 3, fill: railColor, alpha: 0.78, radius: 2 });
     } else if (heroTab === 'roster') {
         const { deckTop } = heroDeckMetrics(h, safe);
         const previewHero = getHeroDef(state.previewHeroId ?? state.meta?.selectedHero);
         const deckH = Math.max(120, h - deckTop);
         const topH = 226 + topOff;
-        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.32 });
-        cmds.push({ id: 'hero-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.50 });
-        cmds.push({ id: 'hero-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewHero.accent, alpha: 0.72, radius: 0 });
+        cmds.push({ id: 'hero-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.36 });
+        cmds.push({ id: 'hero-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.54 });
+        cmds.push({ id: 'hero-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 3, fill: previewHero.accent, alpha: 0.74, radius: 2 });
     } else if (weaponScreen) {
         const { deckTop } = heroDeckMetrics(h, safe);
         const deckH = Math.max(120, h - deckTop);
         const topH = 180 + topOff;
-        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: COLORS.abyss, alpha: 0.32 });
-        cmds.push({ id: 'wp-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: COLORS.abyss, alpha: 0.50 });
-        cmds.push({ id: 'wp-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 4, fill: previewW.color, alpha: 0.72, radius: 0 });
+        cmds.push({ id: 'wp-2d-top-scrim', kind: 'rect', x: 360, y: topH * 0.5, w: 720, h: topH, fill: UI_THEME.abyss, alpha: 0.36 });
+        cmds.push({ id: 'wp-2d-deck-scrim', kind: 'rect', x: 360, y: deckTop + deckH * 0.5, w: 720, h: deckH, fill: UI_THEME.abyss, alpha: 0.54 });
+        cmds.push({ id: 'wp-2d-deck-rail', kind: 'rect', x: 360, y: deckTop, w: 620, h: 3, fill: previewW.color, alpha: 0.74, radius: 2 });
     }
 }
 
@@ -1273,10 +1243,10 @@ export type ModalShellMetrics = {
 };
 
 /**
- * Shared Cyberpunk large-modal shell:
- * - Full-screen dark backdrop mask + 4 non-overlapping safe-clamped mask click bands (`${closeHitId}-mask-*`)
- * - Asymmetric 45° chamfered dark carbon modal panel with dual-tone cyan/gold neon rim
- * - Standardized top-right `✕` close button anchored to the upper-right corner of the modal background
+ * Shared My Heroes ornate RPG modal shell:
+ * - Full-screen twilight scrim + 4 non-overlapping safe-clamped mask click bands (`${closeHitId}-mask-*`)
+ * - Crisp 9-slice rounded-pixel RPG modal frame (`ui-panel-modal-gold` / `ui-panel-modal-awaken` / `ui-panel-modal`)
+ * - Standardized top-right `✕` close button anchored to upper-right corner of modal frame
  */
 export function pushCyberModalShell(
     cmds: DrawCommand[],
@@ -1303,7 +1273,7 @@ export function pushCyberModalShell(
     const y0 = Math.round(cy - clampedH * 0.5);
     const y1 = Math.round(cy + clampedH * 0.5);
 
-    // 1. Soft neutral charcoal backdrop mask
+    // 1. Twilight indigo backdrop mask
     cmds.push({
         id: `${idPrefix}-scrim`,
         kind: 'rect',
@@ -1311,12 +1281,12 @@ export function pushCyberModalShell(
         y: h * 0.5,
         w: 720,
         h,
-        fill: '#18181c',
-        alpha: 0.52,
+        fill: UI_THEME.scrim,
+        alpha: 0.72,
         radius: 0,
     });
 
-    // 4 non-overlapping safe-area-clamped outer mask click strips (clicking dark shadow closes modal)
+    // 4 non-overlapping safe-area-clamped outer mask click strips
     const sL = safe.left;
     const sR = 720 - safe.right;
     const sT = safe.top;
@@ -1331,27 +1301,21 @@ export function pushCyberModalShell(
     addMaskBand('l', sL, Math.min(sR, x0 - 2), Math.max(sT, y0), Math.min(sB, y1));
     addMaskBand('r', Math.max(sL, x1 + 2), sR, Math.max(sT, y0), Math.min(sB, y1));
 
-    // 2. Stepped-Pixel Cyberpunk Modal Terminal Body (neutral graphite-silver + softened neon rim)
-    const borderCol = opts.border ?? CYBER.cyan;
-    const counterCol = opts.accent ?? CYBER.gold;
-    pushCyberPixelPlate(cmds, `${idPrefix}-panel`, {
+    // 2. Ornate 9-slice My Heroes RPG modal body
+    const bLow = (opts.border ?? '').toLowerCase();
+    const modalAsset: UiArtKey = bLow === UI_THEME.awakenBorder || bLow === UI_THEME.awakenBright
+        ? 'ui-panel-modal-awaken'
+        : bLow === UI_THEME.cyan || bLow === UI_THEME.cyanMid || bLow === UI_THEME.readoutBorder
+            ? 'ui-panel-modal'
+            : 'ui-panel-modal-gold';
+    cmds.push({
+        id: `${idPrefix}-panel`,
+        kind: 'image',
+        asset: modalAsset,
         x: cx,
         y: cy,
         w: clampedW,
         h: clampedH,
-        fill: '#2f3036',
-        rimTL: borderCol,
-        rimBR: counterCol,
-        bezelColor: '#484a52',
-        lipColor: '#1e1f24',
-        lipHeight: 6,
-        pixel: 4,
-        steps: 4,
-        shadow: true,
-        laserColor: borderCol,
-        ledColor: CYBER.crimson,
-        telemetryColors: [CYBER.crimson, CYBER.cyan, CYBER.gold],
-        scanTint: '#393b42',
     });
 
     // 3. Standardized Top-Right `✕` Close Button inside upper-right corner of modal frame
@@ -1366,12 +1330,12 @@ export function pushCyberModalShell(
         closeHot ? closeY - 1 : closeY,
         cd,
         cd,
-        closeHot ? COLORS.badFill : '#42444c',
-        closeHot ? CYBER.crimson : CYBER.cyanMid,
-        closeHot ? COLORS.badHi : CYBER.cyan,
+        closeHot ? COLORS.badFill : COLORS.btnFill,
+        closeHot ? COLORS.badBorder : COLORS.btnBorder,
+        closeHot ? COLORS.badHi : COLORS.btnHi,
         { raised: true, pixelDots: true, pixel: 3, lipHeight: 4 },
     );
-    shadowText(cmds, `${idPrefix}-close-x`, closeX, closeHot ? closeY - 1 : closeY, '✕', 20, closeHot ? COLORS.ink : CYBER.gold);
+    shadowText(cmds, `${idPrefix}-close-x`, closeX, closeHot ? closeY - 1 : closeY, '✕', 20, closeHot ? COLORS.ink : UI_THEME.brightGold);
     hits.push({
         id: closeHitId,
         x0: closeX - 22,
@@ -1400,59 +1364,47 @@ export function topBar(
     const y = OUT_UI.topBarY + topOff;
     const bgH = 88 + topOff;
 
-    // Translucent carbon-obsidian top pixel cyberdeck header + stepped cyan/gold pixel horizon rail
-    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y: bgH * 0.5, w: 720, h: bgH, fill: CYBER.deckBg, alpha: 0.80, radius: 0 });
-    cmds.push({ id: 'top-bar-scan', kind: 'rect', x: 360, y: bgH - 22, w: 720, h: 2, fill: CYBER.cyan, alpha: 0.08, radius: 0 });
-    const railLow = bgH + 2;
-    const railHigh = bgH - 4;
-    pushPixelSteppedRail(cmds, 'top-rail', 0, 720, 88, railLow, railHigh, CYBER.gold, CYBER.cyan, 4);
+    // Twilight indigo-plum header deck with antique-gold bottom trim
+    cmds.push({ id: 'top-bar-bg', kind: 'rect', x: 360, y: bgH * 0.5, w: 720, h: bgH, fill: UI_THEME.deckBg, alpha: 0.92, radius: 0 });
+    cmds.push({ id: 'top-bar-hi', kind: 'rect', x: 360, y: bgH - 4, w: 720, h: 2, fill: UI_THEME.gold, alpha: 0.86, radius: 0 });
+    cmds.push({ id: 'top-bar-sh', kind: 'rect', x: 360, y: bgH - 1, w: 720, h: 3, fill: UI_THEME.inkBlack, alpha: 0.92, radius: 0 });
 
-    // Show Stages & Archive as compact home-tier icon keys alongside Leaderboard & Settings
     const showHomeShortcuts = activePage === 'lobby' || activePage === 'stages' || activePage === 'archive' || stagesOpen || archiveOpen;
     const podW = showHomeShortcuts ? 164 : 192;
     const riceX = (showHomeShortcuts ? 104 : 120) + leftShift;
     const visaX = (showHomeShortcuts ? 280 : 336) + leftShift;
-    const iconOff = showHomeShortcuts ? 54 : 64;
+    const iconOff = showHomeShortcuts ? 56 : 66;
     const txtOff = showHomeShortcuts ? 16 : 18;
     const valSize = showHomeShortcuts ? 20 : 22;
 
     const drawCurrencyPod = (
         id: string,
         cx: number,
-        rimTL: string,
-        rimBR: string,
-        ledCol: string,
+        pillAsset: UiArtKey,
         icon: OutOfMatchIconKind,
-        icoCol: string,
         label: string,
+        lblCol: string,
         val: string,
         valCol: string,
     ) => {
         const pw = podW;
-        const ph = 48;
-        pushCyberPixelPlate(cmds, `${id}-pod`, {
+        const ph = 46;
+        cmds.push({
+            id: `${id}-pod`,
+            kind: 'image',
+            asset: pillAsset,
             x: cx,
             y,
             w: pw,
             h: ph,
-            fill: CYBER.plateBg,
-            rimTL,
-            rimBR,
-            bezelColor: '#464850',
-            lipColor: '#1f2025',
-            lipHeight: 3,
-            pixel: 3,
-            steps: 2,
-            shadow: false,
-            ledColor: ledCol,
         });
-        pushIcon(cmds, `${id}-ico`, icon, cx - iconOff, y, icoCol, showHomeShortcuts ? 2.2 : 2.4);
-        text(cmds, `${id}-label`, cx + txtOff, y - 12, label, 11, rimTL);
+        pushIcon(cmds, `${id}-ico`, icon, cx - iconOff, y, valCol, showHomeShortcuts ? 2.3 : 2.5);
+        text(cmds, `${id}-label`, cx + txtOff, y - 11, label, 11, lblCol);
         shadowText(cmds, `${id}-val`, cx + txtOff, y + 9, val, valSize, valCol);
     };
 
-    drawCurrencyPod('top-rice', riceX, CYBER.gold, CYBER.cyanMid, CYBER.crimson, 'rice', CYBER.gold, '米饭', String(meta.rice), CYBER.gold);
-    drawCurrencyPod('top-visa', visaX, CYBER.cyan, CYBER.gold, CYBER.cyan, 'visa', COLORS.cyanBright, 'VISA核心', String(meta.visaCores), COLORS.ink);
+    drawCurrencyPod('top-rice', riceX, 'ui-pill-gold', 'rice', '米饭', UI_THEME.gold, String(meta.rice), UI_THEME.brightGold);
+    drawCurrencyPod('top-visa', visaX, 'ui-pill-cyan', 'visa', 'VISA核心', UI_THEME.cyanBright, String(meta.visaCores), UI_THEME.ink);
 
     const drawTopIconKey = (
         id: string,
@@ -1467,31 +1419,32 @@ export function topBar(
     ) => {
         const hot = isHot(hover, kx, y, 56, 56);
         const dim = hot || active ? 56 : 54;
+        const ky = hot ? y - 1 : y;
         framePlaque(
             cmds,
             id,
             kx,
-            hot ? y - 1 : y,
+            ky,
             dim,
             dim,
             active ? COLORS.activeFill : hot ? COLORS.btnHover : COLORS.btnFill,
-            active || hot ? CYBER.cyan : baseBorder,
-            active || hot ? COLORS.ctaHi : baseBorder,
+            active || hot ? UI_THEME.brightGold : baseBorder,
+            active || hot ? UI_THEME.ctaHi : baseBorder,
             { raised: true, lipHeight: 5, pixel: 3, pixelDots: true },
         );
-        pushIcon(cmds, `${id}-ico`, icon, kx, y - 7, active || hot ? CYBER.cyan : baseIconCol, 2.0);
-        text(cmds, `${id}-txt`, kx, y + 13, label, 11, active || hot ? CYBER.gold : COLORS.cream);
+        pushIcon(cmds, `${id}-ico`, icon, kx, ky - 7, active || hot ? UI_THEME.brightGold : baseIconCol, 2.0);
+        text(cmds, `${id}-txt`, kx, ky + 14, label, 11, active || hot ? UI_THEME.brightGold : UI_THEME.cream);
         hits.push({ id: hitId, x0: kx - hitHalfW, x1: kx + hitHalfW, y0: 18 + topOff, y1: 84 + topOff });
     };
 
     if (showHomeShortcuts) {
-        drawTopIconKey('top-stg', 'stages', 468 - rightShift, 'map', '关卡', activePage === 'stages' || stagesOpen, CYBER.cyanMid, COLORS.cyanBright, 30);
-        drawTopIconKey('top-arc', 'archive', 532 - rightShift, 'medal', '成就', activePage === 'archive' || archiveOpen, CYBER.gold, CYBER.gold, 30);
-        drawTopIconKey('top-lb', 'leaderboard', 596 - rightShift, 'trophy', '排行', false, CYBER.gold, CYBER.gold, 30);
-        drawTopIconKey('top-set', 'settings', 660 - rightShift, 'gear', '设置', settingsOpen, COLORS.btnBorder, COLORS.arcaneBright, 30);
+        drawTopIconKey('top-stg', 'stages', 468 - rightShift, 'map', '关卡', activePage === 'stages' || stagesOpen, UI_THEME.cyanMid, UI_THEME.cyanBright, 30);
+        drawTopIconKey('top-arc', 'archive', 532 - rightShift, 'medal', '成就', activePage === 'archive' || archiveOpen, UI_THEME.gold, UI_THEME.brightGold, 30);
+        drawTopIconKey('top-lb', 'leaderboard', 596 - rightShift, 'trophy', '排行', false, UI_THEME.gold, UI_THEME.brightGold, 30);
+        drawTopIconKey('top-set', 'settings', 660 - rightShift, 'gear', '设置', settingsOpen, UI_THEME.btnBorder, UI_THEME.arcaneBright, 30);
     } else {
-        drawTopIconKey('top-lb', 'leaderboard', 576 - rightShift, 'trophy', '排行', false, CYBER.gold, CYBER.gold, 32);
-        drawTopIconKey('top-set', 'settings', 656 - rightShift, 'gear', '设置', activePage === 'settings' || settingsOpen, COLORS.btnBorder, COLORS.arcaneBright, 32);
+        drawTopIconKey('top-lb', 'leaderboard', 576 - rightShift, 'trophy', '排行', false, UI_THEME.gold, UI_THEME.brightGold, 32);
+        drawTopIconKey('top-set', 'settings', 656 - rightShift, 'gear', '设置', activePage === 'settings' || settingsOpen, UI_THEME.btnBorder, UI_THEME.arcaneBright, 32);
     }
 }
 
@@ -1513,47 +1466,17 @@ export function bottomNav(
     const bgH = 108 + botOff;
     const pulse = 0.5 + 0.5 * Math.sin(clock * 2.8);
 
-    const NAV = {
-        deckBg: '#26262a',
-        deckInner: '#323338',
-        cyan: '#5ce6f0',
-        cyanMid: '#49cad6',
-        cyanDim: '#3a464a',
-        gold: COLORS.brightGold,
-        crimson: '#ff668c',
-        slotBg: '#323338',
-        slotHoverBg: '#42444c',
-        slotBorder: '#6e7078',
-        slotTick: '#989ba3',
-        activeBg: '#3c4347',
-        divider: '#52545c',
-    } as const;
-
-    // 1. Cyberdeck Pixel-Art carbon-obsidian chassis + crisp pixel CRT scanlines
-    cmds.push({ id: 'nav-deck-bg', kind: 'rect', x: 360, y: navTop + bgH * 0.5, w: 720, h: bgH, fill: NAV.deckBg, alpha: 0.94, radius: 0 });
-    cmds.push({ id: 'nav-deck-topband', kind: 'rect', x: 360, y: navTop + 10, w: 720, h: 16, fill: NAV.deckInner, alpha: 0.72, radius: 0 });
-    cmds.push({ id: 'nav-deck-glow', kind: 'rect', x: 360, y: navTop + 4, w: 720, h: 8, fill: NAV.cyan, alpha: 0.10 + pulse * 0.04, radius: 0 });
-    cmds.push({ id: 'nav-deck-scan0', kind: 'rect', x: 360, y: navTop + 32, w: 720, h: 2, fill: NAV.cyan, alpha: 0.07, radius: 0 });
-    cmds.push({ id: 'nav-deck-scan1', kind: 'rect', x: 360, y: navTop + 68, w: 720, h: 2, fill: NAV.cyan, alpha: 0.06, radius: 0 });
-
-    // Stepped-pixel asymmetric horizon rail (zero smooth diagonal lines)
-    const wingY = navTop - 4;
-    const busY = navTop + 2;
-    pushPixelSteppedRail(cmds, 'nav-rail', 0, 720, 88, wingY, busY, NAV.gold, NAV.cyan, 4);
-
-    // Wing pixel hazard ticks batched into a single draw call
-    const wingTicks: DrawCommand[] = [];
-    for (let k = 0; k < 4; k++) {
-        wingTicks.push({ id: `nav-wt-l${k}`, kind: 'rect', x: 14 + k * 8, y: wingY + 7, w: 4, h: 4, fill: k === 0 ? NAV.crimson : NAV.gold, radius: 0 });
-        wingTicks.push({ id: `nav-wt-r${k}`, kind: 'rect', x: 706 - k * 8, y: wingY + 7, w: 4, h: 4, fill: k === 0 ? NAV.crimson : NAV.gold, radius: 0 });
-    }
-    cmds.push({ id: 'nav-deck-ticks', kind: 'graphicsBatch', fill: `nav-wt:${Math.round(wingY)}`, graphicsCommands: wingTicks });
+    // 1. Twilight dungeon deck bar with warm antique-gold top trim
+    cmds.push({ id: 'nav-deck-bg', kind: 'rect', x: 360, y: navTop + bgH * 0.5, w: 720, h: bgH, fill: UI_THEME.deckBg, alpha: 0.96, radius: 0 });
+    cmds.push({ id: 'nav-deck-topband', kind: 'rect', x: 360, y: navTop + 12, w: 720, h: 18, fill: UI_THEME.deckInner, alpha: 0.64, radius: 0 });
+    cmds.push({ id: 'nav-deck-rail-ol', kind: 'rect', x: 360, y: navTop - 1, w: 720, h: 5, fill: UI_THEME.inkBlack, radius: 0 });
+    cmds.push({ id: 'nav-deck-rail', kind: 'rect', x: 360, y: navTop, w: 720, h: 2.5, fill: UI_THEME.gold, alpha: 0.92, radius: 0 });
 
     const weaponScreen = isWeaponMainScreen(activePage, heroTab);
-    const tabs: Array<[OutOfMatchPage, string, OutOfMatchIconKind, string]> = [
-        ['lobby', '大厅', 'station', '01'],
-        ['heroes', '英雄', 'hero', '02'],
-        ['weapons', '武器', 'armory', '03'],
+    const tabs: Array<[OutOfMatchPage, string, OutOfMatchIconKind]> = [
+        ['lobby', '大厅', 'station'],
+        ['heroes', '英雄', 'hero'],
+        ['weapons', '武器', 'armory'],
     ];
 
     const minX = Math.max(28, safe.left + 8);
@@ -1567,15 +1490,8 @@ export function bottomNav(
     const firstX = useCompactX ? minX + navW * 0.5 : 142;
     const compactScale = Math.min(1, navW / 180);
 
-    // Pixel circuit connectors between adjacent modules
-    for (let i = 0; i < tabs.length - 1; i++) {
-        const cxMid = Math.round(firstX + (i + 0.5) * stepX);
-        cmds.push({ id: `nav-conn-${i}-line`, kind: 'rect', x: cxMid, y: dockY + 2, w: 3, h: 44, fill: NAV.divider, radius: 0 });
-        cmds.push({ id: `nav-conn-${i}-node`, kind: 'rect', x: cxMid, y: dockY + 2, w: 7, h: 7, fill: NAV.cyan, alpha: 0.55, radius: 0 });
-    }
-
     for (let i = 0; i < tabs.length; i++) {
-        const [page, label, icon, code] = tabs[i];
+        const [page, label, icon] = tabs[i];
         const x = Math.round(firstX + i * stepX);
         const active = page === 'weapons'
             ? weaponScreen
@@ -1585,108 +1501,48 @@ export function bottomNav(
         const hot = isHot(hover, x, dockY, navW, OUT_UI.navH);
 
         if (active) {
-            const w = navW - 4;
+            const w = navW - 2;
             const plateH = 78;
             const cy = dockY - 7;
-            const x0 = Math.round(x - w * 0.5);
-            const x1 = x0 + w;
-            const y0 = Math.round(cy - plateH * 0.5);
-            const y1 = y0 + plateH;
 
-            // Crisp pixel-block holographic glow & dock energy bridge (zero ellipses)
-            cmds.push({ id: `nav-${page}-aura-c`, kind: 'rect', x, y: cy + 2, w: w + 16, h: plateH + 14, fill: NAV.cyan, alpha: 0.12 + pulse * 0.05, radius: 0 });
-            cmds.push({ id: `nav-${page}-bridge`, kind: 'rect', x, y: busY, w: w + 20, h: 4, fill: NAV.cyan, alpha: 0.85 + pulse * 0.15, radius: 0 });
-
-            // Stepped-pixel Cyber-Armor Cartridge with Cyan TL <-> Gold BR pixel rim + 3D bottom lip
-            pushCyberPixelPlate(cmds, `nav-${page}-plate`, {
-                x,
-                y: cy,
-                w,
-                h: plateH,
-                fill: NAV.activeBg,
-                rimTL: NAV.cyan,
-                rimBR: NAV.gold,
-                bezelColor: NAV.cyanDim,
-                lipColor: '#222429',
-                lipHeight: 5,
-                pixel: 4,
-                steps: 3,
-                shadow: true,
-                laserColor: NAV.cyan,
-                ledColor: NAV.crimson,
-                scanTint: '#485057',
-            });
-
-            // 3-block pixel neon power bar along bottom of active cartridge
+            // Soft radial glow behind elevated active tab
             cmds.push({
-                id: `nav-${page}-pbar`,
-                kind: 'graphicsBatch',
-                fill: `nav-pb:${x}:${y1}:${w}`,
-                graphicsCommands: [
-                    { id: `nav-${page}-pb0`, kind: 'rect', x: x - 26, y: y1 - 10, w: 12, h: 4, fill: NAV.crimson, radius: 0 },
-                    { id: `nav-${page}-pb1`, kind: 'rect', x: x + 4, y: y1 - 10, w: 40, h: 4, fill: NAV.cyan, radius: 0 },
-                    { id: `nav-${page}-pb2`, kind: 'rect', x: x + 36, y: y1 - 10, w: 16, h: 4, fill: NAV.gold, radius: 0 },
-                ],
+                id: `nav-${page}-aura`, kind: 'image', asset: 'ui-glow-radial',
+                x, y: cy, w: w + 44, h: plateH + 36, tint: UI_THEME.cyan, alpha: 0.30 + pulse * 0.08,
             });
-
-            // Pixel-block crimson LED glow + icon backing glow
-            cmds.push({ id: `nav-${page}-led-gl`, kind: 'rect', x: x0 + 11, y: y1 - 10, w: 12, h: 12, fill: NAV.crimson, alpha: 0.24 + pulse * 0.14, radius: 0 });
-            cmds.push({ id: `nav-${page}-ico-gl`, kind: 'rect', x, y: cy - 12, w: Math.round(44 * compactScale), h: 28, fill: NAV.cyan, alpha: 0.14 + pulse * 0.05, radius: 0 });
-
-            // Tactical module code (01..03)
-            text(cmds, `nav-${page}-code`, x1 - 16, y0 + 13, code, 10, NAV.cyan, 0.94);
-
-            // Chromatic pixel-split icon
-            pushIcon(cmds, `nav-${page}-ico-glc`, icon, x + 3, cy - 12, NAV.cyanMid, 2.45 * compactScale);
-            pushIcon(cmds, `nav-${page}-ico`, icon, x, cy - 12, COLORS.ctaHi, 2.45 * compactScale);
-
-            // Crisp active label with hard pixel shadow
-            cmds.push({ id: `nav-${page}-txt-sh`, kind: 'text', x: x + 2, y: cy + 17, text: label, size: 17, bold: true, fill: PX_OUTLINE });
-            cmds.push({ id: `nav-${page}-txt`, kind: 'text', x, y: cy + 15, text: label, size: 17, bold: true, fill: COLORS.ink });
+            cmds.push({
+                id: `nav-${page}-plate`, kind: 'image', asset: 'ui-btn-active',
+                x, y: cy, w, h: plateH,
+            });
+            cmds.push({
+                id: `nav-${page}-topgem`, kind: 'rect',
+                x, y: cy - plateH * 0.5 + 4, w: Math.round(w * 0.52), h: 3, fill: UI_THEME.brightGold, radius: 2,
+            });
+            pushIcon(cmds, `nav-${page}-ico`, icon, x, cy - 11, UI_THEME.brightGold, 2.6 * compactScale);
+            shadowText(cmds, `nav-${page}-txt`, x, cy + 18, label, 17, UI_THEME.brightGold);
         } else {
             const w = navW - 10;
             const plateH = 66;
             const cy = hot ? dockY - 1 : dockY + 2;
-            const x1 = Math.round(x + w * 0.5);
-            const y0 = Math.round(cy - plateH * 0.5);
-            const y1 = y0 + plateH;
 
-            if (hot) {
-                cmds.push({ id: `nav-${page}-hot-gl`, kind: 'rect', x, y: cy, w: w + 10, h: plateH + 8, fill: NAV.cyan, alpha: 0.14, radius: 0 });
-            }
-
-            pushCyberPixelPlate(cmds, `nav-${page}-plate`, {
-                x,
-                y: cy,
-                w,
-                h: plateH,
-                fill: hot ? NAV.slotHoverBg : NAV.slotBg,
-                rimTL: hot ? NAV.cyan : NAV.slotTick,
-                rimBR: hot ? NAV.gold : NAV.slotBorder,
-                bezelColor: '#42444c',
-                lipColor: '#202126',
-                lipHeight: hot ? 4 : 2,
-                pixel: 3,
-                steps: 2,
-                shadow: false,
-                ledColor: hot ? NAV.cyan : '#5e6069',
+            cmds.push({
+                id: `nav-${page}-plate`, kind: 'image',
+                asset: hot ? 'ui-btn-blue-hot' : 'ui-panel-card',
+                x, y: cy, w, h: plateH,
             });
-
-            cmds.push({ id: `nav-${page}-trk`, kind: 'rect', x: x + 2, y: y1 - 8, w: hot ? 52 : 36, h: 3, fill: hot ? NAV.cyan : '#595b63', radius: 0 });
-            text(cmds, `nav-${page}-code`, x1 - 14, y0 + 12, code, 9, hot ? NAV.cyan : '#9b9ea6', hot ? 0.95 : 0.88);
             pushIcon(
                 cmds,
                 `nav-${page}-ico`,
                 icon,
                 x,
                 cy - 10,
-                hot ? COLORS.cyanBright : COLORS.muted,
-                2.15 * compactScale,
+                hot ? UI_THEME.cyanBright : UI_THEME.muted,
+                2.2 * compactScale,
             );
-            shadowText(cmds, `nav-${page}-txt`, x, cy + 15, label, 15, hot ? COLORS.ink : '#d4d6dc');
+            shadowText(cmds, `nav-${page}-txt`, x, cy + 16, label, 15, hot ? UI_THEME.ink : UI_THEME.muted);
         }
 
-        // First-time hero / weapon unlock visual cue when player earns enough VISA cores
+        // First-time hero / weapon unlock pill cue when player earns enough VISA cores
         if (
             page === 'heroes'
             && !active
@@ -1695,21 +1551,13 @@ export function bottomNav(
             && meta.visaCores >= 3
             && meta.unlockedHeroes.length <= 1
         ) {
-            const dotX = Math.round(x + navW * 0.5 - 24);
-            const dotY = Math.round(dockY - 26);
+            const dotX = Math.round(x + navW * 0.5 - 26);
+            const dotY = Math.round(dockY - 27);
             cmds.push({
-                id: 'nav-heroes-new-bg',
-                kind: 'rect',
-                x: dotX,
-                y: dotY,
-                w: 58,
-                h: 20,
-                fill: '#6e4910',
-                stroke: CYBER.gold,
-                line: 2,
-                radius: 0,
+                id: 'nav-heroes-new-bg', kind: 'image', asset: 'ui-pill-gold',
+                x: dotX, y: dotY, w: 62, h: 22,
             });
-            text(cmds, 'nav-heroes-new-txt', dotX, dotY, '可解锁!', 11, '#fff6d6');
+            text(cmds, 'nav-heroes-new-txt', dotX, dotY, '可解锁!', 11, UI_THEME.brightGold);
         }
         if (
             page === 'weapons'
@@ -1719,21 +1567,13 @@ export function bottomNav(
             && meta.visaCores >= 2
             && meta.unlockedWeapons.length <= 1
         ) {
-            const dotX = Math.round(x + navW * 0.5 - 24);
-            const dotY = Math.round(dockY - 26);
+            const dotX = Math.round(x + navW * 0.5 - 26);
+            const dotY = Math.round(dockY - 27);
             cmds.push({
-                id: 'nav-weapons-new-bg',
-                kind: 'rect',
-                x: dotX,
-                y: dotY,
-                w: 58,
-                h: 20,
-                fill: '#6e4910',
-                stroke: CYBER.gold,
-                line: 2,
-                radius: 0,
+                id: 'nav-weapons-new-bg', kind: 'image', asset: 'ui-pill-gold',
+                x: dotX, y: dotY, w: 62, h: 22,
             });
-            text(cmds, 'nav-weapons-new-txt', dotX, dotY, '可解锁!', 11, '#fff6d6');
+            text(cmds, 'nav-weapons-new-txt', dotX, dotY, '可解锁!', 11, UI_THEME.brightGold);
         }
 
         hits.push({

@@ -1,7 +1,7 @@
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import type { MetaProgressService } from '../../meta/MetaProgressService';
 import type {
-    AdSlotRemainingMap, ArchiveTab, HelpTab, HeroModelVersion, HeroTab, MetaGuideStep, OutOfMatchFeedbackEvent,
+    AdSlotRemainingMap, ArchiveTab, HelpTab, HeroTab, MetaGuideStep, OutOfMatchFeedbackEvent,
     OutOfMatchPage, OutOfMatchState, TutorialResultSummary, UpgradeCelebrationKind,
     UpgradeCelebrationState,
 } from './OutOfMatchTypes';
@@ -46,7 +46,6 @@ export type OutOfMatchActionHooks = {
     onResetAccount?: () => void;
     onToggleControlMode?: () => ControlMode;
     onCyclePixelQuality?: () => PixelQuality;
-    onToggleHeroModelVersion?: () => HeroModelVersion;
     onRequestRewardedAd?: (slot: OutOfMatchRewardedSlot, onRewarded: () => void) => void;
     onShareBattleReport?: (info: {
         mode: 'stage' | 'daily';
@@ -224,7 +223,6 @@ export class OutOfMatchController {
         opts: {
             controlMode: ControlMode;
             pixelQuality?: PixelQuality;
-            heroModelVersion?: HeroModelVersion;
             hasLive3dBackdrop?: boolean;
             adSlotRemaining?: AdSlotRemainingMap;
             rewardedAdsEnabled?: boolean;
@@ -263,7 +261,6 @@ export class OutOfMatchController {
             elapsed: model.elapsed,
             controlMode: opts.controlMode,
             pixelQuality: opts.pixelQuality ?? DEFAULT_PIXEL_QUALITY,
-            heroModelVersion: opts.heroModelVersion ?? 'test',
             resetConfirmPending: this.resetConfirmPending,
             toast: this.toastText || undefined,
             hasLive3dBackdrop: opts.hasLive3dBackdrop,
@@ -1240,11 +1237,6 @@ export class OutOfMatchController {
                 this.archivePage = 0;
             } else {
                 this.page = target;
-            }
-        } else if (id === 'toggle-hero-model') {
-            if (hooks.onToggleHeroModelVersion) {
-                const next = hooks.onToggleHeroModelVersion();
-                this.showToast(next === 'legacy' ? '测试切换：已切回原版体素模型' : '测试切换：已切回新版高精模型');
             }
         } else if (id === 'setting-quality') {
             if (hooks.onCyclePixelQuality) {

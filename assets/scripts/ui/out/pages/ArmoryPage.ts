@@ -61,10 +61,10 @@ export function weaponsPage(
         badgeY,
         164,
         50,
-        isEquipped ? '#133325' : unlocked ? COLORS.readoutFill : '#1d2230',
+        isEquipped ? COLORS.goodFill : COLORS.readoutFill,
         isEquipped ? COLORS.goodBorder : unlocked ? COLORS.cyanBright : COLORS.brightGold,
         isEquipped ? COLORS.goodHi : COLORS.cyanBright,
-        { alpha: 0.90, raised: false },
+        { alpha: 0.92, raised: false },
     );
     const isTrial = !unlocked && state.trialWeaponId === previewWeapon.id;
     const statusLabel = isEquipped
@@ -85,16 +85,30 @@ export function weaponsPage(
     text(cmds, 'wp-vp-hint', 598, badgeY + 13, '拖动旋转', 12, COLORS.muted);
 
     if (!live3d) {
+        const pedY = vp.y1 - Math.round(lerp(24, 38, t));
+        const pedW = Math.round(lerp(200, 260, t));
+        const pedH = Math.round(lerp(72, 96, t));
         cmds.push({
             id: 'wp-port-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: vp.x,
-            y: vp.y1 - Math.round(lerp(22, 34, t)),
-            w: Math.round(lerp(192, 252, t)),
-            h: Math.round(lerp(24, 32, t)),
-            fill: previewWeapon.color,
-            alpha: 0.24,
-            radius: 0,
+            y: pedY,
+            w: pedW + 44,
+            h: pedH + 26,
+            tint: previewWeapon.color,
+            alpha: 0.40,
+        });
+        cmds.push({
+            id: 'wp-port-rune',
+            kind: 'image',
+            asset: 'ui-floor-rune',
+            x: vp.x,
+            y: pedY,
+            w: pedW,
+            h: pedH,
+            tint: previewWeapon.color,
+            alpha: 0.72,
         });
     }
 
@@ -252,7 +266,7 @@ export function weaponsPage(
         const fill = previewing
             ? COLORS.activeFill
             : itemEquipped
-                ? '#172c26'
+                ? COLORS.goodFill
                 : hot
                     ? COLORS.btnHover
                     : itemUnlocked

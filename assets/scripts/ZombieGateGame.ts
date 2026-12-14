@@ -33,7 +33,7 @@ import { AudioFeedback } from './platform/AudioFeedback';
 import { CombatTrack3D } from './render3d/CombatTrack3D';
 import {
     composeOutOfMatchUi, detailShowcaseViewport, heroShowcaseViewport, outOfMatchHitTargets,
-    weaponShowcaseViewport, type HeroModelVersion, type OutOfMatchFeedbackEvent, type OutOfMatchState,
+    weaponShowcaseViewport, type OutOfMatchFeedbackEvent, type OutOfMatchState,
 } from './ui/out/OutOfMatchUi';
 import { OutOfMatchController, type OutOfMatchRewardedSlot } from './ui/out/OutOfMatchController';
 import { MetaProgressService } from './meta/MetaProgressService';
@@ -46,7 +46,6 @@ import {
 } from './ui/SafeArea';
 
 const { ccclass } = _decorator;
-const HERO_MODEL_VERSION_KEY = 'deepsea_hero_model_version';
 type ArtKey = 'fish' | 'chatgpt-dragon' | 'claude-book' | 'gemini-cat' | 'grok-axe'
     | 'weapon-bushaoxin' | 'weapon-shaoxin' | 'weapon-hangbao' | 'weapon-hongwen' | 'weapon-dajieguo'
     | 'squirrel' | 'banner' | 'gate-add' | 'gate-sub' | 'gate-mul' | 'gate-div'
@@ -114,7 +113,6 @@ export class ZombieGateGame extends Component {
     private padPointer = false;
     private controlMode: ControlMode = DEFAULT_CONTROL_MODE;
     private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
-    private heroModelVersion: HeroModelVersion = 'test';
     private controlPopupOpen = false;
     private paused = false;
     private playHeight = 1280;
@@ -138,13 +136,11 @@ export class ZombieGateGame extends Component {
         this.ensureCanvasWidget();
         this.controlMode = this.readControlMode();
         this.pixelQuality = this.readPixelQuality();
-        this.heroModelVersion = this.readHeroModelVersion();
         this.outCtrl.syncFromSave();
         this.ads.initWechatLifecycle((ctx) => this.applyWechatLaunchContext(ctx));
         this.applyWechatLaunchContext(this.ads.getLaunchContext());
         this.track = new CombatTrack3D(this.node.scene, this.node);
         this.track.setPixelQuality(this.pixelQuality);
-        this.track.setHeroModelVersion(this.heroModelVersion);
         this.track.setVisible(false);
         this.ensureLeaderboardHitNodes();
         this.ensureMovePadHitNodes();
@@ -242,21 +238,6 @@ export class ZombieGateGame extends Component {
         this.pixelQuality = normalizePixelQuality(quality);
         try { sys.localStorage.setItem(PIXEL_QUALITY_KEY, this.pixelQuality); } catch { /* preview */ }
         this.track?.setPixelQuality(this.pixelQuality);
-        this.renderDirty = true;
-        this.readyRendered = false;
-    }
-
-    private readHeroModelVersion(): HeroModelVersion {
-        try {
-            return sys.localStorage.getItem(HERO_MODEL_VERSION_KEY) === 'legacy' ? 'legacy' : 'test';
-        } catch { /* preview */ }
-        return 'test';
-    }
-
-    private setHeroModelVersion(version: HeroModelVersion) {
-        this.heroModelVersion = version === 'legacy' ? 'legacy' : 'test';
-        try { sys.localStorage.setItem(HERO_MODEL_VERSION_KEY, this.heroModelVersion); } catch { /* preview */ }
-        this.track?.setHeroModelVersion(this.heroModelVersion);
         this.renderDirty = true;
         this.readyRendered = false;
     }
@@ -563,7 +544,6 @@ export class ZombieGateGame extends Component {
         return this.outCtrl.toViewState(this.model, {
             controlMode: this.controlMode,
             pixelQuality: this.pixelQuality,
-            heroModelVersion: this.heroModelVersion,
             hasLive3dBackdrop: Boolean(this.track?.isReady()),
             adSlotRemaining: this.currentAdSlotRemaining(),
             rewardedAdsEnabled: this.ads.isRewardedVideoAvailable(),
@@ -809,11 +789,6 @@ export class ZombieGateGame extends Component {
             onCyclePixelQuality: () => {
                 const next = nextPixelQuality(this.pixelQuality);
                 this.setPixelQuality(next);
-                return next;
-            },
-            onToggleHeroModelVersion: () => {
-                const next: HeroModelVersion = this.heroModelVersion === 'legacy' ? 'test' : 'legacy';
-                this.setHeroModelVersion(next);
                 return next;
             },
             onFeedback: (ev) => {

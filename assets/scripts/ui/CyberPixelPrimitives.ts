@@ -1,13 +1,13 @@
 import type { DrawCommand } from './combat/ZombieGatePresentation';
+import { UI_THEME } from './UiTheme';
 
 /**
- * Shared Cyberpunk Pixel-Art ("Neo-Pixel Cyberdeck") geometry builders.
- * Every primitive uses strictly axis-aligned integer pixel blocks (radius: 0),
- * hard black pixel outlines (#05070c), stair-stepped pixel chamfers/octagons,
- * and color-grouped opaque subcommands for optimal Cocos Graphics batching.
+ * Shared Pixel-Art UI geometry builders ("My Heroes · Twilight Dungeon Pixel").
+ * Keeps integer pixel alignment, deep plum-black outlines (#0b0814), soft radial glow
+ * sprites instead of square glow patches, and single-batch dynamic pixel arrows/reticles.
  */
-export const PX_OUTLINE = '#1b1b1e';
-export const PX_SHADOW = '#141417';
+export const PX_OUTLINE = UI_THEME.inkBlack;
+export const PX_SHADOW = UI_THEME.shadow;
 
 export type PixelChamferStyle = {
     x: number;
@@ -429,14 +429,14 @@ export function pushCyberPixelOctagon(
     if (style.glowColor && (style.glowAlpha ?? 0) > 0.01) {
         cmds.push({
             id: `${id}-gl`,
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: rx,
             y: ry,
-            w: rw + p * 4,
-            h: rh + p * 4,
-            fill: style.glowColor,
-            alpha: style.glowAlpha,
-            radius: 0,
+            w: rw + p * 10,
+            h: rh + p * 10,
+            tint: style.glowColor,
+            alpha: Math.min(0.65, (style.glowAlpha ?? 0.2) * 1.8),
         });
     }
 
@@ -935,9 +935,9 @@ export function pushCyberPixelReadoutFrame(
         }
         if (opts.cornerPips && rw >= 160 && rh >= 44) {
             sub.push(
-                { id: `${id}-p0`, kind: 'rect', x: x1 - p * 2.5, y: y0 + p * 2.5, w: p + 1, h: p + 1, fill: opts.pipColorTL ?? '#ff2a6d', radius: 0 },
+                { id: `${id}-p0`, kind: 'rect', x: x1 - p * 2.5, y: y0 + p * 2.5, w: p + 1, h: p + 1, fill: opts.pipColorTL ?? UI_THEME.brightGold, radius: 0 },
                 { id: `${id}-p1`, kind: 'rect', x: x1 - p * 4.5, y: y0 + p * 2.5, w: p, h: p, fill: accent, radius: 0 },
-                { id: `${id}-p2`, kind: 'rect', x: x0 + p * 2.5, y: y1 - p * 2.5, w: p + 1, h: p + 1, fill: opts.pipColorBR ?? '#00f0ff', radius: 0 },
+                { id: `${id}-p2`, kind: 'rect', x: x0 + p * 2.5, y: y1 - p * 2.5, w: p + 1, h: p + 1, fill: opts.pipColorBR ?? UI_THEME.cyan, radius: 0 },
             );
         }
     }

@@ -1,6 +1,7 @@
 /**
  * In-combat beginner tutorial overlay & contextual micro-tips (pure DrawCommand layer).
- * Driven by sleek animated pixel arrows & flowing chevron streams — zero clunky boxes.
+ * Uses My Heroes 9-slice cards, fantasy ribbons, full black-outlined typography,
+ * animated pixel arrows, and sleek corner reticles — zero clunky boxes.
  */
 import type { ZombieGateModel } from '../../core/ZombieGateModel';
 import {
@@ -10,9 +11,9 @@ import {
     type TutorialCombatCue,
 } from '../../core/TutorialFlow';
 import { getSafeAreaInsets, type SafeAreaInsets } from '../SafeArea';
+import { UI_THEME } from '../UiTheme';
 import {
     pushAnimatedCornerReticles,
-    pushCyberPixelPlate,
     pushDynamicPixelArrow,
     pushFlowingArrowStream,
     type PixelArrowDir,
@@ -86,7 +87,7 @@ function laneCenterX(lane: number): number {
     return ((clamped + 0.5) / 3) * W;
 }
 
-function pushShadowText(
+function pushOutlinedText(
     cmds: DrawCommand[],
     id: string,
     x: number,
@@ -95,9 +96,23 @@ function pushShadowText(
     size: number,
     fill: string,
     alpha = 1,
+    align: 'left' | 'center' | 'right' = 'center',
+    outlineWidth = 2,
 ) {
-    cmds.push({ id: `${id}-sh`, kind: 'text', x: x + 2, y: y + 2, text, size, bold: true, fill: '#05070c', alpha });
-    cmds.push({ id, kind: 'text', x, y, text, size, bold: true, fill, alpha });
+    cmds.push({
+        id,
+        kind: 'text',
+        x,
+        y,
+        text,
+        size,
+        bold: true,
+        fill,
+        alpha,
+        align,
+        outline: UI_THEME.inkBlack,
+        outlineWidth,
+    });
 }
 
 function stepPalette(step: TutorialCombatCue['step']): {
@@ -107,27 +122,23 @@ function stepPalette(step: TutorialCombatCue['step']): {
     accent: string;
 } {
     if (step === 'pick_blessing') {
-        return { main: '#64f5b8', lit: '#ffffff', dim: '#2a8f6a', accent: '#ffd84d' };
+        return { main: UI_THEME.goodBright, lit: '#ffffff', dim: '#21784d', accent: UI_THEME.brightGold };
     }
     if (step === 'break_crate') {
-        return { main: '#d58cff', lit: '#ffffff', dim: '#7e48b8', accent: '#ffe566' };
+        return { main: UI_THEME.awakenBright, lit: '#ffffff', dim: '#6d39a8', accent: UI_THEME.brightGold };
     }
     if (step === 'shoot_gate') {
-        return { main: '#ffd84d', lit: '#ffffff', dim: '#9e751c', accent: '#64f5b8' };
+        return { main: UI_THEME.brightGold, lit: '#ffffff', dim: '#9e6b18', accent: UI_THEME.goodBright };
     }
     if (step === 'cast_wave') {
-        return { main: '#ffd84d', lit: '#ffffff', dim: '#9e751c', accent: '#5ce6f0' };
+        return { main: UI_THEME.brightGold, lit: '#ffffff', dim: '#9e6b18', accent: UI_THEME.cyan };
     }
-    return { main: '#64f5b8', lit: '#ffffff', dim: '#2a8f6a', accent: '#5ce6f0' };
+    return { main: UI_THEME.goodBright, lit: '#ffffff', dim: '#21784d', accent: UI_THEME.cyan };
 }
 
 /**
- * Draw the Stage-0 interactive combat tutorial HUD with animated pixel arrows:
- * - Flowing horizontal chevron stream + gliding pixel arrow for lane shifts
- * - Bouncing downward target-lane arrow + clean borderless tag
- * - Upward flowing confirmation stream once aligned on target lane
- * - Bouncing downward arrow + corner reticles on Wave skill orb
- * - Slim translucent instruction ribbon + top-left Skip button
+ * Draw the Stage-0 interactive combat tutorial HUD with animated pixel arrows,
+ * lush 9-slice opening blessing cards, and slim translucent twilight instruction ribbon.
  */
 export function drawTutorialCombatOverlay(
     cmds: DrawCommand[],
@@ -147,7 +158,7 @@ export function drawTutorialCombatOverlay(
     const pal = stepPalette(cue.step);
     const clock = model.clock;
 
-    // 0. Opening 3-choose-1 blessing picker (Step 1) over the live 3D coral tunnel
+    // 0. Opening 3-choose-1 blessing picker (Step 1) over the live 3D tunnel
     if (cue.step === 'pick_blessing') {
         cmds.push({
             id: 'tut-bless-scrim',
@@ -156,8 +167,8 @@ export function drawTutorialCombatOverlay(
             y: playH * 0.5,
             w: W,
             h: playH,
-            fill: '#080c14',
-            alpha: 0.36,
+            fill: UI_THEME.scrim,
+            alpha: 0.42,
             radius: 0,
         });
 
@@ -169,26 +180,29 @@ export function drawTutorialCombatOverlay(
             const hot = Boolean(hover && hover.x >= card.x0 && hover.x <= card.x1 && hover.y >= card.y0 && hover.y <= card.y1);
             const drawY = hot ? card.cy - 2 : card.cy;
             const rec = Boolean(b.recommended);
-            const rimTL = hot ? '#ffd84d' : b.accent;
-            const rimBR = hot ? '#5ce6f0' : rec ? '#ffd84d' : '#8a8d96';
 
-            pushCyberPixelPlate(cmds, `tut-bless-card-${i}`, {
+            if (rec || hot) {
+                cmds.push({
+                    id: `tut-bless-glow-${i}`,
+                    kind: 'image',
+                    asset: 'ui-glow-radial',
+                    x: card.cx,
+                    y: drawY,
+                    w: card.w + 48,
+                    h: card.h + 36,
+                    tint: rec ? UI_THEME.goodBorder : UI_THEME.brightGold,
+                    alpha: hot ? 0.28 : 0.18,
+                });
+            }
+
+            cmds.push({
+                id: `tut-bless-card-${i}`,
+                kind: 'image',
+                asset: rec ? 'ui-panel-card-good' : hot ? 'ui-panel-card-active' : 'ui-panel-card',
                 x: card.cx,
                 y: drawY,
                 w: hot ? card.w + 4 : card.w,
                 h: card.h,
-                fill: hot ? '#4b4e58' : '#353740',
-                rimTL,
-                rimBR,
-                bezelColor: rec ? '#29473d' : '#434650',
-                lipColor: '#1b1d24',
-                lipHeight: 5,
-                pixel: 3,
-                steps: 2,
-                shadow: true,
-                rivets: true,
-                rivetColor: rimTL,
-                ledColor: rec ? '#64e3ad' : b.accent,
             });
 
             if (rec) {
@@ -199,8 +213,8 @@ export function drawTutorialCombatOverlay(
                     drawY,
                     card.w + 10,
                     card.h + 10,
-                    '#64f5b8',
-                    '#ffd84d',
+                    UI_THEME.goodBright,
+                    UI_THEME.brightGold,
                     clock,
                     4,
                 );
@@ -210,9 +224,9 @@ export function drawTutorialCombatOverlay(
                     tipY: drawY,
                     dir: 'right',
                     pixel: 4,
-                    fill: '#ffd84d',
+                    fill: UI_THEME.brightGold,
                     hiColor: '#ffffff',
-                    accentColor: '#64f5b8',
+                    accentColor: UI_THEME.goodBright,
                     headRadius: 4,
                     shaftLen: 4,
                     shaftWidth: 1,
@@ -226,69 +240,51 @@ export function drawTutorialCombatOverlay(
             const stripW = Math.max(220, card.w - 150);
             const stripCX = Math.round(card.x0 + 22 + stripW * 0.5);
 
-            cmds.push(
-                { id: `tut-bless-name-${i}-sh`, kind: 'text', x: card.x0 + 28, y: titleY + 2, text: b.name, size: 22, bold: true, fill: '#05070c', align: 'left' },
-                { id: `tut-bless-name-${i}`, kind: 'text', x: card.x0 + 26, y: titleY, text: b.name, size: 22, bold: true, fill: rec ? '#fff6d6' : '#ffffff', align: 'left' },
-            );
+            pushOutlinedText(cmds, `tut-bless-name-${i}`, card.x0 + 26, titleY, b.name, 22, rec ? UI_THEME.ctaHi : UI_THEME.ink, 1, 'left', 3);
 
             const tagText = rec ? '★ 新手推荐' : `选项 ${i + 1}`;
-            const tagCol = rec ? '#7af0bc' : '#91f2f7';
-            cmds.push({
-                id: `tut-bless-tag-${i}`,
-                kind: 'text',
-                x: card.x1 - 24,
-                y: titleY,
-                text: tagText,
-                size: 14,
-                bold: true,
-                fill: tagCol,
-                align: 'right',
-            });
+            const tagCol = rec ? UI_THEME.goodBright : UI_THEME.cyanBright;
+            pushOutlinedText(cmds, `tut-bless-tag-${i}`, card.x1 - 24, titleY, tagText, 14, tagCol, 1, 'right', 2);
 
             cmds.push(
-                { id: `tut-bless-gbg-${i}`, kind: 'rect', x: stripCX, y: goodY, w: stripW, h: stripH, fill: '#184237', alpha: 0.90, radius: 0 },
-                { id: `tut-bless-gbar-${i}`, kind: 'rect', x: stripCX - stripW * 0.5 + 2, y: goodY, w: 4, h: stripH, fill: '#64e3ad', radius: 0 },
-                { id: `tut-bless-good-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 14, y: goodY, text: `▲ ${b.benefitText}`, size: 16, bold: true, fill: '#7af0bc', align: 'left' },
+                { id: `tut-bless-gbg-${i}`, kind: 'rect', x: stripCX, y: goodY, w: stripW, h: stripH, fill: '#123d2d', alpha: 0.90, radius: 6 },
+                { id: `tut-bless-good-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 12, y: goodY, text: `▲ ${b.benefitText}`, size: 16, bold: true, fill: UI_THEME.goodBright, align: 'left', outline: UI_THEME.inkBlack, outlineWidth: 2 },
             );
 
             cmds.push(
-                { id: `tut-bless-bbg-${i}`, kind: 'rect', x: stripCX, y: badY, w: stripW, h: stripH - 2, fill: '#472133', alpha: 0.90, radius: 0 },
-                { id: `tut-bless-bbar-${i}`, kind: 'rect', x: stripCX - stripW * 0.5 + 2, y: badY, w: 4, h: stripH - 2, fill: '#ff7094', radius: 0 },
-                { id: `tut-bless-bad-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 14, y: badY, text: `▼ ${b.costText}`, size: 14, bold: true, fill: '#ff8fab', align: 'left' },
+                { id: `tut-bless-bbg-${i}`, kind: 'rect', x: stripCX, y: badY, w: stripW, h: stripH - 2, fill: '#471828', alpha: 0.90, radius: 6 },
+                { id: `tut-bless-bad-${i}`, kind: 'text', x: stripCX - stripW * 0.5 + 12, y: badY, text: `▼ ${b.costText}`, size: 14, bold: true, fill: UI_THEME.badBright, align: 'left', outline: UI_THEME.inkBlack, outlineWidth: 2 },
             );
 
             const goX = Math.round(card.x1 - 60);
             const goY = drawY + Math.round(card.h * 0.14);
-            pushCyberPixelPlate(cmds, `tut-bless-go-${i}`, {
+            cmds.push({
+                id: `tut-bless-go-${i}`,
+                kind: 'image',
+                asset: rec || hot ? 'ui-btn-cta' : 'ui-btn-blue',
                 x: goX,
                 y: goY,
                 w: 84,
-                h: 40,
-                fill: rec || hot ? '#a1701e' : '#344c54',
-                rimTL: rec || hot ? '#ffd84d' : b.accent,
-                rimBR: '#5ce6f0',
-                bezelColor: rec || hot ? '#5c4114' : '#25363d',
-                lipColor: '#1b1d24',
-                lipHeight: 3,
-                pixel: 3,
-                steps: 2,
-                shadow: false,
+                h: 42,
             });
-            pushShadowText(cmds, `tut-bless-go-txt-${i}`, goX, goY, '选定 ▸', 15, '#ffffff');
+            pushOutlinedText(cmds, `tut-bless-go-txt-${i}`, goX, goY - 1, '选定 ▸', 15, UI_THEME.ink, 1, 'center', 2);
         }
 
-        pushShadowText(
+        pushOutlinedText(
             cmds,
             'tut-bless-foot',
             W * 0.5,
             Math.min(playH - safe.bottom - 144, lastCardY1 + 26),
             '正式开局前也会三选一 · 点击卡片或按 1 / 2 / 3 选定',
             14,
-            '#91f2f7',
+            UI_THEME.cyanBright,
+            1,
+            'center',
+            2,
         );
     }
 
-    // 1. Skill spotlight (Step 5: Wave ultimate) — soft dim + corner reticles + dynamic downward arrow
+    // 1. Skill spotlight (Step 5: Wave ultimate)
     if (cue.highlightSkill !== null) {
         const sk = skillHitFn(cue.highlightSkill, playH, safe, model.skillCount);
         const pad = 10;
@@ -296,20 +292,20 @@ export function drawTutorialCombatOverlay(
         const hx1 = Math.min(W, Math.round(sk.x1 + pad));
         const hy0 = Math.max(0, Math.round(sk.y0 - pad));
         const hy1 = Math.min(playH, Math.round(sk.y1 + pad));
-        const maskAlpha = 0.42;
+        const maskAlpha = 0.44;
         if (hy0 > 0) {
-            cmds.push({ id: 'tut-sk-mt', kind: 'rect', x: W * 0.5, y: hy0 * 0.5, w: W, h: hy0, fill: '#060910', alpha: maskAlpha, radius: 0 });
+            cmds.push({ id: 'tut-sk-mt', kind: 'rect', x: W * 0.5, y: hy0 * 0.5, w: W, h: hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
         }
         if (hy1 < playH) {
             const bh = playH - hy1;
-            cmds.push({ id: 'tut-sk-mb', kind: 'rect', x: W * 0.5, y: hy1 + bh * 0.5, w: W, h: bh, fill: '#060910', alpha: maskAlpha, radius: 0 });
+            cmds.push({ id: 'tut-sk-mb', kind: 'rect', x: W * 0.5, y: hy1 + bh * 0.5, w: W, h: bh, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
         }
         if (hx0 > 0 && hy1 > hy0) {
-            cmds.push({ id: 'tut-sk-ml', kind: 'rect', x: hx0 * 0.5, y: (hy0 + hy1) * 0.5, w: hx0, h: hy1 - hy0, fill: '#060910', alpha: maskAlpha, radius: 0 });
+            cmds.push({ id: 'tut-sk-ml', kind: 'rect', x: hx0 * 0.5, y: (hy0 + hy1) * 0.5, w: hx0, h: hy1 - hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
         }
         if (hx1 < W && hy1 > hy0) {
             const rw = W - hx1;
-            cmds.push({ id: 'tut-sk-mr', kind: 'rect', x: hx1 + rw * 0.5, y: (hy0 + hy1) * 0.5, w: rw, h: hy1 - hy0, fill: '#060910', alpha: maskAlpha, radius: 0 });
+            cmds.push({ id: 'tut-sk-mr', kind: 'rect', x: hx1 + rw * 0.5, y: (hy0 + hy1) * 0.5, w: rw, h: hy1 - hy0, fill: UI_THEME.scrim, alpha: maskAlpha, radius: 0 });
         }
 
         pushAnimatedCornerReticles(
@@ -319,13 +315,12 @@ export function drawTutorialCombatOverlay(
             sk.cy,
             hx1 - hx0 + 4,
             hy1 - hy0 + 4,
-            '#ffd84d',
-            '#5ce6f0',
+            UI_THEME.brightGold,
+            UI_THEME.cyan,
             clock,
             4,
         );
 
-        // Cascading downward energy chevrons + bold bouncing downward pixel arrow pointing right at the orb
         const bounce = Math.round(Math.abs(Math.sin(clock * 6.5)) * 12);
         const tipY = hy0 - 16 + bounce;
         pushFlowingArrowStream(cmds, 'tut-sk-stream', {
@@ -338,25 +333,25 @@ export function drawTutorialCombatOverlay(
             steps: 3,
             pixel: 4,
             clock,
-            baseColor: '#ffd84d',
+            baseColor: UI_THEME.brightGold,
             litColor: '#ffffff',
-            dimColor: '#9e751c',
+            dimColor: '#9e6b18',
         });
         pushDynamicPixelArrow(cmds, 'tut-sk-arrow', {
             tipX: sk.cx,
             tipY,
             dir: 'down',
             pixel: 5,
-            fill: '#ffd84d',
+            fill: UI_THEME.brightGold,
             hiColor: '#ffffff',
-            accentColor: '#5ce6f0',
+            accentColor: UI_THEME.cyan,
             headRadius: 4,
             shaftLen: 4,
             shaftWidth: 1,
         });
 
         const labelX = Math.max(120, Math.min(W - 110, sk.cx - 8));
-        pushShadowText(cmds, 'tut-sk-callout-txt', labelX, hy0 - 160, cue.badge || '点大招清屏！', 20, '#ffe566');
+        pushOutlinedText(cmds, 'tut-sk-callout-txt', labelX, hy0 - 160, cue.badge || '点大招清屏！', 20, UI_THEME.brightGold, 1, 'center', 3);
     }
 
     // 2. Dynamic Arrow Guidance on Lanes (Steps 1, 2, 3)
@@ -366,7 +361,6 @@ export function drawTutorialCombatOverlay(
 
         if (cue.gestureDir !== 0) {
             if (controlMode === 'gesture') {
-                // Horizontal racing chevron stream + leading bouncing pixel arrow toward target lane (non-overlapping)
                 const fromX = laneCenterX(model.playerCol);
                 const toX = lx;
                 const dirSign = toX >= fromX ? 1 : -1;
@@ -393,7 +387,6 @@ export function drawTutorialCombatOverlay(
                     });
                 }
 
-                // Bouncing hero horizontal arrow right at the target-lane entry
                 const lunge = Math.round(Math.abs(Math.sin(clock * 6.0)) * 16);
                 const tipX = Math.round(toX - dirSign * (24 - lunge));
                 pushDynamicPixelArrow(cmds, 'tut-move-arrow', {
@@ -409,7 +402,6 @@ export function drawTutorialCombatOverlay(
                     shaftWidth: 1,
                 });
             } else {
-                // Buttons mode: bouncing rightward arrow + trailing chevrons pointing at target MovePad button
                 const side = cue.gestureDir < 0 ? 'left' : 'right';
                 const pad = movePadHit(side, playH, 4, safe);
                 pushAnimatedCornerReticles(
@@ -419,7 +411,7 @@ export function drawTutorialCombatOverlay(
                     pad.cy,
                     pad.x1 - pad.x0,
                     pad.y1 - pad.y0,
-                    '#ffd84d',
+                    UI_THEME.brightGold,
                     pal.main,
                     clock,
                     4,
@@ -435,25 +427,24 @@ export function drawTutorialCombatOverlay(
                     steps: 3,
                     pixel: 4,
                     clock,
-                    baseColor: '#ffd84d',
+                    baseColor: UI_THEME.brightGold,
                     litColor: '#ffffff',
-                    dimColor: '#9e751c',
+                    dimColor: '#9e6b18',
                 });
                 pushDynamicPixelArrow(cmds, 'tut-move-arrow', {
                     tipX: pad.x0 - 16 + bounceX,
                     tipY: pad.cy,
                     dir: 'right',
                     pixel: 5,
-                    fill: '#ffd84d',
+                    fill: UI_THEME.brightGold,
                     hiColor: '#ffffff',
-                    accentColor: '#5ce6f0',
+                    accentColor: UI_THEME.cyan,
                     headRadius: 4,
                     shaftLen: 4,
                     shaftWidth: 1,
                 });
             }
 
-            // Target-lane vertical downward pointer arrow + steady clean borderless floating tag
             const laneBaseY = Math.round(playH * 0.62);
             const laneTipY = laneBaseY + bobDown;
             pushDynamicPixelArrow(cmds, 'tut-target-arrow', {
@@ -469,10 +460,9 @@ export function drawTutorialCombatOverlay(
                 shaftWidth: 1,
             });
             if (cue.badge) {
-                pushShadowText(cmds, 'tut-lane-badge-txt', lx, laneBaseY - 56, cue.badge, 18, pal.main);
+                pushOutlinedText(cmds, 'tut-lane-badge-txt', lx, laneBaseY - 56, cue.badge, 18, pal.main, 1, 'center', 3);
             }
         } else {
-            // Player is aligned on the right lane! Show sleek forward-flowing upward chevron stream
             const yBot = Math.round(playH * 0.72);
             const yTop = Math.round(playH * 0.56);
             pushFlowingArrowStream(cmds, 'tut-align-stream', {
@@ -490,68 +480,55 @@ export function drawTutorialCombatOverlay(
                 dimColor: pal.dim,
             });
             if (cue.badge) {
-                pushShadowText(cmds, 'tut-lane-badge-txt', lx, yTop - 28, cue.badge, 17, pal.main);
+                pushOutlinedText(cmds, 'tut-lane-badge-txt', lx, yTop - 28, cue.badge, 17, pal.main, 1, 'center', 3);
             }
         }
     }
 
-    // 3. Top-left Skip Tutorial button (compact stepped plaque in empty slot under avatar)
+    // 3. Top-left Skip Tutorial pill button (sleek capsule instead of chunky block)
     const skip = tutorialSkipHit(safe);
     const skipHot = Boolean(hover && hover.x >= skip.x0 && hover.x <= skip.x1 && hover.y >= skip.y0 && hover.y <= skip.y1);
-    pushCyberPixelPlate(cmds, 'tut-skip-btn', {
+    cmds.push({
+        id: 'tut-skip-btn',
+        kind: 'image',
+        asset: skipHot ? 'ui-pill-gold' : 'ui-pill',
         x: skip.cx,
         y: skipHot ? skip.cy - 1 : skip.cy,
         w: skip.w,
         h: skip.h,
-        fill: skipHot ? '#4c4f59' : '#2c2e36',
-        rimTL: skipHot ? '#f5d882' : '#8a8d96',
-        rimBR: '#5ce6f0',
-        bezelColor: '#3e4048',
-        lipColor: '#191a20',
-        lipHeight: 3,
-        pixel: 3,
-        steps: 2,
-        shadow: true,
     });
-    pushShadowText(cmds, 'tut-skip-txt', skip.cx, skipHot ? skip.cy - 1 : skip.cy, '跳过 ▸', 15, skipHot ? '#f5d882' : '#e2e4e9');
+    pushOutlinedText(cmds, 'tut-skip-txt', skip.cx, skipHot ? skip.cy - 1 : skip.cy, '跳过 ▸', 15, skipHot ? UI_THEME.brightGold : UI_THEME.cream, 1, 'center', 2);
 
-    // 4. Slim, airy translucent top instruction ribbon (keeps the 3D tunnel wide open)
+    // 4. Sleek translucent twilight pill instruction ribbon (keeps the 3D tunnel wide open)
     const banY = 172 + safe.top;
-    const banW = 516;
+    const banW = 524;
     const banH = 54;
-    const accentCol = cue.waitingAction ? '#ffd84d' : pal.main;
     cmds.push({
         id: 'tut-banner',
-        kind: 'rect',
+        kind: 'image',
+        asset: cue.waitingAction ? 'ui-pill-gold' : 'ui-pill-cyan',
         x: W * 0.5,
         y: banY,
         w: banW,
         h: banH,
-        fill: '#141720',
-        alpha: 0.78,
-        radius: 0,
+        alpha: 0.92,
     });
-    cmds.push(
-        { id: 'tut-ban-top', kind: 'rect', x: W * 0.5, y: banY - banH * 0.5, w: banW, h: 3, fill: accentCol, alpha: 0.92, radius: 0 },
-        { id: 'tut-ban-bot', kind: 'rect', x: W * 0.5, y: banY + banH * 0.5, w: Math.round(banW * 0.72), h: 2, fill: '#5ce6f0', alpha: 0.55, radius: 0 },
-    );
 
-    // 5 tiny crisp step progress pips at top-left edge of ribbon
+    // 5 crisp step progress dots at left of ribbon
     const dotSub: DrawCommand[] = [];
-    const dotX0 = Math.round(W * 0.5 - banW * 0.5 + 18);
+    const dotX0 = Math.round(W * 0.5 - banW * 0.5 + 24);
     for (let i = 0; i < cue.totalSteps; i++) {
         const done = i < cue.stepIndex - 1;
         const curr = i === cue.stepIndex - 1;
         const dx = dotX0 + i * 12;
         dotSub.push({
             id: `tut-dot-${i}`,
-            kind: 'rect',
+            kind: 'ellipse',
             x: dx,
             y: banY - 10,
             w: curr ? 9 : 6,
-            h: 6,
-            fill: curr ? '#ffd84d' : done ? '#64f5b8' : '#4a4e5c',
-            radius: 0,
+            h: curr ? 9 : 6,
+            fill: curr ? UI_THEME.brightGold : done ? UI_THEME.goodBright : UI_THEME.steel,
         });
     }
     cmds.push({
@@ -561,8 +538,8 @@ export function drawTutorialCombatOverlay(
         graphicsCommands: dotSub,
     });
 
-    pushShadowText(cmds, 'tut-ban-title', W * 0.5 + 22, banY - 9, cue.title, 18, '#ffffff');
-    pushShadowText(cmds, 'tut-ban-sub', W * 0.5 + 22, banY + 13, cue.sub, 13, '#91f2f7');
+    pushOutlinedText(cmds, 'tut-ban-title', W * 0.5 + 22, banY - 9, cue.title, 18, UI_THEME.ink, 1, 'center', 2);
+    pushOutlinedText(cmds, 'tut-ban-sub', W * 0.5 + 22, banY + 13, cue.sub, 13, UI_THEME.cyanBright, 1, 'center', 2);
 }
 
 /**
@@ -591,9 +568,9 @@ export function drawOpeningLaneHint(
             steps: 3,
             pixel: 4,
             clock: model.clock,
-            baseColor: '#5ce6f0',
+            baseColor: UI_THEME.cyan,
             litColor: '#ffffff',
-            dimColor: '#2c7e8c',
+            dimColor: UI_THEME.cyanDim,
         });
         pushFlowingArrowStream(cmds, 'open-arrow-r', {
             startX: 430,
@@ -605,21 +582,21 @@ export function drawOpeningLaneHint(
             steps: 3,
             pixel: 4,
             clock: model.clock,
-            baseColor: '#5ce6f0',
+            baseColor: UI_THEME.cyan,
             litColor: '#ffffff',
-            dimColor: '#2c7e8c',
+            dimColor: UI_THEME.cyanDim,
         });
     }
 
-    const labelY = playH - safe.bottom - 146;
+    const labelY = Math.min(playH - safe.bottom - 180, cy - 36);
     const label = controlMode === 'buttons'
         ? '右侧按键换道 · 同道满伤开火'
         : '左右滑动 / 点击车道换道';
-    pushShadowText(cmds, 'open-lane-txt', W * 0.5, labelY, label, 15, '#e0fdff', fade);
+    pushOutlinedText(cmds, 'open-lane-txt', W * 0.5, labelY, label, 15, UI_THEME.cyanBright, fade, 'center', 2.5);
 }
 
 /**
- * Draw sleek non-blocking contextual just-in-time micro-tip ribbon during normal combat.
+ * Draw sleek non-blocking contextual just-in-time micro-tip pill during normal combat.
  */
 export function drawCombatMicroTip(
     cmds: DrawCommand[],
@@ -638,18 +615,13 @@ export function drawCombatMicroTip(
     const h = 38;
     cmds.push({
         id: 'microtip-bg',
-        kind: 'rect',
+        kind: 'image',
+        asset: 'ui-pill-gold',
         x: W * 0.5,
         y,
         w,
         h,
-        fill: '#141720',
-        alpha: alpha * 0.84,
-        radius: 0,
+        alpha: alpha * 0.90,
     });
-    cmds.push(
-        { id: 'microtip-bar-l', kind: 'rect', x: W * 0.5 - w * 0.5 + 2, y, w: 5, h, fill: tip.accent, alpha, radius: 0 },
-        { id: 'microtip-bar-t', kind: 'rect', x: W * 0.5, y: y - h * 0.5, w, h: 2, fill: tip.accent, alpha: alpha * 0.72, radius: 0 },
-    );
-    pushShadowText(cmds, 'microtip-txt', W * 0.5 + 6, y, `▸ ${tip.text}`, 16, '#ffffff', alpha);
+    pushOutlinedText(cmds, 'microtip-txt', W * 0.5, y, `✦ ${tip.text}`, 16, UI_THEME.ink, alpha, 'center', 2);
 }

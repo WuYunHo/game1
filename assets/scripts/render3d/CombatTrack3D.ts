@@ -15,8 +15,9 @@ import {
     bakeRoadChunkLighting, bakeTunnelBayLighting,
     buildArchBayGeometry, buildCrateGeometry, buildCrateGlowGeometry,
     buildExitGateGeometry, buildGateArchGeometry, buildGateGlowGeometry,
-    buildGatePedestalGeometry, buildHeroVoxelGeometry, buildTestHeroVoxelGeometry,
-    buildPlatformSegGeometry, buildRoadSegGeometry, buildShotGeometry, buildSquirrelGeometry,
+    buildGatePedestalGeometry, buildHeroVoxelGeometry,
+    buildPlatformSegGeometry, buildRoadSegGeometry, buildShotGeometry,
+    buildSquirrelGeometry,
     buildThemePropGeometry, buildWallBayGeometry, buildWallLanternGeometry,
     buildWeaponVoxelGeometry, mergeVoxelGeometries,
     type TunnelThemeId, type VoxelGateKind, type VoxelGeometryData, type VoxelMergePart,
@@ -25,7 +26,7 @@ import { getArmoryDef, getStageTheme } from '../meta/index';
 import {
     DEFAULT_PIXEL_QUALITY, pixelQualityScale, type PixelQuality,
 } from '../ui/combat/CombatHudUi';
-import type { HeroModelVersion, UpgradeCelebrationState } from '../ui/out/OutOfMatchTypes';
+import type { UpgradeCelebrationState } from '../ui/out/OutOfMatchTypes';
 
 /** Lane 0 is screen-left. This camera shows world +X on the left, so left lane uses +X. */
 const LANE_X = [2.15, 0, -2.15];
@@ -581,10 +582,9 @@ export class CombatTrack3D {
         gateGlowDiv?: Mesh;
     } = {};
     private pixelQuality: PixelQuality = DEFAULT_PIXEL_QUALITY;
-    private heroModelVersion: HeroModelVersion = 'test';
     private heroMeshCache = new Map<string, Mesh>();
     private weaponMeshCache = new Map<string, Mesh>();
-    private squirrelMeshCache = new Map<PixelQuality, Mesh>();
+    private squirrelMeshCache = new Map<string, Mesh>();
     private bays: TunnelBay[] = [];
     private roadSegs: RoadSeg[] = [];
     private actors = new Map<string, ActorEntry>();
@@ -1226,14 +1226,6 @@ export class CombatTrack3D {
         return this.pixelQuality;
     }
 
-    setHeroModelVersion(version: HeroModelVersion) {
-        this.heroModelVersion = version === 'legacy' ? 'legacy' : 'test';
-    }
-
-    getHeroModelVersion(): HeroModelVersion {
-        return this.heroModelVersion;
-    }
-
     private toMesh(geo: VoxelGeometryData): Mesh {
         return utils.createMesh({
             positions: geo.positions,
@@ -1461,14 +1453,11 @@ export class CombatTrack3D {
     private heroVoxelMesh(heroKey: string, lod = false): Mesh {
         void lod;
         const id = this.canonicalHeroId(heroKey);
-        const cacheKey = `${this.heroModelVersion}:${id}@${this.pixelQuality}`;
+        const cacheKey = `${id}@${this.pixelQuality}`;
         let mesh = this.heroMeshCache.get(cacheKey);
         if (!mesh) {
             const scale = pixelQualityScale(this.pixelQuality);
-            const geo = this.heroModelVersion === 'legacy'
-                ? buildHeroVoxelGeometry(id, scale)
-                : buildTestHeroVoxelGeometry(id, scale);
-            mesh = this.toMesh(geo);
+            mesh = this.toMesh(buildHeroVoxelGeometry(id, scale));
             this.heroMeshCache.set(cacheKey, mesh);
         }
         return mesh;
@@ -1486,10 +1475,12 @@ export class CombatTrack3D {
     }
 
     private squirrelVoxelMesh(): Mesh {
-        let mesh = this.squirrelMeshCache.get(this.pixelQuality);
+        const cacheKey = `${this.pixelQuality}`;
+        let mesh = this.squirrelMeshCache.get(cacheKey);
         if (!mesh) {
-            mesh = this.toMesh(buildSquirrelGeometry(pixelQualityScale(this.pixelQuality)));
-            this.squirrelMeshCache.set(this.pixelQuality, mesh);
+            const scale = pixelQualityScale(this.pixelQuality);
+            mesh = this.toMesh(buildSquirrelGeometry(scale));
+            this.squirrelMeshCache.set(cacheKey, mesh);
         }
         return mesh;
     }

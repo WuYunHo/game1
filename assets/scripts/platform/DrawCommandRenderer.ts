@@ -1,8 +1,9 @@
 import {
     Color, Graphics, HorizontalTextAlignment, Label, Layers, Node, Sprite, SpriteFrame,
-    UITransform, VerticalTextAlignment, Widget,
+    Texture2D, UITransform, VerticalTextAlignment, Widget,
 } from 'cc';
 import { W, type DrawCommand } from '../ui/combat/ZombieGatePresentation';
+import { getUiPixelAtlas, type UiArtKey, type UiSpriteAsset } from '../ui/UiPixelArt';
 
 type DrawNode = {
     node: Node;
@@ -17,6 +18,7 @@ type DrawNode = {
     lastX: number;
     lastY: number;
     color: Color;
+    outlineColor: Color;
 };
 
 const COLOR_CACHE = new Map<string, Color>();
@@ -31,11 +33,14 @@ function parseCachedColor(hex: string): Color {
 
 /**
  * Pooled Cocos 2D renderer for stateless DrawCommand lists.
- * Reuses Node/Graphics/Label/Sprite instances, isolates sibling order in its own container,
- * enables CHAR-mode glyph caching for Labels, and skips redraws when content signatures match.
+ * Reuses Node/Graphics/Label/Sprite instances, preloads procedural My Heroes pixel UI
+ * 9-slice frames/icons synchronously, supports native all-around Label outlines, sprite tinting,
+ * 9-slice stretching, and circular pie/ring arcs while skipping redraws when signatures match.
  */
 export class DrawCommandRenderer {
     private readonly layerRoot: Node;
+    private readonly uiFrames: Partial<Record<string, SpriteFrame>> = {};
+    private readonly uiSlice9: Partial<Record<string, readonly [number, number, number, number]>> = {};
     private drawNodes = new Map<string, DrawNode>();
     private nodePools = new Map<string, DrawNode[]>();
     private liveSet = new Set<string>();
@@ -56,6 +61,40 @@ export class DrawCommandRenderer {
         widget.left = 0;
         widget.right = 0;
         root.insertChild(this.layerRoot, 0);
+        this.buildProceduralUiFrames();
+    }
+
+    private buildProceduralUiFrames() {
+        try {
+            const atlas = getUiPixelAtlas();
+            for (const key of Object.keys(atlas) as UiArtKey[]) {
+                const entry: UiSpriteAsset = atlas[key];
+                const bmp = entry.bitmap;
+                const tex = new Texture2D(key);
+                tex.reset({
+                    width: bmp.width,
+                    height: bmp.height,
+                    format: Texture2D.PixelFormat.RGBA8888,
+                });
+                const filter = entry.linear ? Texture2D.Filter.LINEAR : Texture2D.Filter.NEAREST;
+                tex.setFilters(filter, filter);
+                tex.setWrapMode(Texture2D.WrapMode.CLAMP_TO_EDGE, Texture2D.WrapMode.CLAMP_TO_EDGE);
+                tex.uploadData(bmp.data);
+                const sf = new SpriteFrame();
+                sf.texture = tex;
+                sf.packable = false;
+                if (entry.slice9) {
+                    sf.insetTop = entry.slice9[0];
+                    sf.insetRight = entry.slice9[1];
+                    sf.insetBottom = entry.slice9[2];
+                    sf.insetLeft = entry.slice9[3];
+                    this.uiSlice9[key] = entry.slice9;
+                }
+                this.uiFrames[key] = sf;
+            }
+        } catch (err) {
+            console.warn('DrawCommandRenderer: procedural UI atlas skipped', err);
+        }
     }
 
     render(commands: DrawCommand[], playHeight: number, frames: Partial<Record<string, SpriteFrame>>) {
@@ -119,16 +158,36 @@ export class DrawCommandRenderer {
                 if (l.horizontalAlign !== hAlign) l.horizontalAlign = hAlign;
                 const anchorX = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
                 if (item.uit.anchorX !== anchorX) item.uit.setAnchorPoint(anchorX, 0.5);
-                const baseCol = parseCachedColor(c.fill ?? '#153d59');
+                const baseCol = parseCachedColor(c.fill ?? '#ffffff');
                 item.color.set(baseCol.r, baseCol.g, baseCol.b, alpha);
                 l.color = item.color;
+
+                // Native full all-around outline for crisp arcade/My Heroes typography
+                const wantOutline = Boolean(c.outline);
+                if (l.enableOutline !== wantOutline) l.enableOutline = wantOutline;
+                if (wantOutline && c.outline) {
+                    const oCol = parseCachedColor(c.outline);
+                    item.outlineColor.set(oCol.r, oCol.g, oCol.b, alpha);
+                    l.outlineColor = item.outlineColor;
+                    const ow = c.outlineWidth ?? 2;
+                    if (l.outlineWidth !== ow) l.outlineWidth = ow;
+                }
+
                 const text = c.text ?? '';
                 if (l.string !== text) l.string = text;
             } else if (item.sprite) {
+                const frame = (c.asset ? (frames[c.asset] ?? this.uiFrames[c.asset]) : null) ?? null;
+                const hasSlice = Boolean(frame && (c.slice9 || (c.asset && this.uiSlice9[c.asset])));
+                const wantType = hasSlice ? Sprite.Type.SLICED : Sprite.Type.SIMPLE;
+                if (item.sprite.type !== wantType) item.sprite.type = wantType;
                 item.sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-                const frame = (c.asset ? frames[c.asset] : null) ?? null;
                 item.sprite.spriteFrame = frame;
-                item.color.set(255, 255, 255, alpha);
+                if (c.tint) {
+                    const tCol = parseCachedColor(c.tint);
+                    item.color.set(tCol.r, tCol.g, tCol.b, alpha);
+                } else {
+                    item.color.set(255, 255, 255, alpha);
+                }
                 item.sprite.color = item.color;
                 if (!frame) {
                     let g = item.fallbackGraphics;
@@ -138,8 +197,12 @@ export class DrawCommandRenderer {
                     }
                     g.clear();
                     if (c.asset === 'banner') {
-                        g.fillColor = new Color(36, 48, 56, alpha);
+                        g.fillColor = new Color(36, 30, 64, alpha);
                         g.rect(-w * 0.5, -h * 0.5, w, h);
+                        g.fill();
+                    } else if (c.asset && c.asset.startsWith('ui-')) {
+                        g.fillColor = new Color(36, 30, 64, alpha);
+                        g.roundRect(-w * 0.5, -h * 0.5, w, h, Math.min(8, w * 0.25, h * 0.25));
                         g.fill();
                     } else {
                         const body = c.asset === 'squirrel'
@@ -162,19 +225,41 @@ export class DrawCommandRenderer {
                 if (c.kind === 'graphicsBatch') {
                     this.drawGraphicsBatch(g, c.graphicsCommands ?? [], playHeight);
                 } else if (c.kind === 'line') {
-                    const baseStroke = parseCachedColor(c.stroke ?? '#ffe566');
+                    const baseStroke = parseCachedColor(c.stroke ?? '#ffe27a');
                     item.color.set(baseStroke.r, baseStroke.g, baseStroke.b, alpha);
                     g.strokeColor = item.color;
                     g.lineWidth = c.line ?? 3;
                     g.moveTo((c.x ?? 0) - cx, cy - (c.y ?? 0));
                     g.lineTo((c.x2 ?? 0) - cx, cy - (c.y2 ?? 0));
                     g.stroke();
+                } else if (c.kind === 'arc') {
+                    const r = Math.max(1, (c.radius ?? Math.min(w, h) * 0.5));
+                    // Screen-space clockwise radians -> Cocos Y-up clockwise radians (negated)
+                    const sa = -(c.startAngle ?? -Math.PI * 0.5);
+                    const ea = -(c.endAngle ?? Math.PI * 1.5);
+                    if (c.pie) {
+                        const baseFill = parseCachedColor(c.fill ?? '#0b0814');
+                        item.color.set(baseFill.r, baseFill.g, baseFill.b, alpha);
+                        g.fillColor = item.color;
+                        g.moveTo(0, 0);
+                        g.arc(0, 0, r, sa, ea, false);
+                        g.close();
+                        g.fill();
+                    } else {
+                        const baseStroke = parseCachedColor(c.stroke ?? c.fill ?? '#ffe27a');
+                        item.color.set(baseStroke.r, baseStroke.g, baseStroke.b, alpha);
+                        g.strokeColor = item.color;
+                        g.lineWidth = c.line ?? 4;
+                        g.arc(0, 0, r, sa, ea, false);
+                        g.stroke();
+                    }
                 } else {
                     const baseFill = parseCachedColor(c.fill ?? '#ffffff');
                     item.color.set(baseFill.r, baseFill.g, baseFill.b, alpha);
                     g.fillColor = item.color;
                     if (c.stroke) {
-                        g.strokeColor = parseCachedColor(c.stroke);
+                        const baseStroke = parseCachedColor(c.stroke);
+                        g.strokeColor = new Color(baseStroke.r, baseStroke.g, baseStroke.b, alpha);
                         g.lineWidth = c.line ?? 1;
                     }
                     if (c.kind === 'ellipse') g.ellipse(0, 0, w * 0.5, h * 0.5);
@@ -262,12 +347,10 @@ export class DrawCommandRenderer {
             lastX: Number.NaN,
             lastY: Number.NaN,
             color: new Color(255, 255, 255, 255),
+            outlineColor: new Color(11, 8, 20, 255),
         };
         if (c.kind === 'text') {
             const l = node.addComponent(Label);
-            // UI text contains many unique CJK characters across multiple font sizes;
-            // CacheMode.CHAR overflows Cocos's shared LetterAtlas and causes later pages
-            // (such as the settlement screen) to render missing/blank characters.
             l.cacheMode = Label.CacheMode.NONE;
             l.horizontalAlign = HorizontalTextAlignment.CENTER;
             l.verticalAlign = VerticalTextAlignment.CENTER;
@@ -290,6 +373,7 @@ export class DrawCommandRenderer {
         item.lastX = Number.NaN;
         item.lastY = Number.NaN;
         if (item.uit.anchorX !== 0.5) item.uit.setAnchorPoint(0.5, 0.5);
+        if (item.label && item.label.enableOutline) item.label.enableOutline = false;
         let pool = this.nodePools.get(item.poolKey);
         if (!pool) {
             pool = [];
@@ -312,12 +396,16 @@ export class DrawCommandRenderer {
         if (c.kind === 'line') {
             return `line|${c.x}|${c.y}|${c.x2}|${c.y2}|${c.stroke}|${c.line}|${c.alpha ?? 1}`;
         }
+        if (c.kind === 'arc') {
+            return `arc|${c.w ?? 1}|${c.h ?? 1}|${c.radius ?? 0}|${c.startAngle ?? 0}|${c.endAngle ?? 0}|${c.pie ? 1 : 0}|${c.fill ?? ''}|${c.stroke ?? ''}|${c.line ?? 0}|${c.alpha ?? 1}`;
+        }
         if (c.kind === 'text') {
-            return `t|${c.w ?? 1}|${c.h ?? 1}|${c.fill ?? ''}|${c.text ?? ''}|${c.size ?? 24}|${c.bold ?? true}|${c.alpha ?? 1}|${c.align ?? 'center'}`;
+            return `t|${c.w ?? 1}|${c.h ?? 1}|${c.fill ?? ''}|${c.outline ?? ''}|${c.outlineWidth ?? 0}|${c.text ?? ''}|${c.size ?? 24}|${c.bold ?? true}|${c.alpha ?? 1}|${c.align ?? 'center'}`;
         }
         if (c.kind === 'image') {
-            const ready = c.asset && frames[c.asset] ? 1 : 0;
-            return `i|${c.w ?? 1}|${c.h ?? 1}|${c.asset ?? ''}|${c.alpha ?? 1}|${ready}`;
+            const ready = c.asset && (frames[c.asset] || this.uiFrames[c.asset]) ? 1 : 0;
+            const s9 = c.slice9 ? c.slice9.join(',') : (c.asset && this.uiSlice9[c.asset] ? 'auto' : '');
+            return `i|${c.w ?? 1}|${c.h ?? 1}|${c.asset ?? ''}|${c.tint ?? ''}|${s9}|${c.alpha ?? 1}|${ready}`;
         }
         return `${c.kind}|${c.w ?? 1}|${c.h ?? 1}|${c.radius ?? 0}|${c.fill ?? ''}|${c.stroke ?? ''}|${c.line ?? 1}|${c.alpha ?? 1}`;
     }

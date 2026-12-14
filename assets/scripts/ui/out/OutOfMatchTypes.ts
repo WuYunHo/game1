@@ -30,7 +30,6 @@ export type MetaGuideStep =
     | 'start-stage1'
     | null;
 export type MatchResult = 'won' | 'lost' | null;
-export type HeroModelVersion = 'test' | 'legacy';
 
 export type TutorialResultSummary = {
     rewardRice: number;
@@ -106,8 +105,6 @@ export type OutOfMatchState = {
     elapsed?: number;
     controlMode?: ControlMode;
     pixelQuality?: PixelQuality;
-    /** Active 3D hero voxel model set: 'test' (high-detail HeroVoxelsTest) or 'legacy' (original HeroVoxels). */
-    heroModelVersion?: HeroModelVersion;
     /** Whether the floating settings modal is currently open over the active page. */
     settingsOpen?: boolean;
     /** Whether the floating developer debug modal is currently open over the active page. */

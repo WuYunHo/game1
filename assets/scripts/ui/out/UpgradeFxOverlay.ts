@@ -1,6 +1,7 @@
 import type { DrawCommand } from '../combat/ZombieGatePresentation';
 import type { HeroViewportRect, UpgradeCelebrationState } from './OutOfMatchTypes';
-import { COLORS, CYBER, clamp01, framePlaque, lerp, shadowText } from './OutOfMatchWidgets';
+import { UI_THEME } from '../UiTheme';
+import { COLORS, CYBER, clamp01, lerp, shadowText } from './OutOfMatchWidgets';
 
 function hash01(seed: number): number {
     const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -101,28 +102,28 @@ export function drawUpgradeCelebrationFx(
             alpha: beamFade * 0.72,
         });
 
-        // Blazing pixel-block pedestal energy pad
+        // Soft circular arcane magic rune & radial pedestal bloom
         cmds.push({
             id: 'upfx-ped-glow',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: cx,
             y: pedY,
-            w: Math.round((isAwaken ? 440 : 360) * (0.7 + beamFade * 0.45) / 4) * 4,
-            h: Math.round((isAwaken ? 64 : 52) * (0.7 + beamFade * 0.4) / 4) * 4,
-            fill: primary,
-            alpha: beamFade * 0.40,
-            radius: 0,
+            w: Math.round((isAwaken ? 460 : 380) * (0.7 + beamFade * 0.45)),
+            h: Math.round((isAwaken ? 136 : 112) * (0.7 + beamFade * 0.4)),
+            tint: primary,
+            alpha: beamFade * 0.62,
         });
         cmds.push({
             id: 'upfx-ped-core',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-floor-rune',
             x: cx,
             y: pedY,
-            w: Math.round(216 * (0.65 + beamFade * 0.4) / 4) * 4,
-            h: Math.round(28 * (0.65 + beamFade * 0.4) / 4) * 4,
-            fill: '#ffffff',
-            alpha: beamFade * 0.65,
-            radius: 0,
+            w: Math.round(270 * (0.72 + beamFade * 0.35)),
+            h: Math.round(118 * (0.72 + beamFade * 0.35)),
+            tint: isAwaken ? UI_THEME.awakenBright : UI_THEME.brightGold,
+            alpha: beamFade * 0.85,
         });
     }
 
@@ -162,52 +163,30 @@ export function drawUpgradeCelebrationFx(
         }
     }
 
-    // 4. Staggered Pixel-Stepped Hollow Neon Shockwave Rings
+    // 4. Staggered Circular Hollow Energy Shockwave Rings
     const ringCount = isAwaken ? 4 : 3;
-    const ringDots = 24;
     for (let r = 0; r < ringCount; r++) {
         const delay = r * 0.085;
         if (t < delay) continue;
         const ru = clamp01((t - delay) / 0.58);
         if (ru >= 1) continue;
         const ease = 1 - Math.pow(1 - ru, 2.6);
-        const rx = lerp(28, isAwaken ? 340 : 280, ease);
-        const ry = rx * (r % 2 === 0 ? 0.90 : 0.32);
+        const diam = Math.round(lerp(56, isAwaken ? 660 : 540, ease));
         const rcy = r % 2 === 0 ? cy : pedY;
         const col = r === 0 ? '#ffffff' : r === 1 ? primary : r === 2 ? secondary : tertiary;
-        const dotS = Math.max(4, Math.round((1 - ru) * (isAwaken ? 12 : 9) / 2) * 2);
         cmds.push({
             id: `upfx-ring-${r}`,
-            kind: 'rect',
+            kind: 'arc',
+            pie: false,
             x: cx,
             y: rcy,
-            w: Math.round(rx * 1.8),
-            h: Math.round(ry * 1.6),
-            fill: col,
-            alpha: (1 - ru) * (isAwaken ? 0.14 : 0.10),
-            radius: 0,
-        });
-        const ringSub: DrawCommand[] = [];
-        for (let s = 0; s < ringDots; s++) {
-            const a = (s / ringDots) * Math.PI * 2;
-            const px = Math.round((cx + Math.cos(a) * rx) / 4) * 4;
-            const py = Math.round((rcy + Math.sin(a) * ry) / 4) * 4;
-            ringSub.push({
-                id: `upfx-ring-dot-${r}-${s}`,
-                kind: 'rect',
-                x: px,
-                y: py,
-                w: dotS,
-                h: dotS,
-                fill: col,
-                radius: 0,
-            });
-        }
-        cmds.push({
-            id: `upfx-ring-rim-${r}`,
-            kind: 'graphicsBatch',
-            fill: `upfxr:${r}:${Math.round(rx)}:${dotS}:${col}`,
-            graphicsCommands: ringSub,
+            w: diam,
+            h: diam,
+            startAngle: 0,
+            endAngle: Math.PI * 2,
+            stroke: col,
+            line: Math.max(2, (1 - ru) * (isAwaken ? 8 : 6)),
+            alpha: (1 - ru) * (isAwaken ? 0.72 : 0.56),
         });
     }
 
@@ -307,66 +286,46 @@ export function drawUpgradeCelebrationFx(
         const bannerW = Math.round(Math.min(640, (isAwaken ? 580 : 532) * overshoot));
         const bannerH = Math.round((isAwaken ? 98 : 88) * Math.min(1.08, overshoot));
 
-        // Radiant pixel-block aura behind banner
+        // Soft radiant glow behind ornate 9-slice celebration plaque
         cmds.push({
             id: 'upfx-ban-aura',
-            kind: 'rect',
+            kind: 'image',
+            asset: 'ui-glow-radial',
             x: bannerCx,
             y: bannerY,
-            w: bannerW + 56,
-            h: bannerH + 28,
-            fill: primary,
-            alpha: bannerAlpha * (isAwaken ? 0.30 : 0.22),
-            radius: 0,
+            w: bannerW + 140,
+            h: bannerH + 96,
+            tint: primary,
+            alpha: bannerAlpha * (isAwaken ? 0.56 : 0.42),
         });
 
-        framePlaque(
-            cmds,
-            'upfx-ban',
-            bannerCx,
-            bannerY,
-            bannerW,
-            bannerH,
-            isAwaken ? '#200f38' : '#10192b',
-            isAwaken ? COLORS.awakenBorder : CYBER.gold,
-            isAwaken ? COLORS.awakenHi : COLORS.ctaHi,
-            { raised: true, pixelDots: true, lipHeight: 6 },
-        );
+        cmds.push({
+            id: 'upfx-ban-body',
+            kind: 'image',
+            asset: isAwaken ? 'ui-panel-modal-awaken' : 'ui-panel-modal-gold',
+            x: bannerCx,
+            y: bannerY,
+            w: bannerW,
+            h: bannerH,
+            alpha: bannerAlpha,
+        });
 
-        // Chunky pixel speed wings flanking the banner
-        const wingX0 = bannerCx - bannerW * 0.5;
-        const wingX1 = bannerCx + bannerW * 0.5;
-        cmds.push({ id: 'upfx-wl0', kind: 'rect', x: Math.round(wingX0 - 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
-        cmds.push({ id: 'upfx-wl1', kind: 'rect', x: Math.round(wingX0 - 16), y: bannerY + 10, w: 20, h: 4, fill: primary, alpha: bannerAlpha, radius: 0 });
-        cmds.push({ id: 'upfx-wr0', kind: 'rect', x: Math.round(wingX1 + 24), y: bannerY - 10, w: 32, h: 4, fill: secondary, alpha: bannerAlpha, radius: 0 });
-        cmds.push({ id: 'upfx-wr1', kind: 'rect', x: Math.round(wingX1 + 16), y: bannerY + 10, w: 20, h: 4, fill: primary, alpha: bannerAlpha, radius: 0 });
-
-        // Chromatic-split headline text
+        // Crisp all-around outlined headline text (zero chromatic glitch noise)
         const titleSize = Math.round((isAwaken ? 27 : 24) * Math.min(1.12, overshoot));
         const titleY = bannerY - Math.round(bannerH * 0.24);
         cmds.push({
-            id: 'upfx-title-glc-l',
+            id: 'upfx-title',
             kind: 'text',
-            x: bannerCx - 3,
+            x: bannerCx,
             y: titleY,
             text: fx.title,
             size: titleSize,
             bold: true,
-            fill: tertiary,
-            alpha: bannerAlpha * 0.72,
+            fill: '#fff9e6',
+            outline: UI_THEME.inkBlack,
+            outlineWidth: 3.5,
+            alpha: bannerAlpha,
         });
-        cmds.push({
-            id: 'upfx-title-glc-r',
-            kind: 'text',
-            x: bannerCx + 3,
-            y: titleY,
-            text: fx.title,
-            size: titleSize,
-            bold: true,
-            fill: secondary,
-            alpha: bannerAlpha * 0.78,
-        });
-        shadowText(cmds, 'upfx-title', bannerCx, titleY, fx.title, titleSize, '#fff9e6', bannerAlpha);
 
         // Level transition + stat delta
         shadowText(cmds, 'upfx-sub', bannerCx, bannerY + 6, fx.subtitle, 19, isAwaken ? COLORS.awakenHi : CYBER.gold, bannerAlpha);
@@ -380,16 +339,17 @@ export function drawUpgradeCelebrationFx(
         const floatY = Math.round(cy - 34 - fu * 78);
         const tag = isAwaken ? 'AWAKEN!!' : isUnlock ? 'UNLOCKED!!' : fx.isMaxLevel ? 'MAX LEVEL!!' : 'POWER UP!!';
         cmds.push({
-            id: 'upfx-pop-glc',
+            id: 'upfx-pop',
             kind: 'text',
-            x: bannerCx + 2.5,
+            x: bannerCx,
             y: floatY,
             text: tag,
             size: isAwaken ? 34 : 28,
             bold: true,
-            fill: secondary,
-            alpha: fa * 0.7,
+            fill: isAwaken ? UI_THEME.awakenBright : UI_THEME.brightGold,
+            outline: UI_THEME.inkBlack,
+            outlineWidth: 4,
+            alpha: fa,
         });
-        shadowText(cmds, 'upfx-pop', bannerCx, floatY, tag, isAwaken ? 34 : 28, isAwaken ? '#f7d6ff' : '#fff5b8', fa);
     }
 }
